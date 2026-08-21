@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../models/user_model.dart';
-import '../../theme/app_colors.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   final bool initialIsAdmin;

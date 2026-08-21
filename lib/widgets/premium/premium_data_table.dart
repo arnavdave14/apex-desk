@@ -105,10 +105,9 @@ class _PremiumDataTableState extends State<PremiumDataTable> {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // If available width is less than minWidth, disable fixed columns
-              // to prevent the assertion error in DataTable2
+              // Only disable fixed left columns on very small screen widths (< 350px)
               final int effectiveFixedCols =
-                  constraints.maxWidth < widget.minWidth
+                  constraints.maxWidth < 350
                       ? 0
                       : widget.fixedLeftColumns;
               return DataTable2(

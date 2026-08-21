@@ -1,5 +1,5 @@
 {
-    "cmake.sourceDirectory": "C:/flutterdev/project/project_office/windows/flutter",
+    "cmake.sourceDirectory": "${workspaceFolder}/windows",
     "files.watcherExclude": {
         "**/.git/objects/**": true,
         "**/.git/subtree-cache/**": true,

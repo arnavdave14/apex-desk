@@ -1605,7 +1605,7 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: dynamicEmployees.take(12).length,
-                separatorBuilder: (_, _) => const SizedBox(width: 16),
+                separatorBuilder: (_, __) => const SizedBox(width: 16),
                 itemBuilder: (ctx, idx) {
                   final emp = dynamicEmployees[idx];
                   final avatarColor = _getUserAvatarColor(emp.name);
@@ -1716,7 +1716,7 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                 ),
               ),
               const Spacer(),
-              ?action,
+              if (action != null) action,
             ],
           ),
           const SizedBox(height: 16),

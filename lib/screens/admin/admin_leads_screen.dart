@@ -2193,7 +2193,7 @@ class _RequirementsFieldState extends State<_RequirementsField> {
 // =============================================================
 class _AddLeadDialog extends ConsumerStatefulWidget {
   final Future<void> Function(InquiryModel lead, List<String> extraPhones) onCreated;
-  const _AddLeadDialog({super.key, required this.onCreated});
+  const _AddLeadDialog({required this.onCreated});
 
   @override
   ConsumerState<_AddLeadDialog> createState() => _AddLeadDialogState();

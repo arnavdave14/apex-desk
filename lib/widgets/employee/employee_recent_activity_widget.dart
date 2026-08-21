@@ -160,7 +160,7 @@ class _EmployeeRecentActivityWidgetState
                     controller: _scrollController,
                     physics: const ClampingScrollPhysics(),
                     itemCount: logs.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final log = logs[index];
                       final icon = _getIconForModule(log.module);

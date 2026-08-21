@@ -83,7 +83,7 @@ class _EmployeeDashboardScreenState
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<int>(heroSearchFocusTriggerProvider, (_, _) {
+    ref.listen<int>(heroSearchFocusTriggerProvider, (_, __) {
       if (mounted) _searchFocusNode.requestFocus();
     });
 

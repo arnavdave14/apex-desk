@@ -545,7 +545,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                           controller: scrollController,
                           padding: EdgeInsets.zero,
                           itemCount: rows.length,
-                          separatorBuilder: (_, _) => Divider(
+                          separatorBuilder: (_, __) => Divider(
                             height: 1,
                             color: kBorder.withValues(alpha: 0.25),
                           ),
@@ -1128,7 +1128,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                 dow == DateTime.saturday ||
                                 dow == DateTime.sunday;
                             return DataColumn2(
-                              fixedWidth: 32,
+                              size: ColumnSize.S,
                               label: Center(
                                 child: Text(
                                   '$day',
@@ -1142,7 +1142,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                             );
                           }),
                           const DataColumn2(
-                            fixedWidth: 40,
+                            size: ColumnSize.S,
                             label: Center(
                               child: Text(
                                 'P',
@@ -1154,7 +1154,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                             ),
                           ),
                           const DataColumn2(
-                            fixedWidth: 40,
+                            size: ColumnSize.S,
                             label: Center(
                               child: Text(
                                 'A',
@@ -1166,7 +1166,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                             ),
                           ),
                           const DataColumn2(
-                            fixedWidth: 44,
+                            size: ColumnSize.S,
                             label: Center(
                               child: Text(
                                 '%',

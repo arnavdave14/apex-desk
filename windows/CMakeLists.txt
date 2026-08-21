@@ -10,6 +10,11 @@ set(BINARY_NAME "project_office")
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)
 
+# Ensure FLUTTER_TARGET_PLATFORM is defined for plugins (e.g. printing).
+if (NOT DEFINED FLUTTER_TARGET_PLATFORM)
+  set(FLUTTER_TARGET_PLATFORM "windows-x64")
+endif()
+
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(IS_MULTICONFIG)

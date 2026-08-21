@@ -387,7 +387,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           controller: _scrollCtrl,
           padding: const EdgeInsets.all(8),
           itemCount: tasks.length,
-          separatorBuilder: (_, _) => Container(
+          separatorBuilder: (_, __) => Container(
             height: 1,
             margin: const EdgeInsets.symmetric(horizontal: 12),
             color: isDark

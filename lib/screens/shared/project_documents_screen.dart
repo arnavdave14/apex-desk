@@ -179,7 +179,7 @@ class _ProjectDocumentsScreenState extends State<ProjectDocumentsScreen> {
           return ListView.separated(
             padding: const EdgeInsets.all(24),
             itemCount: docs.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (ctx, i) {
               final doc = docs[i];
               final data = doc.data();

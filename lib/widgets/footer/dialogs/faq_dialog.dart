@@ -142,7 +142,7 @@ class FaqDialog extends ConsumerWidget {
                     return ListView.separated(
                       shrinkWrap: true,
                       itemCount: visibleFaqs.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {
                         final item = visibleFaqs[index];
                         return ExpansionTile(

@@ -26,7 +26,7 @@ Future<void> showAddTodayTaskDialog(
       barrierDismissible: true,
       barrierLabel: 'Dismiss',
       transitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (ctx, _, _) => _TaskFormDialog(editTask: editTask),
+      pageBuilder: (ctx, _, __) => _TaskFormDialog(editTask: editTask),
       transitionBuilder: (ctx, animation, _, child) {
         final curved = CurvedAnimation(
           parent: animation,

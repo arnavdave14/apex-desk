@@ -99,7 +99,7 @@ class AboutDialogWidget extends ConsumerWidget {
                                       company.logoUrl!,
                                       width: 36,
                                       height: 36,
-                                      errorBuilder: (_, _, _) => const Icon(
+                                      errorBuilder: (context, error, stackTrace) => const Icon(
                                         LucideIcons.building2,
                                         color: Color(0xFF6366F1),
                                         size: 36,

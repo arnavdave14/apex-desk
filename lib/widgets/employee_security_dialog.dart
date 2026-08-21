@@ -513,7 +513,7 @@ class _EmployeeSecurityDialogState
                           )
                         : ListView.separated(
                             itemCount: _filteredEmployees.length,
-                            separatorBuilder: (_, _) =>
+                            separatorBuilder: (_, __) =>
                                 const SizedBox(height: 8),
                             itemBuilder: (ctx, i) {
                               final emp = _filteredEmployees[i];

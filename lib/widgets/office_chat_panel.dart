@@ -905,7 +905,7 @@ class _ImageCard extends StatelessWidget {
                 alignment: Alignment.center,
                 child: const CircularProgressIndicator(strokeWidth: 2),
               ),
-        errorBuilder: (_, e, _) => Container(
+        errorBuilder: (context, error, stackTrace) => Container(
           width: 200,
           height: 80,
           color: AppColors.primary.withValues(alpha: 0.1),

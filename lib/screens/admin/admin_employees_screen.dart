@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
-import '../../widgets/salary_list_dialog.dart';
 import '../../widgets/premium/premium_search_field.dart';
 import '../../widgets/premium/premium_filter_dropdown.dart';
 import '../../widgets/premium/premium_data_table.dart';

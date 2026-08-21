@@ -90,10 +90,6 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
     super.dispose();
   }
 
-  void _applyFilters() {
-    setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

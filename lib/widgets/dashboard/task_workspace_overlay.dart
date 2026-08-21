@@ -29,7 +29,7 @@ Future<void> showTaskWorkspace(BuildContext context) async {
       barrierLabel: 'Close Task Workspace',
       barrierColor: Colors.black.withValues(alpha: 0.54),
       transitionDuration: const Duration(milliseconds: 320),
-      pageBuilder: (ctx, _, _) => const _TaskWorkspaceDialog(),
+      pageBuilder: (ctx, _, __) => const _TaskWorkspaceDialog(),
       transitionBuilder: (ctx, animation, _, child) {
         final curved = CurvedAnimation(
           parent: animation,
@@ -613,7 +613,7 @@ class _WorkspaceTaskList extends StatelessWidget {
               physics: const ClampingScrollPhysics(),
               padding: const EdgeInsets.all(8),
               itemCount: tasks.length,
-              separatorBuilder: (_, _) => Container(
+              separatorBuilder: (_, __) => Container(
                 height: 1,
                 margin: const EdgeInsets.symmetric(horizontal: 12),
                 color: isDark

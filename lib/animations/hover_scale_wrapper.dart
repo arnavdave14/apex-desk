@@ -24,7 +24,6 @@ class _HoverScaleWrapperState extends State<HoverScaleWrapper>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _animation;
-  bool _isHovered = false;
 
   @override
   void initState() {
@@ -47,14 +46,8 @@ class _HoverScaleWrapperState extends State<HoverScaleWrapper>
   @override
   Widget build(BuildContext context) {
     Widget content = MouseRegion(
-      onEnter: (_) {
-        setState(() => _isHovered = true);
-        _controller.forward();
-      },
-      onExit: (_) {
-        setState(() => _isHovered = false);
-        _controller.reverse();
-      },
+      onEnter: (_) => _controller.forward(),
+      onExit: (_) => _controller.reverse(),
       child: AnimatedBuilder(
         animation: _animation,
         builder: (context, child) {

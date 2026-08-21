@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/company_profile_model.dart';
 import '../models/about_information_model.dart';
 import '../models/help_center_model.dart';
@@ -53,9 +51,6 @@ abstract class ApplicationInformationRepository {
 
 class ApplicationInformationRepositoryImpl
     implements ApplicationInformationRepository {
-
-  Future<SharedPreferences> _getPrefs() async => await SharedPreferences.getInstance();
-
   @override
   Future<CompanyProfileModel> getCompanyProfile() async {
     final now = DateTime.now().toIso8601String();

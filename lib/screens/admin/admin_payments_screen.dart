@@ -267,7 +267,7 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
                       ? _buildEmpty()
                       : ListView.separated(
                           itemCount: filtered.length,
-                          separatorBuilder: (_, _) =>
+                          separatorBuilder: (_, __) =>
                               const SizedBox(height: 10),
                           itemBuilder: (ctx, i) =>
                               _buildPaymentCard(filtered[i], isDark, fmt),

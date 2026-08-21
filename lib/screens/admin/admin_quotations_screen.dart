@@ -187,7 +187,7 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
                 ? _buildEmpty()
                 : ListView.separated(
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (ctx, i) =>
                         _buildQuotationCard(filtered[i], isDark, fmt),
                   ),

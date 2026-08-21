@@ -203,7 +203,7 @@ class _EmployeeTodayTasksWidgetState
                     controller: _scrollController,
                     physics: const ClampingScrollPhysics(),
                     itemCount: tasks.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 5),
+                    separatorBuilder: (_, __) => const SizedBox(height: 5),
                     itemBuilder: (context, index) => _TaskRow(
                       key: ValueKey(tasks[index].id),
                       task: tasks[index],
