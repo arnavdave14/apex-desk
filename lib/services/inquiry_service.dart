@@ -1,0 +1,359 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
+import '../models/inquiry_model.dart';
+import '../mock/demo_inquiries.dart';
+import '../services/api_config.dart';
+
+import '../services/auth_service.dart';
+
+class InquiryService {
+  Future<String?> _getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? token = prefs.getString('jwt_token');
+    if (token == null || token.isEmpty) {
+      final authService = AuthService();
+      await authService.autoAuthenticateDevSession();
+      token = prefs.getString('jwt_token');
+    }
+    return token;
+  }
+
+  Map<String, String> _authHeaders(String token) => {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+
+  // ─────────────────────────────────────────────────────────────
+  // Fetch all inquiries
+  // ─────────────────────────────────────────────────────────────
+  Future<List<InquiryModel>> fetchInquiries() async {
+    try {
+      final token = await _getToken();
+      if (token == null) return DemoInquiriesData.inquiries;
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        final list = data.map((json) => InquiryModel.fromApi(json)).toList();
+        if (list.isEmpty) {
+          return DemoInquiriesData.inquiries;
+        }
+        return list;
+      }
+    } catch (e) {
+      debugPrint('InquiryService.fetchInquiries error: $e');
+    }
+    return DemoInquiriesData.inquiries;
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Create inquiry
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> createInquiry(InquiryModel inquiry) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries'),
+        headers: _authHeaders(token),
+        body: jsonEncode(inquiry.toCreateJson()),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 201) {
+        return InquiryModel.fromApi(jsonDecode(response.body));
+      }
+      throw Exception('Create failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.createInquiry error: $e');
+      rethrow;
+    }
+  }
+
+  // Alias
+  Future<void> addInquiry(InquiryModel inquiry) async => await createInquiry(inquiry);
+
+  // ─────────────────────────────────────────────────────────────
+  // Update inquiry fields
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> updateInquiry(String id, Map<String, dynamic> data) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.patch(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id'),
+        headers: _authHeaders(token),
+        body: jsonEncode(data),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return InquiryModel.fromApi(jsonDecode(response.body));
+      }
+      throw Exception('Update failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.updateInquiry error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Update status (Confirm / any status change)
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> updateInquiryStatus(String id, String newStatus) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.patch(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id/status'),
+        headers: _authHeaders(token),
+        body: jsonEncode({'status': newStatus}),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return InquiryModel.fromApi(jsonDecode(response.body));
+      }
+      throw Exception('Status update failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.updateInquiryStatus error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Confirm inquiry (shortcut for status = Confirmed)
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> confirmInquiry(String id) async {
+    return updateInquiryStatus(id, 'Confirmed');
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Delete inquiry
+  // ─────────────────────────────────────────────────────────────
+  Future<void> deleteInquiry(String id) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.delete(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode != 200) {
+        throw Exception('Delete failed: ${response.statusCode} ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('InquiryService.deleteInquiry error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Follow-ups
+  // ─────────────────────────────────────────────────────────────
+  Future<List<LeadFollowup>> getFollowUps(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/followups'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((j) => LeadFollowup.fromJson(j)).toList();
+      }
+    } catch (e) {
+      debugPrint('InquiryService.getFollowUps error: $e');
+    }
+    return [];
+  }
+
+  Future<LeadFollowup?> addFollowUp(String inquiryId, String note, {DateTime? followupDate}) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final body = <String, dynamic>{'note': note};
+      if (followupDate != null) {
+        body['followup_date'] = followupDate.toIso8601String();
+      }
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/followups'),
+        headers: _authHeaders(token),
+        body: jsonEncode(body),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 201) {
+        return LeadFollowup.fromJson(jsonDecode(response.body));
+      }
+      throw Exception('Add follow-up failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.addFollowUp error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Payments
+  // ─────────────────────────────────────────────────────────────
+  Future<List<LeadPayment>> getPayments(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/payments'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((j) => LeadPayment.fromJson(j)).toList();
+      }
+    } catch (e) {
+      debugPrint('InquiryService.getPayments error: $e');
+    }
+    return [];
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Contacts
+  // ─────────────────────────────────────────────────────────────
+  Future<List<LeadContact>> getContacts(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((j) => LeadContact.fromJson(j)).toList();
+      }
+    } catch (e) {
+      debugPrint('InquiryService.getContacts error: $e');
+    }
+    return [];
+  }
+
+  Future<LeadContact?> addContact(
+    String inquiryId,
+    String phoneNumber, {
+    String? contactName,
+    String contactType = 'Phone',
+    bool isPrimary = false,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final body = {
+        'contact_name': contactName,
+        'phone_number': phoneNumber,
+        'contact_type': contactType,
+        'is_primary': isPrimary,
+      };
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts'),
+        headers: _authHeaders(token),
+        body: jsonEncode(body),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 201) {
+        return LeadContact.fromJson(jsonDecode(response.body));
+      }
+      throw Exception('Add contact failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.addContact error: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> deleteContact(String inquiryId, int contactId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.delete(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts/$contactId'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode != 200) {
+        throw Exception('Delete contact failed: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('InquiryService.deleteContact error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // WhatsApp message
+  // ─────────────────────────────────────────────────────────────
+  Future<LeadWhatsAppMessage?> getWhatsAppMessage(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return null;
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/whatsapp-message'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data == null) return null;
+        return LeadWhatsAppMessage.fromJson(data);
+      }
+    } catch (e) {
+      debugPrint('InquiryService.getWhatsAppMessage error: $e');
+    }
+    return null;
+  }
+
+  Future<LeadWhatsAppMessage?> saveWhatsAppMessage(
+    String inquiryId,
+    String messageTemplate, {
+    String? attachmentUrl,
+    String? attachmentName,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/whatsapp-message'),
+        headers: _authHeaders(token),
+        body: jsonEncode({
+          'message_template': messageTemplate,
+          'attachment_url': attachmentUrl,
+          'attachment_name': attachmentName,
+        }),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return LeadWhatsAppMessage.fromJson(jsonDecode(response.body));
+      }
+      throw Exception('Save WhatsApp message failed: ${response.statusCode}');
+    } catch (e) {
+      debugPrint('InquiryService.saveWhatsAppMessage error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Template variable replacement
+  // ─────────────────────────────────────────────────────────────
+  String resolveTemplate(String template, InquiryModel lead) {
+    return template
+        .replaceAll('{{name}}', lead.clientName)
+        .replaceAll('{{phone}}', lead.clientPhone)
+        .replaceAll('{{email}}', lead.clientEmail)
+        .replaceAll('{{requirements}}', lead.requirements ?? '')
+        .replaceAll('{{source}}', lead.source ?? '')
+        .replaceAll('{{status}}', lead.status)
+        .replaceAll('{{company}}', lead.clientName); // fallback
+  }
+}

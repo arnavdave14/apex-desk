@@ -1,0 +1,792 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'sidebar/sidebar_container.dart';
+import 'app_glass_container.dart';
+import '../screens/admin/admin_dashboard.dart' show OpenSearchNotification;
+import '../providers/auth_provider.dart';
+import '../providers/app_information_provider.dart';
+import '../providers/settings_provider.dart';
+import '../providers/notification_provider.dart';
+import 'notifications/notification_drawer.dart';
+import 'employee_security_dialog.dart';
+
+// Provider to trigger search focus when Ctrl+K is pressed anywhere
+final heroSearchFocusTriggerProvider =
+    NotifierProvider<HeroSearchFocusNotifier, int>(HeroSearchFocusNotifier.new);
+
+class HeroSearchFocusNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void triggerFocus() {
+    state++;
+  }
+}
+
+class NavigationItem {
+  final String title;
+  final IconData icon;
+  final String route;
+  final String? group;
+  final Color? iconColor;
+  final String? imageAsset;
+
+  NavigationItem({
+    required this.title,
+    required this.icon,
+    required this.route,
+    this.group,
+    this.iconColor,
+    this.imageAsset,
+  });
+}
+
+class DashboardShell extends ConsumerStatefulWidget {
+  final Widget child;
+  final List<NavigationItem> navigationItems;
+  final String userRole;
+
+  const DashboardShell({
+    super.key,
+    required this.child,
+    required this.navigationItems,
+    required this.userRole,
+  });
+
+  @override
+  ConsumerState<DashboardShell> createState() => _DashboardShellState();
+}
+
+class _DashboardShellState extends ConsumerState<DashboardShell>
+    with TickerProviderStateMixin {
+  bool _isSidebarCollapsed = false;
+  bool _isNotificationDrawerOpen = false;
+
+  late final AnimationController _notifDrawerCtrl;
+  late final Animation<double> _notifDrawerFade;
+
+  Timer? _clockTimer;
+  DateTime _currentTime = DateTime.now();
+
+  static const _kAccent = Color(0xFF6366F1);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSidebarState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+
+    _notifDrawerCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _notifDrawerFade = CurvedAnimation(
+      parent: _notifDrawerCtrl,
+      curve: Curves.easeOutCubic,
+    );
+
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() {
+          _currentTime = DateTime.now();
+        });
+      }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(currentUserProvider.notifier).fetchCurrentUser();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    _notifDrawerCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSidebarState() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _isSidebarCollapsed = prefs.getBool('sidebar_collapsed') ?? false;
+      });
+    }
+  }
+
+  Future<void> _toggleSidebar() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _isSidebarCollapsed = !_isSidebarCollapsed;
+    });
+    await prefs.setBool('sidebar_collapsed', _isSidebarCollapsed);
+  }
+
+  void _openNotificationDrawer() {
+    setState(() => _isNotificationDrawerOpen = true);
+    _notifDrawerCtrl.forward();
+  }
+
+  void _closeNotificationDrawer() {
+    _notifDrawerCtrl.reverse().then((_) {
+      if (mounted) setState(() => _isNotificationDrawerOpen = false);
+    });
+  }
+
+  // Key bindings: Ctrl+K (search), Ctrl+B (sidebar toggle), Shift+? (shortcuts cheat sheet)
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      final isControlOrCmd =
+          HardwareKeyboard.instance.isControlPressed ||
+          HardwareKeyboard.instance.isMetaPressed;
+
+      // ESC closes notification drawer if open
+      if (event.logicalKey == LogicalKeyboardKey.escape &&
+          _isNotificationDrawerOpen) {
+        _closeNotificationDrawer();
+        return true;
+      }
+
+      if (isControlOrCmd && event.logicalKey == LogicalKeyboardKey.keyK) {
+        ref.read(heroSearchFocusTriggerProvider.notifier).triggerFocus();
+        OpenSearchNotification().dispatch(context);
+        return true;
+      }
+
+      if (isControlOrCmd && event.logicalKey == LogicalKeyboardKey.keyB) {
+        _toggleSidebar();
+        return true;
+      }
+
+      if (isControlOrCmd && event.logicalKey == LogicalKeyboardKey.keyE) {
+        final focus = FocusManager.instance.primaryFocus;
+        if (focus?.context?.widget is! EditableText) {
+          EmployeeSecurityDialog.show(context);
+          return true;
+        }
+      }
+
+      if (HardwareKeyboard.instance.isShiftPressed &&
+          (event.logicalKey == LogicalKeyboardKey.slash ||
+              event.character == '?')) {
+        _showShortcutsModal(context);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _showShortcutsModal(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                LucideIcons.keyboard,
+                color: Color(0xFF6366F1),
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              "Keyboard Shortcuts Cheat-Sheet",
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _shortcutRow(
+                "Ctrl + K  /  Cmd + K",
+                "Open Global Search & Command Palette",
+                isDark,
+              ),
+              const SizedBox(height: 10),
+              _shortcutRow(
+                "Ctrl + B  /  Cmd + B",
+                "Toggle Left Sidebar Collapse",
+                isDark,
+              ),
+              const SizedBox(height: 10),
+              _shortcutRow(
+                "Shift + ?",
+                "Open Keyboard Shortcuts Cheat-Sheet",
+                isDark,
+              ),
+              const SizedBox(height: 10),
+              _shortcutRow(
+                "Esc",
+                "Close Modals & Notification Drawers",
+                isDark,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text("Got it!"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shortcutRow(String keyCombination, String description, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF0F172A).withValues(alpha: 0.6)
+            : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            description,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+              ),
+            ),
+            child: Text(
+              keyCombination,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF6366F1),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _getInitials(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return 'A';
+    final words = clean
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return 'A';
+    if (words.length == 1) {
+      return words[0][0].toUpperCase();
+    }
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+
+  Widget _buildPageHeader(BuildContext context, bool isDark) {
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
+    final userFirstName = (currentUser != null && currentUser.firstName.isNotEmpty)
+        ? currentUser.firstName
+        : (currentUser?.name.trim() ?? 'Admin');
+
+    final hour = _currentTime.hour;
+    String greeting = 'Good Evening';
+    String icon = '🌙';
+    if (hour < 12) {
+      greeting = 'Good Morning';
+      icon = '☀️';
+    } else if (hour < 17) {
+      greeting = 'Good Afternoon';
+      icon = '☕';
+    }
+    
+    final title = '$greeting, $userFirstName $icon';
+
+    final formattedDate = DateFormat(
+      'EEEE, MMM d, yyyy • h:mm a',
+    ).format(_currentTime);
+
+    return SizedBox(
+      key: ValueKey(title),
+      width: double.infinity,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+              letterSpacing: -0.2,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            formattedDate,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: isDark ? Colors.white60 : const Color(0xFF64748B),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final isDesktop = size.width > 800;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
+    final companyAsync = ref.watch(companyProfileNotifierProvider);
+    final companySettings = ref.watch(companySettingsProvider);
+    final notifications = ref.watch(notificationProvider);
+    final unreadNotifCount = notifications.where((n) => !n.isRead).length;
+
+    final displayName = (currentUser != null && currentUser.firstName.isNotEmpty)
+        ? currentUser.firstName
+        : (widget.userRole.toLowerCase().contains('admin') ? 'Admin' : 'Employee');
+
+    final initials = _getInitials(currentUser?.name ?? displayName);
+
+    final companyName = companyAsync.value?.companyName.isNotEmpty == true
+        ? companyAsync.value!.companyName
+        : (companySettings.companyName.isNotEmpty
+              ? companySettings.companyName
+              : "ApexDesk");
+
+    final companyTagline = companyAsync.value?.tagline.isNotEmpty == true
+        ? companyAsync.value!.tagline
+        : "Smart Office Solution";
+
+    final logoUrl = companyAsync.value?.logoUrl?.isNotEmpty == true
+        ? companyAsync.value!.logoUrl!
+        : companySettings.companyLogoUrl;
+
+    return NotificationListener<OpenSearchNotification>(
+      onNotification: (_) {
+        return false;
+      },
+      child: Scaffold(
+        backgroundColor: isDark
+            ? const Color(0xFF0F172A)
+            : const Color(0xFFF4F5F9),
+        body: Stack(
+          children: [
+            Row(
+              children: [
+                // Left Navigation Sidebar
+                if (isDesktop)
+                  _buildSidebar(
+                    context,
+                    isDark,
+                    companyName,
+                    companyTagline,
+                    logoUrl,
+                  ),
+
+                // Main Content (Top Bar + Content Push Together)
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: _notifDrawerCtrl,
+                    builder: (context, child) {
+                      final rightPadding = 250.0 * _notifDrawerCtrl.value;
+                      return Padding(
+                        padding: EdgeInsets.only(right: rightPadding),
+                        child: child,
+                      );
+                    },
+                    child: Column(
+                      children: [
+                        // Top Bar
+                        AppGlassContainer(
+                          isGlass: false,
+                          solidColor: null,
+                          borderRadius: BorderRadius.zero,
+                          hasShadow: false,
+                          customBorder: Border(
+                            bottom: BorderSide(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.12)
+                                  : Colors.black.withValues(alpha: 0.08),
+                              width: 1,
+                            ),
+                          ),
+                          child: Container(
+                            height: 64,
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Row(
+                              children: [
+                                // ── Feature 1: Page Header (Title + Date) ──
+                                Expanded(
+                                  child: _buildPageHeader(context, isDark),
+                                ),
+
+                                const SizedBox(width: 16),
+
+                                // ── Feature 2: 1-Click Quick Theme Switcher ──
+                                InkWell(
+                                  onTap: () {
+                                    final currentThemeMode = ref.read(
+                                      themeModeProvider,
+                                    );
+                                    final isCurrentlyDark =
+                                        currentThemeMode == ThemeMode.dark ||
+                                        (currentThemeMode == ThemeMode.system &&
+                                            MediaQuery.of(
+                                                  context,
+                                                ).platformBrightness ==
+                                                Brightness.dark);
+                                    final newMode = isCurrentlyDark
+                                        ? ThemeMode.light
+                                        : ThemeMode.dark;
+                                    ref
+                                        .read(themeModeProvider.notifier)
+                                        .setThemeMode(newMode);
+                                  },
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.10)
+                                          : Colors.black.withValues(
+                                              alpha: 0.05,
+                                            ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: isDark
+                                            ? Colors.white.withValues(
+                                                alpha: 0.15,
+                                              )
+                                            : Colors.black.withValues(
+                                                alpha: 0.08,
+                                              ),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      isDark
+                                          ? LucideIcons.sun
+                                          : LucideIcons.moon,
+                                      size: 19,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(width: 10),
+
+                                // Notification Bell with spacious, reliable hit area
+                                InkWell(
+                                  onTap: () {
+                                    if (_isNotificationDrawerOpen) {
+                                      _closeNotificationDrawer();
+                                    } else {
+                                      _openNotificationDrawer();
+                                    }
+                                  },
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.10)
+                                          : Colors.black.withValues(
+                                              alpha: 0.05,
+                                            ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: isDark
+                                            ? Colors.white.withValues(
+                                                alpha: 0.15,
+                                              )
+                                            : Colors.black.withValues(
+                                                alpha: 0.08,
+                                              ),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.bell,
+                                          size: 19,
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                        ),
+                                        if (unreadNotifCount > 0)
+                                          Positioned(
+                                            top: -6,
+                                            right: -6,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 5,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFEF4444),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: isDark
+                                                      ? const Color(0xFF0F172A)
+                                                      : Colors.white,
+                                                  width: 1.5,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: const Color(
+                                                      0xFFEF4444,
+                                                    ).withValues(alpha: 0.4),
+                                                    blurRadius: 6,
+                                                  ),
+                                                ],
+                                              ),
+                                              constraints: const BoxConstraints(
+                                                minWidth: 16,
+                                                minHeight: 16,
+                                              ),
+                                              child: Text(
+                                                '$unreadNotifCount',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  height: 1.0,
+                                                ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(width: 16),
+
+                                // Profile Button (SaaS Pill Design)
+                                InkWell(
+                                  onTap: () => context.push('/admin/profile'),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8.0,
+                                      vertical: 3.0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : Colors.black.withValues(alpha: 0.04),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: isDark
+                                            ? Colors.white.withValues(alpha: 0.12)
+                                            : Colors.black.withValues(alpha: 0.08),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          width: 26,
+                                          height: 26,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: _kAccent.withValues(alpha: 0.5),
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          child: ClipOval(
+                                            child: (currentUser?.profileImageUrl != null &&
+                                                    currentUser!.profileImageUrl!.isNotEmpty)
+                                                ? Image.network(
+                                                    currentUser.profileImageUrl!,
+                                                    width: 26,
+                                                    height: 26,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (context, error, stackTrace) => Container(
+                                                      color: _kAccent,
+                                                      alignment: Alignment.center,
+                                                      child: Text(
+                                                        initials,
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontWeight: FontWeight.bold,
+                                                          fontSize: 10,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  )
+                                                : Container(
+                                                    color: _kAccent,
+                                                    alignment: Alignment.center,
+                                                    child: Text(
+                                                      initials,
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontWeight: FontWeight.bold,
+                                                        fontSize: 10,
+                                                      ),
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              displayName,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 11.5,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF0F172A),
+                                                height: 1.0,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 1),
+                                            Text(
+                                              widget.userRole.toLowerCase().contains('admin')
+                                                  ? 'Super Administrator'
+                                                  : 'Staff Member',
+                                              style: const TextStyle(
+                                                fontSize: 9,
+                                                color: _kAccent,
+                                                fontWeight: FontWeight.w600,
+                                                height: 1.0,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        // Main Page Child Body
+                        Expanded(child: widget.child),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            // ─── NOTIFICATION SIDEBAR (Push Layout, 250px Edge-Attached Panel) ──────
+            AnimatedBuilder(
+              animation: _notifDrawerCtrl,
+              builder: (context, child) {
+                final dx = (1 - _notifDrawerCtrl.value) * 250.0;
+                return Positioned(
+                  right: -dx,
+                  top: 0,
+                  bottom: 0,
+                  width: 250.0,
+                  child: FadeTransition(
+                    opacity: _notifDrawerFade,
+                    child: child!,
+                  ),
+                );
+              },
+              child: NotificationDrawer(
+                onClose: _closeNotificationDrawer,
+                isEmployee: false,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── Left Sidebar (glassmorphism) ─────────────────────────────────────────
+
+  Widget _buildSidebar(
+    BuildContext context,
+    bool isDark,
+    String companyName,
+    String companyTagline,
+    String logoUrl,
+  ) {
+    return SidebarContainer(
+      isCollapsed: _isSidebarCollapsed,
+      isDark: isDark,
+      isDashboardPage: false,
+      companyName: companyName,
+      companyTagline: companyTagline,
+      logoUrl: logoUrl,
+      onToggle: _toggleSidebar,
+    );
+  }
+}

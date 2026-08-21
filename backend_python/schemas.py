@@ -1,0 +1,752 @@
+# pyrefly: ignore [missing-import]
+from pydantic import BaseModel, EmailStr, Field, model_validator
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+
+class UserBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: EmailStr
+
+class UserCreate(UserBase):
+    password: str
+    role: Optional[str] = "EMPLOYEE"
+
+class UserSignup(UserBase):
+    password: str = Field(..., min_length=8)
+    confirm_password: str
+    
+    @model_validator(mode='after')
+    def check_passwords_match(self) -> 'UserSignup':
+        if self.password != self.confirm_password:
+            raise ValueError('Passwords do not match')
+        return self
+
+class UserResponse(UserBase):
+    id: int
+    employee_id: Optional[str] = None
+    role: str
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    phone: Optional[str] = None
+    salary: Optional[float] = 0.0
+    status: Optional[str] = "Active"
+    password_status: Optional[str] = "SET"
+    password_updated_at: Optional[datetime] = None
+    is_active: bool
+    avatar_id: Optional[str] = None
+    profile_image_url: Optional[str] = None
+    max_concurrent_sessions: Optional[int] = 2
+    notification_alerts: Optional[bool] = True
+    email_notifications: Optional[bool] = True
+    attendance_alerts: Optional[bool] = True
+    leave_alerts: Optional[bool] = True
+    last_login_at: Optional[datetime] = None
+    dob: Optional[str] = None
+    about: Optional[str] = None
+    joining_date: Optional[str] = None
+    education: Optional[str] = None
+    experience: Optional[str] = None
+    skills: Optional[str] = None
+    require_otp_login: Optional[bool] = True
+    social_linkedin: Optional[str] = None
+    social_github: Optional[str] = None
+    social_instagram: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    model_config = {
+        "from_attributes": True
+    }
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+    device_id: Optional[str] = None
+    device_name: Optional[str] = None
+
+class LoginInitiateResponse(BaseModel):
+    success: bool
+    message: str
+    requires_otp: bool = False
+    requires_password_change: bool = False
+    temp_token: Optional[str] = None
+    email: Optional[str] = None
+
+class TokenResponse(BaseModel):
+    success: bool = True
+    message: str
+    access_token: str
+    token_type: str = "bearer"
+    session_id: Optional[str] = None
+    user: UserResponse
+
+class VerifyOTPRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(..., min_length=6, max_length=6, pattern="^[0-9]+$")
+    otp_type: Optional[str] = "LOGIN"
+    device_id: Optional[str] = None
+    device_name: Optional[str] = None
+
+class SessionStatusResponse(BaseModel):
+    active: bool
+    reason: Optional[str] = None
+    session_id: Optional[str] = None
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str
+
+    @model_validator(mode='after')
+    def check_passwords_match(self) -> 'ResetPasswordRequest':
+        if self.new_password != self.confirm_password:
+            raise ValueError('Passwords do not match')
+        return self
+
+class SetNewPasswordRequest(BaseModel):
+    temp_token: Optional[str] = None
+    email: Optional[EmailStr] = None
+    current_password: Optional[str] = None
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str
+
+    @model_validator(mode='after')
+    def check_passwords_match(self) -> 'SetNewPasswordRequest':
+        if self.new_password != self.confirm_password:
+            raise ValueError('Passwords do not match')
+        return self
+
+class EmployeeCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: EmailStr
+    employee_id: str = Field(..., min_length=1, max_length=50)
+    department: str = "Engineering"
+    designation: str = "Staff"
+    password: str = Field(..., min_length=6)
+    phone: Optional[str] = None
+    salary: Optional[float] = 0.0
+    status: Optional[str] = "Active"
+
+class EmployeeUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    employee_id: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    phone: Optional[str] = None
+    salary: Optional[float] = None
+    status: Optional[str] = None
+    is_active: Optional[bool] = None
+    avatar_id: Optional[str] = None
+
+class AdminResetEmployeePasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=6)
+
+class OfficeSettingResponse(BaseModel):
+    success: bool = True
+    id: int
+    work_day_start: str = "09:00"
+    work_day_end: str = "18:00"
+    late_grace_minutes: int = 15
+    half_day_minimum_hours: float = 4.0
+    weekly_off_days: str = "Sunday"
+    overtime_enabled: bool = True
+    weekoff_overtime_enabled: bool = True
+    timezone: str = "Asia/Kolkata"
+    updated_by: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+    model_config = {
+        "from_attributes": True
+    }
+
+class OfficeSettingUpdateRequest(BaseModel):
+    work_day_start: Optional[str] = None
+    work_day_end: Optional[str] = None
+    late_grace_minutes: Optional[int] = None
+    half_day_minimum_hours: Optional[float] = None
+    weekly_off_days: Optional[str] = None
+    overtime_enabled: Optional[bool] = None
+    weekoff_overtime_enabled: Optional[bool] = None
+    timezone: Optional[str] = None
+
+class AttendanceRecord(BaseModel):
+    id: int
+    employee_id: str
+    attendance_date: datetime
+    punch_in: Optional[datetime] = None
+    punch_out: Optional[datetime] = None
+    working_hours: Optional[str] = None
+    working_minutes: Optional[int] = 0
+    break_minutes: Optional[int] = 0
+    late_minutes: Optional[int] = 0
+    overtime_minutes: Optional[int] = 0
+    scheduled_start: Optional[str] = None
+    scheduled_end: Optional[str] = None
+    grace_minutes: Optional[int] = None
+    was_weekoff: Optional[bool] = False
+    was_holiday: Optional[bool] = False
+    status: Optional[str] = None
+    source: str
+    
+    model_config = {
+        "from_attributes": True
+    }
+
+class EmployeeAttendanceResponse(BaseModel):
+    success: bool = True
+    employee_id: str
+    employee_name: str
+    records: list[AttendanceRecord]
+
+class AttendancePunchResponse(BaseModel):
+    success: bool = True
+    employee_id: str
+    attendance_date: str
+    punch_in: Optional[str] = None
+    punch_out: Optional[str] = None
+    working_hours: Optional[str] = None
+    working_minutes: Optional[int] = 0
+    late_minutes: Optional[int] = 0
+    overtime_minutes: Optional[int] = 0
+    status: str
+    message: Optional[str] = None
+
+# Central Attendance Dashboard Schemas
+class TodayAttendanceState(BaseModel):
+    is_clocked_in: bool = False
+    is_clocked_out: bool = False
+    is_on_break: bool = False
+    status: str = "NOT_STARTED"
+    today_date: str
+    punch_in: Optional[str] = None
+    punch_out: Optional[str] = None
+    working_duration_str: str = "00h 00m 00s"
+    working_duration_seconds: int = 0
+    working_minutes: int = 0
+    late_minutes: int = 0
+    overtime_minutes: int = 0
+    scheduled_start: str = "09:00"
+    scheduled_end: str = "18:00"
+    is_weekoff: bool = False
+    is_holiday: bool = False
+    holiday_name: Optional[str] = None
+
+class MonthlySummaryStats(BaseModel):
+    selected_month: str
+    days_in_month: int
+    scheduled_working_days: int
+    effective_working_days: int
+    present_count: int = 0
+    absent_count: int = 0
+    late_count: int = 0
+    leave_count: int = 0
+    overtime_count: int = 0
+    overtime_duration_mins: int = 0
+    overtime_duration_str: str = "0h 00m"
+    attendance_percentage: float = 0.0
+    avg_working_hours_mins: int = 0
+    avg_working_hours_str: str = "0h 00m"
+
+class CalendarDayData(BaseModel):
+    day: int
+    date: str
+    day_name: str
+    full_day_name: str
+    status: str  # Present, Late, Absent, Leave, Week Off, Worked on Week Off, Holiday, Future, Today
+    check_in: str = "--:--"
+    check_out: str = "--:--"
+    working_hours_str: str = "--h --m"
+    working_minutes: int = 0
+    late_minutes: int = 0
+    overtime_minutes: int = 0
+    holiday_name: Optional[str] = None
+    is_today: bool = False
+    is_future: bool = False
+    is_weekoff: bool = False
+    is_holiday: bool = False
+
+class WeeklyDayData(BaseModel):
+    day_name: str
+    date: str
+    day_num: int
+    working_hours: float = 0.0
+    working_minutes: int = 0
+    overtime_minutes: int = 0
+    status: str = "absent"
+    is_weekoff: bool = False
+
+class WeeklyAnalyticsData(BaseModel):
+    week_label: str
+    days: list[WeeklyDayData]
+    total_working_hours: str = "0h 00m"
+    total_overtime_hours: str = "0h 00m"
+    late_arrivals: int = 0
+    attendance_percentage: float = 0.0
+
+class DailyGraphPoint(BaseModel):
+    day: int
+    date: str
+    day_name: str
+    working_hours: float = 0.0
+    overtime_hours: float = 0.0
+    target_hours: float = 8.0
+    status: str = "absent"
+
+class AttendanceDashboardResponse(BaseModel):
+    success: bool = True
+    employee_id: str
+    employee_name: str
+    selected_month: str
+    office_settings: OfficeSettingResponse
+    today_state: TodayAttendanceState
+    monthly_summary: MonthlySummaryStats
+    calendar_days: list[CalendarDayData]
+    weekly_analytics: WeeklyAnalyticsData
+    daily_graph: list[DailyGraphPoint]
+
+
+class MonthlySummary(BaseModel):
+    attendance_percentage: int
+    late_arrivals: int
+    average_working_minutes: int
+    average_working_hours: str
+    overtime_minutes: int
+    overtime_hours: str
+    present_days: int
+    absent_days: int
+    leave_days: int
+    weekoff_days: int
+
+class WeeklySummaryItem(BaseModel):
+    week: int
+    label: str
+    start_date: str
+    end_date: str
+    attendance_percentage: int
+    late_arrivals: int
+    average_working_minutes: int
+    average_working_hours: str
+    overtime_minutes: int
+    overtime_hours: str
+    present_days: int
+    absent_days: int
+
+class DailyGraphItem(BaseModel):
+    date: str
+    day: str
+    status: str
+    working_minutes: int
+    working_hours: str
+    overtime_minutes: int
+    late_minutes: int
+    check_in: str
+    check_out: str
+
+class EmployeeAttendanceAnalyticsResponse(BaseModel):
+    success: bool = True
+    employee_id: str
+    employee_name: str
+    month: str
+    monthly_summary: MonthlySummary
+    weekly_summary: list[WeeklySummaryItem]
+    daily_graph: list[DailyGraphItem]
+
+# ---------------------------------------------------------
+# NEW SCHEMAS FOR SQLITE MIGRATION & REPORTS
+# ---------------------------------------------------------
+
+class DepartmentBase(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+class DepartmentCreate(DepartmentBase):
+    pass
+
+class DepartmentResponse(DepartmentBase):
+    id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class AttendanceBreakBase(BaseModel):
+    attendance_log_id: int
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    duration_minutes: Optional[int] = None
+
+class AttendanceBreakCreate(BaseModel):
+    attendance_log_id: int
+    start_time: datetime
+
+class AttendanceBreakResponse(AttendanceBreakBase):
+    id: int
+    model_config = {"from_attributes": True}
+
+class AttendanceCorrectionBase(BaseModel):
+    employee_id: str
+    attendance_date: datetime
+    requested_punch_in: Optional[datetime] = None
+    requested_punch_out: Optional[datetime] = None
+    reason: str
+
+class AttendanceCorrectionCreate(AttendanceCorrectionBase):
+    pass
+
+class AttendanceCorrectionResponse(AttendanceCorrectionBase):
+    id: int
+    status: str
+    reviewed_by: Optional[str] = None
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class ProjectBase(BaseModel):
+    name: str
+    client_name: Optional[str] = None
+    company_name: Optional[str] = None
+    lead_id: Optional[int] = None
+    manager_id: Optional[str] = None
+    manager_name: Optional[str] = None
+    budget: Optional[float] = 0.0
+    deadline: Optional[datetime] = None
+    status: Optional[str] = "Pending"
+    priority: Optional[str] = "Medium"
+    description: Optional[str] = None
+    progress: Optional[float] = 0.0
+    archived_at: Optional[datetime] = None
+
+class ProjectCreate(ProjectBase):
+    pass
+
+class ProjectUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    client_name: Optional[str] = None
+    company_name: Optional[str] = None
+    lead_id: Optional[int] = None
+    manager_id: Optional[str] = None
+    manager_name: Optional[str] = None
+    budget: Optional[float] = None
+    deadline: Optional[datetime] = None
+    status: Optional[str] = None
+    priority: Optional[str] = None
+    description: Optional[str] = None
+    archived_at: Optional[datetime] = None
+
+class ProjectMemberBase(BaseModel):
+    employee_id: str
+    employee_name: Optional[str] = None
+    role: Optional[str] = "Member"
+
+class ProjectMemberCreate(ProjectMemberBase):
+    pass
+
+class ProjectMemberResponse(ProjectMemberBase):
+    id: int
+    project_id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class ProjectActivityLogResponse(BaseModel):
+    id: int
+    project_id: int
+    action: str
+    performed_by: Optional[str] = None
+    meta_data: Optional[str] = None
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class TaskBase(BaseModel):
+    title: str
+    description: Optional[str] = None
+    status: Optional[str] = "Pending"
+    priority: Optional[str] = "Medium"
+    project_id: Optional[int] = None
+    assigned_to: Optional[str] = None
+    assigned_employee_name: Optional[str] = None
+    due_date: Optional[datetime] = None
+
+class TaskCreate(TaskBase):
+    pass
+
+class TaskUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    status: Optional[str] = None
+    priority: Optional[str] = None
+    assigned_to: Optional[str] = None
+    assigned_employee_name: Optional[str] = None
+    due_date: Optional[datetime] = None
+
+class TaskResponse(TaskBase):
+    id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    model_config = {"from_attributes": True}
+
+class ProjectResponse(ProjectBase):
+    id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    member_count: Optional[int] = 0
+    total_tasks: Optional[int] = 0
+    completed_tasks: Optional[int] = 0
+    model_config = {"from_attributes": True}
+
+class ProjectDetailResponse(ProjectResponse):
+    tasks: List[TaskResponse] = []
+    members: List[ProjectMemberResponse] = []
+    activity_logs: List[ProjectActivityLogResponse] = []
+
+
+# Lead Contact Schemas
+class LeadContactBase(BaseModel):
+    contact_name: Optional[str] = None
+    phone_number: str
+    contact_type: Optional[str] = "Phone"
+    is_primary: Optional[bool] = False
+
+class LeadContactCreate(LeadContactBase):
+    pass
+
+class LeadContactResponse(LeadContactBase):
+    id: int
+    lead_id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+
+class InquiryBase(BaseModel):
+    customer_name: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    project_id: Optional[int] = None
+    subject: str
+    message: Optional[str] = None
+    status: Optional[str] = "New"
+    requirements: Optional[str] = None
+    assigned_employee_id: Optional[str] = None
+    assigned_employee_name: Optional[str] = None
+    avatar_id: Optional[str] = None
+    source: Optional[str] = None
+
+class InquiryCreate(InquiryBase):
+    pass
+
+class InquiryUpdateRequest(BaseModel):
+    customer_name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    project_id: Optional[int] = None
+    subject: Optional[str] = None
+    message: Optional[str] = None
+    status: Optional[str] = None
+    requirements: Optional[str] = None
+    assigned_employee_id: Optional[str] = None
+    assigned_employee_name: Optional[str] = None
+    avatar_id: Optional[str] = None
+    source: Optional[str] = None
+
+class InquiryStatusUpdate(BaseModel):
+    status: str  # New, Contacted, Follow Up, Confirmed, Lost
+
+class InquiryResponse(InquiryBase):
+    id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    contacts: List[LeadContactResponse] = []
+    model_config = {"from_attributes": True}
+
+# Lead Follow-up Schemas
+class LeadFollowupCreate(BaseModel):
+    note: str
+    followup_date: Optional[datetime] = None
+
+class LeadFollowupResponse(BaseModel):
+    id: int
+    inquiry_id: int
+    note: str
+    followup_date: Optional[datetime] = None
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+# Lead Payment Schemas
+class LeadPaymentCreate(BaseModel):
+    amount: float
+    method: Optional[str] = None
+    reference: Optional[str] = None
+    payment_status: Optional[str] = "Received"
+
+class LeadPaymentResponse(BaseModel):
+    id: int
+    inquiry_id: int
+    amount: float
+    method: Optional[str] = None
+    reference: Optional[str] = None
+    payment_status: str
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+# Lead WhatsApp Message Schemas
+class LeadWhatsAppMessageCreate(BaseModel):
+    message_template: str
+    attachment_url: Optional[str] = None
+    attachment_name: Optional[str] = None
+
+class LeadWhatsAppMessageResponse(BaseModel):
+    id: int
+    inquiry_id: int
+    message_template: str
+    attachment_url: Optional[str] = None
+    attachment_name: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    model_config = {"from_attributes": True}
+
+class DocumentBase(BaseModel):
+    title: str
+    file_path: str
+    file_type: Optional[str] = None
+    uploaded_by: Optional[str] = None
+
+class DocumentCreate(DocumentBase):
+    pass
+
+class DocumentResponse(DocumentBase):
+    id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class ActivityLogBase(BaseModel):
+    action: str
+    employee_id: Optional[str] = None
+    details: Optional[str] = None
+    ip_address: Optional[str] = None
+
+class ActivityLogCreate(ActivityLogBase):
+    pass
+
+class ActivityLogResponse(ActivityLogBase):
+    id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class AppSettingBase(BaseModel):
+    key: str
+    value: str
+
+class AppSettingCreate(AppSettingBase):
+    pass
+
+class AppSettingResponse(AppSettingBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    model_config = {"from_attributes": True}
+
+class LeaveRequestCreate(BaseModel):
+    employee_id: Optional[str] = None
+    leave_type: str
+    from_date: datetime
+    to_date: datetime
+    total_days: float
+    reason: str
+
+class LeaveRequestResponse(BaseModel):
+    id: int
+    employee_id: str
+    employee_name: Optional[str] = None
+    leave_type: str
+    from_date: datetime
+    to_date: datetime
+    total_days: float
+    reason: str
+    status: str
+    applied_on: Optional[datetime] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+class LeaveRejectRequest(BaseModel):
+    rejection_reason: Optional[str] = None
+
+class NotificationResponse(BaseModel):
+    id: int
+    employee_id: Optional[str] = None
+    title: str
+    message: str
+    type: str
+    is_read: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+# ---------------------------------------------------------
+# EMPLOYEE SECURITY & IMPERSONATION SCHEMAS
+# ---------------------------------------------------------
+
+class AdminStepUpRequest(BaseModel):
+    action: str = "SECURITY_ACCESS" # SECURITY_ACCESS, IMPERSONATION, FORCE_RESET
+
+class AdminStepUpVerifyRequest(BaseModel):
+    otp: str = Field(..., min_length=6, max_length=6, pattern="^[0-9]+$")
+    action: str = "SECURITY_ACCESS"
+
+class AdminStepUpResponse(BaseModel):
+    success: bool
+    message: str
+    step_up_token: Optional[str] = None
+
+class ImpersonationTokenResponse(BaseModel):
+    success: bool = True
+    message: str
+    access_token: str
+    token_type: str = "bearer"
+    is_impersonation: bool = True
+    original_admin_id: int
+    target_user: UserResponse
+    session_id: str
+
+class EmployeeSecurityDetailResponse(BaseModel):
+    id: int
+    employee_id: str
+    name: str
+    email: str
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    status: str
+    password_status: str
+    password_updated_at: Optional[datetime] = None
+    password_changed_by: Optional[str] = None
+    last_login_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+class SecurityAuditLogResponse(BaseModel):
+    id: int
+    admin_user_id: int
+    target_employee_id: Optional[str] = None
+    action: str
+    details: Optional[str] = None
+    ip_address: Optional[str] = None
+    device_id: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+class PasswordAuditLogResponse(BaseModel):
+    id: int
+    user_id: int
+    role: str
+    action: str
+    changed_by: str
+    method: str
+    status: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+

@@ -1,0 +1,303 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:intl/intl.dart';
+
+import '../../theme/app_colors.dart';
+import '../../providers/project_task_provider.dart';
+import 'admin_employees_screen.dart' show employeesProvider;
+
+class AddTaskDialog extends ConsumerStatefulWidget {
+  final String projectId;
+
+  const AddTaskDialog({super.key, required this.projectId});
+
+  @override
+  ConsumerState<AddTaskDialog> createState() => _AddTaskDialogState();
+}
+
+class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _descCtrl;
+
+  String? _selectedEmployee;
+  String _selectedPriority = 'Medium';
+  DateTime _selectedDueDate = DateTime.now().add(const Duration(days: 14));
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController();
+    _descCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final employees = ref.watch(employeesProvider);
+    final employeeNames = employees.map((e) => e.name).where((n) => n.isNotEmpty).toSet().toList();
+    if (employeeNames.isEmpty) employeeNames.add('Unassigned');
+    final activeEmployee =
+        (_selectedEmployee != null && employeeNames.contains(_selectedEmployee))
+        ? _selectedEmployee!
+        : employeeNames.first;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: Container(
+        width: 520,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        padding: const EdgeInsets.all(28),
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        LucideIcons.listPlus,
+                        color: AppColors.primary,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Add New Task',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Create and assign a task for this project.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.textSecondaryLight,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 20),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                TextFormField(
+                  controller: _titleCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Task Title *',
+                    hintText: 'e.g. Design Landing Page Wireframes',
+                    prefixIcon: const Icon(LucideIcons.type, size: 18),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Title is required'
+                      : null,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _descCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'Description',
+                    hintText:
+                        'Add task details, requirements, or instructions...',
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.only(bottom: 40),
+                      child: Icon(LucideIcons.fileText, size: 18),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: activeEmployee,
+                        decoration: InputDecoration(
+                          labelText: 'Assign To',
+                          prefixIcon: const Icon(
+                            LucideIcons.userPlus,
+                            size: 18,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                        ),
+                        items: employeeNames
+                            .map(
+                              (e) => DropdownMenuItem(
+                                value: e,
+                                child: Text(e, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedEmployee = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _selectedPriority,
+                        decoration: InputDecoration(
+                          labelText: 'Priority',
+                          prefixIcon: const Icon(LucideIcons.flag, size: 18),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                        ),
+                        items: ['Low', 'Medium', 'High']
+                            .map(
+                              (p) => DropdownMenuItem(value: p, child: Text(p)),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedPriority = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Date Picker
+                InkWell(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _selectedDueDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setState(() => _selectedDueDate = picked);
+                    }
+                  },
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Due Date',
+                      prefixIcon: const Icon(LucideIcons.calendar, size: 18),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
+                    ),
+                    child: Text(
+                      DateFormat('d MMM yyyy').format(_selectedDueDate),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Buttons
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _submitTask,
+                        icon: const Icon(LucideIcons.listPlus, size: 18),
+                        label: const Text('Create Task'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _submitTask() {
+    if (_formKey.currentState?.validate() ?? false) {
+      final employees = ref.read(employeesProvider);
+      final employeeNames = employees.map((e) => e.name).toList();
+      final defaultEmp = employeeNames.isNotEmpty
+          ? employeeNames.first
+          : 'Unassigned';
+      final assignedTo =
+          (_selectedEmployee != null &&
+              employeeNames.contains(_selectedEmployee))
+          ? _selectedEmployee!
+          : defaultEmp;
+
+      ref
+          .read(projectTasksProvider.notifier)
+          .addTask(
+            projectId: widget.projectId,
+            title: _titleCtrl.text.trim(),
+            description: _descCtrl.text.trim(),
+            assignedTo: assignedTo,
+            priority: _selectedPriority,
+            dueDate: _selectedDueDate,
+          );
+      Navigator.of(context).pop();
+    }
+  }
+}

@@ -1,0 +1,8 @@
+$kind: http-request
+url: "{{base_url}}/attendance?employee_id={{employee_id}}"
+method: GET
+headers:
+  Authorization: Bearer {{admin_token}}
+queryParams:
+  employee_id: "{{employee_id}}"
+order: 1000

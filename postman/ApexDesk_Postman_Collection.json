@@ -1,0 +1,291 @@
+{
+    "info": {
+        "name": "ApexDesk Office Management API",
+        "description": "Postman collection for ApexDesk FastAPI Backend.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "Authentication",
+            "item": [
+                {
+                    "name": "Admin Login",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\"email\": \"{{admin_email}}\", \"password\": \"{{admin_password}}\"}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/admin/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "admin",
+                                "login"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "\nif (pm.response.code === 200) {\n    var jsonData = pm.response.json();\n    if (jsonData.requires_otp) {\n        console.log(\"OTP required. Check email/console.\");\n    } else if (jsonData.access_token) {\n        pm.environment.set(\"admin_token\", jsonData.access_token);\n    }\n}\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin Verify OTP",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\"email\": \"{{admin_email}}\", \"otp\": \"{{admin_otp}}\"}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/admin/verify-otp",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "admin",
+                                "verify-otp"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "\nif (pm.response.code === 200) {\n    var jsonData = pm.response.json();\n    if (jsonData.access_token) {\n        pm.environment.set(\"admin_token\", jsonData.access_token);\n    }\n}\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Employee Login",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\"email\": \"{{employee_email}}\", \"password\": \"{{employee_password}}\"}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/employee/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "employee",
+                                "login"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "\nif (pm.response.code === 200) {\n    var jsonData = pm.response.json();\n    if (jsonData.requires_otp) {\n        console.log(\"OTP required for employee.\");\n    } else if (jsonData.access_token) {\n        pm.environment.set(\"employee_token\", jsonData.access_token);\n    }\n}\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Employee Verify OTP",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\"email\": \"{{employee_email}}\", \"otp\": \"{{admin_otp}}\"}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/employee/verify-otp",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "employee",
+                                "verify-otp"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "\nif (pm.response.code === 200) {\n    var jsonData = pm.response.json();\n    if (jsonData.access_token) {\n        pm.environment.set(\"employee_token\", jsonData.access_token);\n    }\n}\npm.test(\"Status code is 200\", function () {\n    pm.response.to.have.status(200);\n});\n"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "Attendance",
+            "item": [
+                {
+                    "name": "Punch In",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{employee_token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/attendance/punch-in",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "punch-in"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\\\"Status code is 200\\\", function () { pm.response.to.have.status(200); });"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Punch Out",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{employee_token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/attendance/punch-out",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "punch-out"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\\\"Status code is 200\\\", function () { pm.response.to.have.status(200); });"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "My Attendance",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{employee_token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/attendance/me",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "attendance",
+                                "me"
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Admin Attendance",
+            "item": [
+                {
+                    "name": "Employee Attendance",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{admin_token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/attendance?employee_id={{employee_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "attendance"
+                            ],
+                            "query": [
+                                {
+                                    "key": "employee_id",
+                                    "value": "{{employee_id}}"
+                                }
+                            ]
+                        }
+                    }
+                }
+            ]
+        }
+    ]
+}

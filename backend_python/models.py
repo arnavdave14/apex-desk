@@ -1,0 +1,382 @@
+# pyrefly: ignore [missing-import]
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, UniqueConstraint, ForeignKey, Text
+# pyrefly: ignore [missing-import]
+from sqlalchemy.sql import func
+from database import Base
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    employee_id = Column(String, unique=True, index=True, nullable=True)
+    name = Column(String, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=False)
+    password_hash = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="EMPLOYEE")  # ADMIN or EMPLOYEE
+    department = Column(String, nullable=True, default="Engineering")
+    designation = Column(String, nullable=True, default="Staff")
+    phone = Column(String, nullable=True)
+    salary = Column(Float, default=0.0)
+    status = Column(String, default="Active")  # Active, On Leave, Inactive
+    password_status = Column(String, default="SET")  # SET, NOT SET, RESET_REQUIRED
+    password_updated_at = Column(DateTime(timezone=True), nullable=True)
+    password_changed_by = Column(String, nullable=True, default="System")  # Employee, Admin, System
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, default=True)
+    avatar_id = Column(String, nullable=True)  # e.g. avatar_01 .. avatar_12
+    profile_image_url = Column(String, nullable=True)
+    max_concurrent_sessions = Column(Integer, default=2)
+    notification_alerts = Column(Boolean, default=True)
+    email_notifications = Column(Boolean, default=True)
+    attendance_alerts = Column(Boolean, default=True)
+    leave_alerts = Column(Boolean, default=True)
+    dob = Column(String, nullable=True)
+    about = Column(Text, nullable=True)
+    joining_date = Column(String, nullable=True)
+    education = Column(String, nullable=True)
+    experience = Column(String, nullable=True)
+    skills = Column(Text, nullable=True)
+    require_otp_login = Column(Boolean, default=True)
+    social_linkedin = Column(String, nullable=True)
+    social_github = Column(String, nullable=True)
+    social_instagram = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class OTP(Base):
+    __tablename__ = "otps"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    email = Column(String, index=True, nullable=False)
+    otp_hash = Column(String, nullable=False)
+    otp_type = Column(String, nullable=False, default="LOGIN")  # ADMIN_LOGIN, EMPLOYEE_LOGIN, FORGOT_PASSWORD
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    attempts = Column(Integer, default=0)
+    verified = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+# Backward compatibility alias
+PasswordResetOTP = OTP
+
+class AttendanceLog(Base):
+    __tablename__ = "attendance_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    employee_id = Column(String, index=True, nullable=False)
+    attendance_date = Column(DateTime, nullable=False)
+    punch_in = Column(DateTime, nullable=True)
+    punch_out = Column(DateTime, nullable=True)
+    working_hours = Column(String, nullable=True)
+    working_minutes = Column(Integer, default=0, nullable=True)
+    break_minutes = Column(Integer, default=0, nullable=True)
+    late_minutes = Column(Integer, default=0, nullable=True)
+    overtime_minutes = Column(Integer, default=0, nullable=True)
+    scheduled_start = Column(String, nullable=True)
+    scheduled_end = Column(String, nullable=True)
+    grace_minutes = Column(Integer, nullable=True)
+    was_weekoff = Column(Boolean, default=False, nullable=True)
+    was_holiday = Column(Boolean, default=False, nullable=True)
+    status = Column(String, default="WORKING")
+    source = Column(String, default="APP")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint('employee_id', 'attendance_date', name='uq_employee_date'),
+    )
+
+class AttendancePunchLog(Base):
+    __tablename__ = "attendance_punch_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    attendance_id = Column(Integer, index=True, nullable=True)
+    employee_id = Column(String, index=True, nullable=False)
+    punch_type = Column(String, nullable=False)  # CLOCK_IN, CLOCK_OUT
+    punch_time = Column(DateTime(timezone=True), nullable=False)
+    source = Column(String, default="APP")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class OfficeSetting(Base):
+    __tablename__ = "office_settings"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    work_day_start = Column(String, nullable=False, default="09:00")
+    work_day_end = Column(String, nullable=False, default="18:00")
+    late_grace_minutes = Column(Integer, nullable=False, default=15)
+    half_day_minimum_hours = Column(Float, nullable=False, default=4.0)
+    weekly_off_days = Column(String, nullable=False, default="Sunday")
+    overtime_enabled = Column(Boolean, nullable=False, default=True)
+    weekoff_overtime_enabled = Column(Boolean, nullable=False, default=True)
+    timezone = Column(String, nullable=False, default="Asia/Kolkata")
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class Department(Base):
+    __tablename__ = "departments"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, unique=True, index=True, nullable=False)
+    description = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class AttendanceBreak(Base):
+    __tablename__ = "attendance_breaks"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    attendance_log_id = Column(Integer, index=True, nullable=False)
+    start_time = Column(DateTime(timezone=True), nullable=False)
+    end_time = Column(DateTime(timezone=True), nullable=True)
+    duration_minutes = Column(Integer, nullable=True)
+
+class AttendanceCorrection(Base):
+    __tablename__ = "attendance_corrections"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    employee_id = Column(String, index=True, nullable=False)
+    attendance_date = Column(DateTime(timezone=True), nullable=False)
+    requested_punch_in = Column(DateTime(timezone=True), nullable=True)
+    requested_punch_out = Column(DateTime(timezone=True), nullable=True)
+    reason = Column(String, nullable=False)
+    status = Column(String, default="PENDING") # PENDING, APPROVED, REJECTED
+    reviewed_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class Project(Base):
+    __tablename__ = "projects"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, index=True, nullable=False)
+    client_name = Column(String, nullable=True)
+    company_name = Column(String, nullable=True)
+    lead_id = Column(Integer, index=True, nullable=True)
+    manager_id = Column(String, nullable=True) # employee_id
+    manager_name = Column(String, nullable=True)
+    budget = Column(Float, default=0.0)
+    deadline = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String, default="Pending") # Pending, Running, Done
+    priority = Column(String, default="Medium") # Low, Medium, High, Urgent
+    description = Column(String, nullable=True)
+    progress = Column(Float, default=0.0)
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class ProjectMember(Base):
+    __tablename__ = "project_members"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    employee_id = Column(String, nullable=False)
+    employee_name = Column(String, nullable=True)
+    role = Column(String, default="Member")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class ProjectActivityLog(Base):
+    __tablename__ = "project_activity_logs"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    action = Column(String, nullable=False)
+    performed_by = Column(String, nullable=True)
+    meta_data = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class Task(Base):
+    __tablename__ = "tasks"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    title = Column(String, index=True, nullable=False)
+    description = Column(String, nullable=True)
+    status = Column(String, default="Pending") # Pending, Running, Done
+    priority = Column(String, default="Medium") # Low, Medium, High, Urgent
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    assigned_to = Column(String, nullable=True) # employee_id
+    assigned_employee_name = Column(String, nullable=True)
+    due_date = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+
+class Inquiry(Base):
+    __tablename__ = "inquiries"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    customer_name = Column(String, nullable=False)
+    email = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
+    project_id = Column(Integer, index=True, nullable=True)
+    subject = Column(String, nullable=False)
+    message = Column(String, nullable=True)
+    status = Column(String, default="New")  # New, Contacted, Follow Up, Confirmed, Lost
+    requirements = Column(String, nullable=True)
+    assigned_employee_id = Column(String, nullable=True)  # FK to users.employee_id
+    assigned_employee_name = Column(String, nullable=True)
+    avatar_id = Column(String, nullable=True)  # e.g. avatar_01 .. avatar_12
+    source = Column(String, nullable=True)  # Website, Referral, Cold Call, Social Media, etc.
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class LeadFollowup(Base):
+    __tablename__ = "lead_followups"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    inquiry_id = Column(Integer, index=True, nullable=False)
+    note = Column(String, nullable=False)
+    followup_date = Column(DateTime(timezone=True), nullable=True)  # scheduled date
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class LeadContact(Base):
+    __tablename__ = "lead_contacts"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    lead_id = Column(Integer, ForeignKey("inquiries.id", ondelete="CASCADE"), index=True, nullable=False)
+    contact_name = Column(String, nullable=True)
+    phone_number = Column(String, nullable=False)
+    contact_type = Column(String, default="Phone")
+    is_primary = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class LeadPayment(Base):
+    __tablename__ = "lead_payments"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    inquiry_id = Column(Integer, index=True, nullable=False)
+    amount = Column(Float, nullable=False)
+    method = Column(String, nullable=True)  # UPI, NEFT, RTGS, Cash, etc.
+    reference = Column(String, nullable=True)
+    payment_status = Column(String, default="Received")  # Received, Pending, Refunded
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class LeadWhatsAppMessage(Base):
+    __tablename__ = "lead_whatsapp_messages"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    inquiry_id = Column(Integer, index=True, nullable=False, unique=True)  # one active message per lead
+    message_template = Column(String, nullable=False)
+    attachment_url = Column(String, nullable=True)
+    attachment_name = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class Document(Base):
+    __tablename__ = "documents"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    title = Column(String, nullable=False)
+    file_path = Column(String, nullable=False)
+    file_type = Column(String, nullable=True)
+    uploaded_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    action = Column(String, nullable=False)
+    employee_id = Column(String, nullable=True)
+    details = Column(String, nullable=True)
+    ip_address = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    key = Column(String, unique=True, index=True, nullable=False)
+    value = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class LeaveRequest(Base):
+    __tablename__ = "leave_requests"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    employee_id = Column(String, index=True, nullable=False)
+    employee_name = Column(String, nullable=True)
+    leave_type = Column(String, nullable=False)
+    from_date = Column(DateTime(timezone=True), nullable=False)
+    to_date = Column(DateTime(timezone=True), nullable=False)
+    total_days = Column(Float, default=1.0)
+    reason = Column(String, nullable=False)
+    status = Column(String, default="Pending")  # Pending, Approved, Rejected
+    applied_on = Column(DateTime(timezone=True), server_default=func.now())
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(String, nullable=True)
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, nullable=True)
+    employee_id = Column(String, index=True, nullable=True)
+    title = Column(String, nullable=False)
+    message = Column(String, nullable=False)
+    type = Column(String, default="LEAVE")  # LEAVE, ATTENDANCE, SYSTEM
+    is_read = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class AdminSession(Base):
+    __tablename__ = "admin_sessions"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    session_id = Column(String, unique=True, index=True, nullable=False)
+    device_id = Column(String, nullable=True)
+    device_name = Column(String, nullable=True)
+    ip_address = Column(String, nullable=True)
+    user_agent = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, default=True, index=True)
+
+class SecurityAuditLog(Base):
+    __tablename__ = "security_audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    admin_user_id = Column(Integer, index=True, nullable=False)
+    target_employee_id = Column(String, index=True, nullable=True)
+    action = Column(String, nullable=False)  # EMPLOYEE_IMPERSONATION_STARTED, EMPLOYEE_IMPERSONATION_ENDED, ADMIN_FORCED_RESET, ADMIN_SECURITY_VERIFIED
+    details = Column(String, nullable=True)
+    ip_address = Column(String, nullable=True)
+    device_id = Column(String, nullable=True)
+    user_agent = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class PasswordAuditLog(Base):
+    __tablename__ = "password_audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    role = Column(String, nullable=False)  # ADMIN or EMPLOYEE
+    action = Column(String, nullable=False)  # PASSWORD_CREATED, PASSWORD_CHANGED, PASSWORD_RESET, ADMIN_FORCED_RESET
+    changed_by = Column(String, nullable=False)  # Employee, Admin, System
+    method = Column(String, nullable=False)  # EMPLOYEE_SELF_SERVICE, ADMIN_FORCED_RESET, INITIAL_SETUP
+    status = Column(String, default="SUCCESS")
+    ip_address = Column(String, nullable=True)
+    device_id = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class ImpersonationSession(Base):
+    __tablename__ = "impersonation_sessions"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    original_admin_id = Column(Integer, index=True, nullable=False)
+    target_user_id = Column(Integer, index=True, nullable=False)
+    target_employee_id = Column(String, index=True, nullable=False)
+    session_id = Column(String, unique=True, index=True, nullable=False)
+    is_active = Column(Boolean, default=True, index=True)
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+
+class Holiday(Base):
+    __tablename__ = "holidays"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, nullable=False)
+    date = Column(DateTime, nullable=False, index=True)
+    holiday_type = Column(String, default="Public Holiday")
+    description = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class Announcement(Base):
+    __tablename__ = "announcements"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    title = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    priority = Column(String, default="NORMAL")
+    published_date = Column(DateTime, nullable=False, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+

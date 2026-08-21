@@ -1,0 +1,431 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:go_router/go_router.dart';
+import '../screens/auth/login_screen.dart';
+import '../screens/auth/set_password_screen.dart';
+import '../screens/auth/create_new_password_screen.dart';
+import '../screens/auth/password_reset_success_screen.dart';
+import '../screens/admin/admin_profile_screen.dart';
+import '../screens/admin/admin_dashboard.dart';
+import '../screens/admin/admin_settings_screen.dart';
+import '../screens/admin/admin_accounting_screen.dart';
+import '../screens/admin/admin_tasks_screen.dart';
+import '../screens/employee/employee_dashboard_screen.dart';
+import '../widgets/dashboard_shell.dart';
+import '../widgets/employee_shell.dart';
+
+import '../screens/admin/admin_leads_screen.dart';
+import '../screens/employee/employee_tasks_screen.dart';
+import '../screens/employee/attendance_screen.dart';
+import '../screens/employee/projects_screen.dart';
+import '../screens/employee/leave_screen.dart';
+import '../screens/employee/salary_screen.dart';
+
+import '../screens/employee/support_screen.dart';
+import '../screens/employee/profile_screen.dart';
+import '../screens/admin/admin_employees_screen.dart';
+import '../screens/admin/employee_detail_screen.dart';
+
+import '../screens/admin/admin_attendance_screen.dart';
+import '../screens/admin/admin_quotations_screen.dart';
+import '../screens/admin/admin_projects_screen.dart';
+import '../screens/admin/admin_project_detail_screen.dart';
+import '../screens/employee/employee_project_detail_screen.dart';
+import '../screens/admin/admin_invoices_screen.dart';
+import '../screens/admin/admin_leaves_screen.dart';
+import '../screens/admin/admin_payments_screen.dart';
+import '../screens/shared/project_documents_screen.dart';
+import '../screens/admin/admin_notifications_screen.dart';
+
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'root',
+);
+final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'shell',
+);
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    initialLocation: '/login',
+    routes: [
+      GoRoute(
+        path: '/',
+        redirect: (context, state) => '/login',
+      ),
+      GoRoute(
+        path: '/login',
+        name: 'login',
+        builder: (context, state) => const LoginScreen(initialIsAdmin: true),
+      ),
+      GoRoute(
+        path: '/employee-login',
+        name: 'employeeLogin',
+        builder: (context, state) => const LoginScreen(initialIsAdmin: false),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        name: 'forgotPassword',
+        builder: (context, state) => const LoginScreen(initialIsAdmin: true),
+      ),
+      GoRoute(
+        path: '/signup',
+        name: 'signup',
+        builder: (context, state) => const LoginScreen(initialIsAdmin: true),
+      ),
+      GoRoute(
+        path: '/otp-verification',
+        name: 'otpVerification',
+        builder: (context, state) => const LoginScreen(initialIsAdmin: true),
+      ),
+      GoRoute(
+        path: '/set-password',
+        name: 'setPassword',
+        pageBuilder: (context, state) {
+          final tempToken = state.uri.queryParameters['tempToken'] ?? '';
+          final email = state.uri.queryParameters['email'] ?? '';
+          return CustomTransitionPage(
+            child: SetPasswordScreen(token: tempToken, email: email),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.05, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            transitionDuration: const Duration(milliseconds: 300),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/create-new-password',
+        name: 'createNewPassword',
+        pageBuilder: (context, state) {
+          final email = state.uri.queryParameters['email'] ?? '';
+          final token = state.uri.queryParameters['token'] ?? '';
+          final isAdmin = (state.uri.queryParameters['isAdmin'] ?? 'false') == 'true';
+          return CustomTransitionPage(
+            child: CreateNewPasswordScreen(email: email, token: token, isAdmin: isAdmin),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.05, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            transitionDuration: const Duration(milliseconds: 300),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/password-reset-success',
+        name: 'passwordResetSuccess',
+        pageBuilder: (context, state) => CustomTransitionPage(
+          child: const PasswordResetSuccessScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.05, 0),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          transitionDuration: const Duration(milliseconds: 300),
+        ),
+      ),
+      ShellRoute(
+        navigatorKey: shellNavigatorKey,
+        builder: (context, state, child) {
+          // Determine role based on the current location
+          final location = state.uri.toString();
+          final isAdmin = location.startsWith('/admin');
+          if (!isAdmin) {
+            return EmployeeShell(child: child);
+          }
+
+          final navItems = [
+            // Core
+            NavigationItem(
+              title: 'Dashboard',
+              icon: Icons.dashboard_rounded,
+              route: '/admin',
+              group: 'Core',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            NavigationItem(
+              title: 'Leads',
+              icon: Icons.leaderboard_rounded,
+              route: '/admin/leads',
+              group: 'Core',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            NavigationItem(
+              title: 'Projects',
+              icon: Icons.folder_rounded,
+              route: '/admin/projects',
+              group: 'Core',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            // Operations
+            NavigationItem(
+              title: 'Attendance',
+              icon: Icons.event_available_rounded,
+              route: '/admin/attendance',
+              group: 'Operations',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            NavigationItem(
+              title: 'Leave Requests',
+              icon: Icons.event_busy_rounded,
+              route: '/admin/leave-requests',
+              group: 'Operations',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            // Finance
+            NavigationItem(
+              title: 'Payments',
+              icon: Icons.payments_rounded,
+              route: '/admin/payments',
+              group: 'Finance',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            NavigationItem(
+              title: 'Accounting',
+              icon: Icons.account_balance_wallet_rounded,
+              route: '/admin/accounting',
+              group: 'Finance',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            // System
+            NavigationItem(
+              title: 'Employees',
+              icon: Icons.people_rounded,
+              route: '/admin/employees',
+              group: 'System',
+              iconColor: Colors.blueGrey.shade400,
+              imageAsset: 'assets/images/employee_icon.png',
+            ),
+            NavigationItem(
+              title: 'Settings',
+              icon: Icons.settings_rounded,
+              route: '/admin/settings',
+              group: 'System',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+          ];
+
+          return DashboardShell(
+            navigationItems: navItems,
+            userRole: 'Administrator',
+            child: child,
+          );
+        },
+        routes: [
+          GoRoute(
+            path: '/admin',
+            name: 'admin',
+            builder: (context, state) => const AdminDashboard(),
+          ),
+          GoRoute(
+            path: '/admin/profile',
+            name: 'adminProfile',
+            builder: (context, state) => const AdminProfileScreen(),
+          ),
+          GoRoute(
+            path: '/admin/settings',
+            name: 'adminSettings',
+            builder: (context, state) => const AdminSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/accounting',
+            name: 'adminAccounting',
+            builder: (context, state) => const AdminAccountingScreen(),
+          ),
+          GoRoute(
+            path: '/employee',
+            name: 'employee',
+            builder: (context, state) => const EmployeeDashboardScreen(),
+          ),
+          GoRoute(
+            path: '/employee/dashboard',
+            builder: (context, state) => const EmployeeDashboardScreen(),
+          ),
+          GoRoute(
+            path: '/admin/employees',
+            builder: (context, state) => AdminEmployeesScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
+            path: '/admin/notifications',
+            builder: (context, state) => const AdminNotificationsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/employees/:id',
+            builder: (context, state) {
+              final emp = state.extra as Employee?;
+              return EmployeeDetailScreen(
+                employeeId: state.pathParameters['id']!,
+                employee: emp,
+              );
+            },
+          ),
+          GoRoute(
+            path: '/admin/attendance',
+            builder: (context, state) => AdminAttendanceScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
+            path: '/admin/leaves',
+            builder: (context, state) => AdminLeavesScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
+            path: '/admin/leave-requests',
+            name: 'adminLeaveRequests',
+            builder: (context, state) => AdminLeavesScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+
+          GoRoute(
+            path: '/admin/leads',
+            name: 'adminLeads',
+            builder: (context, state) => AdminLeadsScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
+            path: '/admin/quotations',
+            name: 'adminQuotations',
+            builder: (context, state) => const AdminQuotationsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/projects',
+            name: 'adminProjects',
+            builder: (context, state) => AdminProjectsScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+
+          GoRoute(
+            path: '/admin/projects/:projectId',
+            name: 'adminProjectDetail',
+            builder: (context, state) => AdminProjectDetailScreen(
+              projectId: state.pathParameters['projectId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/admin/projects/:projectId/documents',
+            name: 'adminProjectDocuments',
+            builder: (context, state) => ProjectDocumentsScreen(
+              projectId: state.pathParameters['projectId']!,
+              projectName: state.uri.queryParameters['projectName'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: '/admin/invoices',
+            name: 'adminInvoices',
+            builder: (context, state) => const AdminInvoicesScreen(),
+          ),
+          GoRoute(
+            path: '/admin/payments',
+            name: 'adminPayments',
+            builder: (context, state) => AdminPaymentsScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
+            path: '/admin/reports',
+            name: 'adminReports',
+            builder: (context, state) => const AdminAccountingScreen(),
+          ),
+          GoRoute(
+            path: '/admin/tasks',
+            name: 'adminTasks',
+            builder: (context, state) => const AdminTasksScreen(),
+          ),
+          GoRoute(
+            path: '/admin/support',
+            name: 'adminSupport',
+            builder: (context, state) {
+              final initialChatUserId =
+                  state.uri.queryParameters['initialChatUserId'];
+              return SupportScreen(initialChatUserId: initialChatUserId);
+            },
+          ),
+          GoRoute(
+            path: '/employee/attendance',
+            builder: (context, state) => const AttendanceScreen(),
+          ),
+          GoRoute(
+            path: '/employee/tasks',
+            builder: (context, state) => const EmployeeTasksScreen(),
+          ),
+          GoRoute(
+            path: '/employee/projects',
+            builder: (context, state) => const ProjectsScreen(),
+          ),
+          GoRoute(
+            path: '/employee/projects/:projectId',
+            builder: (context, state) => EmployeeProjectDetailScreen(
+              projectId: state.pathParameters['projectId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/employee/projects/:projectId/documents',
+            name: 'employeeProjectDocuments',
+            builder: (context, state) => ProjectDocumentsScreen(
+              projectId: state.pathParameters['projectId']!,
+              projectName: state.uri.queryParameters['projectName'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: '/employee/leave',
+            builder: (context, state) => const LeaveScreen(),
+          ),
+          GoRoute(
+            path: '/employee/salary',
+            builder: (context, state) => const SalaryScreen(),
+          ),
+          GoRoute(
+            path: '/employee/notifications',
+            builder: (context, state) =>
+                const Center(child: Text("Notifications - Coming Soon")),
+          ),
+
+          GoRoute(
+            path: '/employee/support',
+            builder: (context, state) {
+              final initialChatUserId =
+                  state.uri.queryParameters['initialChatUserId'];
+              return SupportScreen(initialChatUserId: initialChatUserId);
+            },
+          ),
+          GoRoute(
+            path: '/employee/profile',
+            builder: (context, state) =>
+                const ProfilePage(userRole: 'Employee'),
+          ),
+        ],
+      ),
+    ],
+  );
+});

@@ -1,0 +1,25 @@
+$kind: http-request
+url: "{{base_url}}/auth/employee/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: '{"email": "{{employee_email}}", "password": "{{employee_password}}"}'
+scripts:
+  - type: afterResponse
+    code: |
+      
+      if (pm.response.code === 200) {
+          var jsonData = pm.response.json();
+          if (jsonData.requires_otp) {
+              console.log("OTP required for employee.");
+          } else if (jsonData.access_token) {
+              pm.environment.set("employee_token", jsonData.access_token);
+          }
+      }
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 3000

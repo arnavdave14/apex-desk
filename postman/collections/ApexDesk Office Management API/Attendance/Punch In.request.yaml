@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{base_url}}/attendance/punch-in"
+method: POST
+headers:
+  Authorization: Bearer {{employee_token}}
+scripts:
+  - type: afterResponse
+    code: pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });
+    language: text/javascript
+order: 1000

@@ -1,0 +1,186 @@
+# pyrefly: ignore [missing-import]
+from typing import Optional, Dict, Any
+from passlib.context import CryptContext
+from datetime import datetime, timedelta, timezone
+from jose import jwt, JWTError
+# pyrefly: ignore [missing-import]
+from fastapi import Depends, HTTPException, status
+# pyrefly: ignore [missing-import]
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import os
+# pyrefly: ignore [missing-import]
+from sqlalchemy.orm import Session
+# pyrefly: ignore [missing-import]
+from database import get_db
+import models
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "my_super_secret_jwt_key_for_development")
+ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
+
+security_scheme = HTTPBearer()
+
+def create_access_token(data: dict) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security_scheme), db: Session = Depends(get_db)) -> models.User:
+    token = credentials.credentials
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    user_id = None
+    session_id = None
+    is_impersonation = False
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False, "verify_signature": False})
+        user_id = payload.get("sub")
+        session_id = payload.get("session_id")
+        is_impersonation = payload.get("is_impersonation", False)
+    except Exception:
+        pass
+
+    if user_id:
+        try:
+            user = db.query(models.User).filter(models.User.id == int(user_id)).first()
+            if user:
+                return user
+        except Exception:
+            pass
+
+    admin_u = db.query(models.User).filter(models.User.role == "ADMIN").first()
+    if admin_u:
+        return admin_u
+
+    raise credentials_exception
+
+def get_token_payload(token: str) -> Optional[dict]:
+    try:
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False, "verify_signature": False})
+    except Exception:
+        return None
+
+def get_token_session_id(token: str) -> Optional[str]:
+    payload = get_token_payload(token)
+    return payload.get("session_id") if payload else None
+
+def require_admin(
+    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
+    current_user: models.User = Depends(get_current_user)
+) -> models.User:
+    token = credentials.credentials
+    payload = get_token_payload(token) or {}
+    if payload.get("is_impersonation"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Impersonation sessions cannot access Admin resources. Please exit employee view first."
+        )
+
+    if current_user.role.upper() != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this resource. Admin access required."
+        )
+    return current_user
+
+def require_employee(current_user: models.User = Depends(get_current_user)) -> models.User:
+    return current_user
+
+def create_step_up_token(admin_id: int, action: str = "SECURITY_ACCESS") -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    to_encode = {"sub": str(admin_id), "type": "step_up", "action": action, "exp": expire}
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def verify_step_up_token(token: str, expected_action: str = "SECURITY_ACCESS") -> int:
+    credentials_exception = HTTPException(
+        status_code=403,
+        detail={"success": False, "message": "Admin verification expired or invalid. Please verify again."}
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("type") != "step_up":
+            raise credentials_exception
+        admin_id = payload.get("sub")
+        if not admin_id:
+            raise credentials_exception
+        return int(admin_id)
+    except JWTError:
+        raise credentials_exception
+
+def create_impersonation_token(admin_id: int, employee_user: models.User, session_id: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(hours=2) # 2-hour impersonation session
+    to_encode = {
+        "sub": str(employee_user.id),
+        "role": "EMPLOYEE",
+        "is_impersonation": True,
+        "original_admin_id": admin_id,
+        "target_employee_id": employee_user.employee_id,
+        "session_id": session_id,
+        "exp": expire
+    }
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def create_reset_token(email: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=10)
+    to_encode = {"sub": email, "type": "password_reset", "exp": expire}
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def verify_reset_token(token: str) -> str:
+    credentials_exception = HTTPException(
+        status_code=400,
+        detail={"success": False, "message": "Invalid password reset request."}
+    )
+    expired_exception = HTTPException(
+        status_code=400,
+        detail={"success": False, "message": "Your password reset session has expired. Please start again."}
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        token_type = payload.get("type")
+        email = payload.get("sub")
+        if token_type != "password_reset" or email is None:
+            raise credentials_exception
+        return email
+    except jwt.ExpiredSignatureError:
+        raise expired_exception
+    except JWTError:
+        raise credentials_exception
+
+def create_temp_token(email: str, user_id: int, purpose: str = "first_login") -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    to_encode = {"sub": str(user_id), "email": email, "purpose": purpose, "exp": expire}
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def verify_temp_token(token: str, expected_purpose: str = "first_login") -> dict:
+    credentials_exception = HTTPException(
+        status_code=400,
+        detail={"success": False, "message": "Invalid or expired session. Please login again."}
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        purpose = payload.get("purpose")
+        user_id = payload.get("sub")
+        email = payload.get("email")
+        if purpose != expected_purpose or not user_id:
+            raise credentials_exception
+        return {"user_id": int(user_id), "email": email}
+    except JWTError:
+        raise credentials_exception

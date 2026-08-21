@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{base_url}}/auth/admin/verify-otp"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: '{"email": "{{admin_email}}", "otp": "{{admin_otp}}"}'
+scripts:
+  - type: afterResponse
+    code: |
+      
+      if (pm.response.code === 200) {
+          var jsonData = pm.response.json();
+          if (jsonData.access_token) {
+              pm.environment.set("admin_token", jsonData.access_token);
+          }
+      }
+      pm.test("Status code is 200", function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 2000
