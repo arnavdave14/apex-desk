@@ -1,6 +1,6 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(project_office LANGUAGES CXX)
+project(project_office LANGUAGES CXX C RC)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
@@ -13,6 +13,14 @@ cmake_policy(VERSION 3.14...3.25)
 # Ensure FLUTTER_TARGET_PLATFORM is defined for plugins (e.g. printing).
 if (NOT DEFINED FLUTTER_TARGET_PLATFORM)
   set(FLUTTER_TARGET_PLATFORM "windows-x64")
+endif()
+
+# Set JNI include paths from JAVA_HOME to prevent FindJNI CMake error
+if (DEFINED ENV{JAVA_HOME})
+  file(TO_CMAKE_PATH "$ENV{JAVA_HOME}" JAVA_HOME_CMAKE)
+  set(JAVA_INCLUDE_PATH "${JAVA_HOME_CMAKE}/include" CACHE PATH "JNI include path" FORCE)
+  set(JAVA_INCLUDE_PATH2 "${JAVA_HOME_CMAKE}/include/win32" CACHE PATH "JNI win32 include path" FORCE)
+  set(JAVA_AWT_INCLUDE_PATH "${JAVA_HOME_CMAKE}/include" CACHE PATH "JNI AWT include path" FORCE)
 endif()
 
 # Define build configuration option.
@@ -43,8 +51,14 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
-# Force synchronous PDB writes to prevent C1041 errors in parallel builds.
-add_compile_options(/FS)
+# Force /Z7 and /FS to prevent MSVC mspdbsrv PDB API call failed (C1090) errors.
+if (MSVC)
+  string(REPLACE "/Zi" "/Z7" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+  string(REPLACE "/Zi" "/Z7" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+  string(REPLACE "/ZI" "/Z7" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+  string(REPLACE "/ZI" "/Z7" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+  add_compile_options(/Z7 /FS)
+endif()
 
 # Compilation settings that should be applied to most targets.
 #

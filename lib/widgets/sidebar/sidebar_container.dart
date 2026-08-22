@@ -144,16 +144,16 @@ class SidebarContainer extends ConsumerWidget {
                       AnimatedPositioned(
                         duration: const Duration(milliseconds: 250),
                         curve: Curves.easeOutCubic,
-                        top: activeIndex * 48.0 + 2.0,
+                        top: activeIndex * 37.0 + 0.5,
                         left: 0,
                         right: 0,
-                        height: 44,
+                        height: 36,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: _kAccent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
+                            color: _kAccent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(24),
                             border: Border.all(
-                              color: _kAccent.withValues(alpha: 0.40),
+                              color: _kAccent.withValues(alpha: 0.35),
                               width: 1,
                             ),
                           ),
@@ -169,7 +169,7 @@ class SidebarContainer extends ConsumerWidget {
                         final bool isActive = index == activeIndex;
 
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2.0),
+                          padding: const EdgeInsets.symmetric(vertical: 0.5),
                           child: SidebarMenuItem(
                             title: title,
                             icon: icon,

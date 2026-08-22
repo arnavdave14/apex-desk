@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/legacy.dart';
 import '../models/today_task_model.dart';
 import '../repositories/task_repository.dart';
 import 'activity_log_provider.dart';
-import '../mock/demo_tasks.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Main Provider
@@ -60,29 +59,10 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
   final Ref ref;
   final _repo = TaskRepository.instance;
 
-  // ── Load ─────────────────────────────────────────────────────────────────────
-
   Future<void> _load() async {
     final tasks = await _repo.getAllTasks();
-    if (tasks.isEmpty || tasks.length < 3) {
-      await _seedDummyTasks();
-      return;
-    }
     _sortTasks(tasks);
     state = tasks;
-  }
-
-  Future<void> _seedDummyTasks() async {
-    final dummyTasks = DemoTasksData.getTodayTasks();
-
-    for (final task in dummyTasks) {
-      await _repo.insertTask(task);
-    }
-    
-    // Create a mutable copy of the list before sorting
-    final mutableTasks = List<TodayTask>.from(dummyTasks);
-    _sortTasks(mutableTasks);
-    state = mutableTasks;
   }
 
   Future<void> refresh() async => _load();

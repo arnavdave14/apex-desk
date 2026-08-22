@@ -1,11 +1,94 @@
-# pyrefly: ignore [missing-import]
-from pydantic import BaseModel, EmailStr, Field, model_validator
+import re
+from pydantic import BaseModel, EmailStr, Field, model_validator, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 class UserBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     email: EmailStr
+
+class AdminProfileUpdate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    phone: Optional[str] = None
+
+    @field_validator('name')
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed or len(trimmed) < 2 or len(trimmed) > 80:
+            raise ValueError('Full name must be between 2 and 80 characters.')
+        if re.search(r'\d', trimmed):
+            raise ValueError('Full name can contain letters, spaces, hyphens and apostrophes only.')
+        if not re.match(r"^[a-zA-Z\s'-]+$", trimmed):
+            raise ValueError('Full name can contain letters, spaces, hyphens and apostrophes only.')
+        # Clean up excessive spaces
+        cleaned = re.sub(r'\s+', ' ', trimmed)
+        return cleaned
+
+    @field_validator('phone')
+    @classmethod
+    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
+        cleaned = v.strip()
+        if re.search(r'[a-zA-Z]', cleaned):
+            raise ValueError('Phone number cannot contain alphabetic characters.')
+        digits_only = re.sub(r'\D', '', cleaned)
+        if len(digits_only) < 7 or len(digits_only) > 15:
+            raise ValueError('Please enter a valid mobile number (7 to 15 digits).')
+        return cleaned
+
+class SocialProfileBase(BaseModel):
+    platform: str
+    profile_url: str
+
+    @field_validator('profile_url')
+    @classmethod
+    def validate_profile_url(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError('Profile URL cannot be empty.')
+        cleaned = v.strip()
+        url_pattern = re.compile(
+            r'^(https?:\/\/)?'
+            r'((([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})|localhost|'
+            r'(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}))'
+            r'(:\d+)?(\/[-a-zA-Z0-9@:%_\+.~#?&//=]*)?$',
+            re.IGNORECASE
+        )
+        if not url_pattern.match(cleaned):
+            raise ValueError('Please enter a valid social profile URL (e.g., https://linkedin.com/in/username).')
+        return cleaned
+
+class SocialProfileCreate(SocialProfileBase):
+    pass
+
+class SocialProfileResponse(SocialProfileBase):
+    id: int
+    user_id: int
+    created_at: Optional[datetime] = None
+
+    model_config = {
+        "from_attributes": True
+    }
+
+class PasswordChangeOTPInitiate(BaseModel):
+    pass
+
+class PasswordChangeOTPVerify(BaseModel):
+    otp: str = Field(..., min_length=6, max_length=6)
+
+class PasswordChangeReset(BaseModel):
+    temp_token: str
+    new_password: str = Field(..., min_length=8)
+    confirm_password: str
+
+    @model_validator(mode='after')
+    def check_passwords_match(self) -> 'PasswordChangeReset':
+        if self.password != self.confirm_password if hasattr(self, 'password') else False:
+            pass
+        if self.new_password != self.confirm_password:
+            raise ValueError('Passwords do not match')
+        return self
 
 class UserCreate(UserBase):
     password: str
@@ -156,6 +239,18 @@ class OfficeSettingResponse(BaseModel):
     overtime_enabled: bool = True
     weekoff_overtime_enabled: bool = True
     timezone: str = "Asia/Kolkata"
+    
+    company_name: Optional[str] = "ApexDesk Technologies"
+    company_short_name: Optional[str] = "ApexDesk"
+    app_short_name: Optional[str] = "ApexDesk"
+    login_tagline: Optional[str] = "Smart Enterprise Desktop Operating System."
+    company_logo_url: Optional[str] = None
+    contact_email: Optional[str] = None
+    support_phone: Optional[str] = None
+    office_address: Optional[str] = None
+    gstin_tax_id: Optional[str] = None
+    default_currency: Optional[str] = "INR ₹"
+
     updated_by: Optional[str] = None
     updated_at: Optional[datetime] = None
 
@@ -172,6 +267,17 @@ class OfficeSettingUpdateRequest(BaseModel):
     overtime_enabled: Optional[bool] = None
     weekoff_overtime_enabled: Optional[bool] = None
     timezone: Optional[str] = None
+
+    company_name: Optional[str] = None
+    company_short_name: Optional[str] = None
+    app_short_name: Optional[str] = None
+    login_tagline: Optional[str] = None
+    company_logo_url: Optional[str] = None
+    contact_email: Optional[str] = None
+    support_phone: Optional[str] = None
+    office_address: Optional[str] = None
+    gstin_tax_id: Optional[str] = None
+    default_currency: Optional[str] = None
 
 class AttendanceRecord(BaseModel):
     id: int
@@ -519,37 +625,52 @@ class LeadContactResponse(LeadContactBase):
 
 class InquiryBase(BaseModel):
     customer_name: str
+    company_name: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
     project_id: Optional[int] = None
     subject: str
     message: Optional[str] = None
     status: Optional[str] = "New"
+    priority: Optional[str] = "Medium"
+    handler_type: Optional[str] = "ADMIN"
     requirements: Optional[str] = None
+    budget: Optional[float] = 0.0
+    expected_delivery: Optional[datetime] = None
+    next_followup: Optional[datetime] = None
+    notes: Optional[str] = None
     assigned_employee_id: Optional[str] = None
     assigned_employee_name: Optional[str] = None
     avatar_id: Optional[str] = None
     source: Optional[str] = None
+    archived_at: Optional[datetime] = None
 
 class InquiryCreate(InquiryBase):
     pass
 
 class InquiryUpdateRequest(BaseModel):
     customer_name: Optional[str] = None
+    company_name: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
     project_id: Optional[int] = None
     subject: Optional[str] = None
     message: Optional[str] = None
     status: Optional[str] = None
+    priority: Optional[str] = None
+    handler_type: Optional[str] = None
     requirements: Optional[str] = None
+    budget: Optional[float] = None
+    expected_delivery: Optional[datetime] = None
+    next_followup: Optional[datetime] = None
+    notes: Optional[str] = None
     assigned_employee_id: Optional[str] = None
     assigned_employee_name: Optional[str] = None
     avatar_id: Optional[str] = None
     source: Optional[str] = None
 
 class InquiryStatusUpdate(BaseModel):
-    status: str  # New, Contacted, Follow Up, Confirmed, Lost
+    status: str  # New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
 
 class InquiryResponse(InquiryBase):
     id: int
@@ -562,12 +683,16 @@ class InquiryResponse(InquiryBase):
 class LeadFollowupCreate(BaseModel):
     note: str
     followup_date: Optional[datetime] = None
+    followup_type: Optional[str] = "Call"
+    is_completed: Optional[bool] = False
 
 class LeadFollowupResponse(BaseModel):
     id: int
     inquiry_id: int
     note: str
     followup_date: Optional[datetime] = None
+    followup_type: Optional[str] = "Call"
+    is_completed: Optional[bool] = False
     created_at: datetime
     model_config = {"from_attributes": True}
 
@@ -609,6 +734,8 @@ class DocumentBase(BaseModel):
     file_path: str
     file_type: Optional[str] = None
     uploaded_by: Optional[str] = None
+    lead_id: Optional[int] = None
+    project_id: Optional[int] = None
 
 class DocumentCreate(DocumentBase):
     pass
@@ -675,10 +802,13 @@ class LeaveRejectRequest(BaseModel):
 
 class NotificationResponse(BaseModel):
     id: int
+    user_id: Optional[int] = None
     employee_id: Optional[str] = None
     title: str
     message: str
     type: str
+    entity_type: Optional[str] = None
+    entity_id: Optional[str] = None
     is_read: bool
     created_at: datetime
 

@@ -109,6 +109,19 @@ class OfficeSetting(Base):
     overtime_enabled = Column(Boolean, nullable=False, default=True)
     weekoff_overtime_enabled = Column(Boolean, nullable=False, default=True)
     timezone = Column(String, nullable=False, default="Asia/Kolkata")
+    
+    # Company Branding & System Info
+    company_name = Column(String, nullable=True, default="ApexDesk Technologies")
+    company_short_name = Column(String, nullable=True, default="ApexDesk")
+    app_short_name = Column(String, nullable=True, default="ApexDesk")
+    login_tagline = Column(String, nullable=True, default="Smart Enterprise Desktop Operating System.")
+    company_logo_url = Column(Text, nullable=True)
+    contact_email = Column(String, nullable=True)
+    support_phone = Column(String, nullable=True)
+    office_address = Column(String, nullable=True)
+    gstin_tax_id = Column(String, nullable=True)
+    default_currency = Column(String, nullable=True, default="INR ₹")
+
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -195,17 +208,25 @@ class Inquiry(Base):
     __tablename__ = "inquiries"
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     customer_name = Column(String, nullable=False)
+    company_name = Column(String, nullable=True)
     email = Column(String, nullable=True)
     phone = Column(String, nullable=True)
     project_id = Column(Integer, index=True, nullable=True)
     subject = Column(String, nullable=False)
     message = Column(String, nullable=True)
-    status = Column(String, default="New")  # New, Contacted, Follow Up, Confirmed, Lost
+    status = Column(String, default="New")  # New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
+    priority = Column(String, default="Medium")  # Low, Medium, High
+    handler_type = Column(String, default="ADMIN")  # ADMIN or EMPLOYEE
     requirements = Column(String, nullable=True)
+    budget = Column(Float, nullable=True, default=0.0)
+    expected_delivery = Column(DateTime(timezone=True), nullable=True)
+    next_followup = Column(DateTime(timezone=True), nullable=True)
+    notes = Column(Text, nullable=True)
     assigned_employee_id = Column(String, nullable=True)  # FK to users.employee_id
     assigned_employee_name = Column(String, nullable=True)
     avatar_id = Column(String, nullable=True)  # e.g. avatar_01 .. avatar_12
     source = Column(String, nullable=True)  # Website, Referral, Cold Call, Social Media, etc.
+    archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -215,6 +236,8 @@ class LeadFollowup(Base):
     inquiry_id = Column(Integer, index=True, nullable=False)
     note = Column(String, nullable=False)
     followup_date = Column(DateTime(timezone=True), nullable=True)  # scheduled date
+    followup_type = Column(String, default="Call")  # Call, WhatsApp, Email, Meeting, Other
+    is_completed = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class LeadContact(Base):
@@ -254,6 +277,8 @@ class Document(Base):
     file_path = Column(String, nullable=False)
     file_type = Column(String, nullable=True)
     uploaded_by = Column(String, nullable=True)
+    lead_id = Column(Integer, index=True, nullable=True)
+    project_id = Column(Integer, index=True, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class ActivityLog(Base):
@@ -298,7 +323,9 @@ class Notification(Base):
     employee_id = Column(String, index=True, nullable=True)
     title = Column(String, nullable=False)
     message = Column(String, nullable=False)
-    type = Column(String, default="LEAVE")  # LEAVE, ATTENDANCE, SYSTEM
+    type = Column(String, default="LEAD")  # LEAD, PROJECT, LEAVE, ATTENDANCE, SYSTEM
+    entity_type = Column(String, nullable=True)  # lead, project, leave, attendance, system
+    entity_id = Column(String, nullable=True)  # ID of related entity
     is_read = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -377,6 +404,17 @@ class Announcement(Base):
     priority = Column(String, default="NORMAL")
     published_date = Column(DateTime, nullable=False, server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class UserSocialProfile(Base):
+    __tablename__ = "user_social_profiles"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    platform = Column(String, nullable=False)
+    profile_url = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
 
 
 

@@ -173,11 +173,21 @@ class InquiryService {
     return [];
   }
 
-  Future<LeadFollowup?> addFollowUp(String inquiryId, String note, {DateTime? followupDate}) async {
+  Future<LeadFollowup?> addFollowUp(
+    String inquiryId,
+    String note, {
+    DateTime? followupDate,
+    String followupType = 'Call',
+    bool isCompleted = false,
+  }) async {
     try {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
-      final body = <String, dynamic>{'note': note};
+      final body = <String, dynamic>{
+        'note': note,
+        'followup_type': followupType,
+        'is_completed': isCompleted,
+      };
       if (followupDate != null) {
         body['followup_date'] = followupDate.toIso8601String();
       }
@@ -195,6 +205,84 @@ class InquiryService {
       debugPrint('InquiryService.addFollowUp error: $e');
       rethrow;
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Convert Lead to Project
+  // ─────────────────────────────────────────────────────────────
+  Future<Map<String, dynamic>?> convertLeadToProject(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final cleanId = inquiryId.replaceAll(RegExp(r'[^\d]'), '');
+      final targetId = cleanId.isNotEmpty ? cleanId : inquiryId;
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$targetId/convert'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      final err = jsonDecode(response.body);
+      throw Exception(err['detail'] ?? 'Conversion failed');
+    } catch (e) {
+      debugPrint('InquiryService.convertLeadToProject error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Lead Documents
+  // ─────────────────────────────────────────────────────────────
+  Future<List<Map<String, dynamic>>> getLeadDocuments(String inquiryId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/documents'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return List<Map<String, dynamic>>.from(data);
+      }
+    } catch (e) {
+      debugPrint('InquiryService.getLeadDocuments error: $e');
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>?> uploadLeadDocument(
+    String inquiryId,
+    String title,
+    String filePath, {
+    String? fileType,
+    String? uploadedBy,
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/documents'),
+        headers: _authHeaders(token),
+        body: jsonEncode({
+          'title': title,
+          'file_path': filePath,
+          'file_type': fileType ?? 'PDF',
+          'uploaded_by': uploadedBy ?? 'User',
+        }),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 201) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+    } catch (e) {
+      debugPrint('InquiryService.uploadLeadDocument error: $e');
+      rethrow;
+    }
+    return null;
   }
 
   // ─────────────────────────────────────────────────────────────

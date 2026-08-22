@@ -15,17 +15,32 @@ class NotificationHandler {
       return;
     }
 
+    final currentPath = GoRouterState.of(context).uri.path;
+    final isEmployeePath = currentPath.startsWith('/employee');
+
     switch (entityType) {
       case 'lead':
-        context.go('/admin/leads?targetId=$entityId');
+        if (isEmployeePath) {
+          context.go('/employee/leads?targetId=$entityId');
+        } else {
+          context.go('/admin/leads?targetId=$entityId');
+        }
         break;
 
       case 'leave':
-        context.go('/admin/leave-requests?targetId=$entityId');
+        if (isEmployeePath) {
+          context.go('/employee/leave?targetId=$entityId');
+        } else {
+          context.go('/admin/leave-requests?targetId=$entityId');
+        }
         break;
 
       case 'attendance':
-        context.go('/admin/attendance?targetId=$entityId');
+        if (isEmployeePath) {
+          context.go('/employee/attendance?targetId=$entityId');
+        } else {
+          context.go('/admin/attendance?targetId=$entityId');
+        }
         break;
 
       case 'payment':
@@ -34,7 +49,11 @@ class NotificationHandler {
 
       case 'project':
       case 'task':
-        context.go('/admin/projects?targetId=$entityId');
+        if (isEmployeePath) {
+          context.go('/employee/projects?targetId=$entityId');
+        } else {
+          context.go('/admin/projects?targetId=$entityId');
+        }
         break;
 
       case 'employee':

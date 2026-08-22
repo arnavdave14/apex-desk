@@ -43,16 +43,27 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
       'badge': null,
     },
     {
-      'title': 'Attendance',
-      'icon': LucideIcons.clock,
-      'route': '/employee/attendance',
+      'title': 'My Leads',
+      'icon': LucideIcons.headset,
+      'route': '/employee/leads',
       'badge': null,
     },
-
     {
       'title': 'My Projects',
       'icon': LucideIcons.briefcase,
       'route': '/employee/projects',
+      'badge': null,
+    },
+    {
+      'title': 'My Tasks',
+      'icon': LucideIcons.checkSquare,
+      'route': '/employee/tasks',
+      'badge': null,
+    },
+    {
+      'title': 'Attendance',
+      'icon': LucideIcons.clock,
+      'route': '/employee/attendance',
       'badge': null,
     },
     {
@@ -218,114 +229,188 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                     maxWidth: sidebarWidth,
                     child: Column(
                       children: [
-                        // Logo + collapse toggle
+                        // Logo + branding + collapse toggle
                         Padding(
                           padding: EdgeInsets.fromLTRB(
-                            isSidebarExpanded ? 16 : 8,
-                            20,
-                            isSidebarExpanded ? 12 : 8,
-                            16,
+                            isSidebarExpanded ? 14 : 8,
+                            isSidebarExpanded ? 16 : 12,
+                            isSidebarExpanded ? 10 : 8,
+                            isSidebarExpanded ? 14 : 12,
                           ),
-                          child: Row(
-                            mainAxisAlignment: isSidebarExpanded
-                                ? MainAxisAlignment.start
-                                : MainAxisAlignment.center,
-                            children: [
-                              if (companySettings.companyLogoUrl.isNotEmpty)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(
-                                    isSidebarExpanded ? 12 : 10,
-                                  ),
-                                  child: UniversalImage(
-                                    companySettings.companyLogoUrl,
-                                    width: isSidebarExpanded ? 40 : 32,
-                                    height: isSidebarExpanded ? 40 : 32,
-                                    fit: BoxFit.cover,
-                                    errorBuilder:
-                                        (context, error, stackTrace) => Icon(
-                                          LucideIcons.imageOff,
-                                          color: isDark
-                                              ? AppColors.textSecondaryDark
-                                              : AppColors.textSecondaryLight,
-                                          size: isSidebarExpanded ? 24 : 16,
+                          child: !isSidebarExpanded
+                              ? Center(
+                                  child: Tooltip(
+                                    message: 'Expand Sidebar (Ctrl + B)',
+                                    child: InkWell(
+                                      onTap: () => ref
+                                          .read(employeeUiProvider.notifier)
+                                          .toggleCollapsedSidebar(),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(4.0),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (companySettings.companyLogoUrl.isNotEmpty)
+                                              ClipRRect(
+                                                borderRadius: BorderRadius.circular(10),
+                                                child: UniversalImage(
+                                                  companySettings.companyLogoUrl,
+                                                  width: 36,
+                                                  height: 36,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (ctx, err, stack) => Icon(
+                                                    LucideIcons.boxes,
+                                                    color: AppColors.primary,
+                                                    size: 24,
+                                                  ),
+                                                ),
+                                              )
+                                            else
+                                              Icon(
+                                                LucideIcons.boxes,
+                                                color: AppColors.primary,
+                                                size: 24,
+                                              ),
+                                            const SizedBox(height: 6),
+                                            AnimatedRotation(
+                                              turns: 0.0,
+                                              duration: const Duration(milliseconds: 250),
+                                              curve: Curves.easeInOutCubic,
+                                              child: Icon(
+                                                LucideIcons.chevronRight,
+                                                size: 18,
+                                                color: isDark
+                                                    ? AppColors.textSecondaryDark
+                                                    : AppColors.textSecondaryLight,
+                                              ),
+                                            ),
+                                          ],
                                         ),
+                                      ),
+                                    ),
                                   ),
                                 )
-                              else
-                                Container(
-                                  width: isSidebarExpanded ? 40 : 32,
-                                  height: isSidebarExpanded ? 40 : 32,
-                                  decoration: BoxDecoration(
-                                    gradient: AppColors.primaryGradient,
-                                    borderRadius: BorderRadius.circular(
-                                      isSidebarExpanded ? 12 : 10,
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    LucideIcons.boxes,
-                                    color: Colors.white,
-                                    size: isSidebarExpanded ? 20 : 16,
-                                  ),
-                                ),
-                              if (isSidebarExpanded) ...[
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        companySettings.companyName,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 15,
-                                          color: isDark
-                                              ? Colors.white
-                                              : AppColors.textPrimaryLight,
+                              : Stack(
+                                  children: [
+                                    // Top Right Rotate Toggle Button
+                                    Positioned(
+                                      top: 0,
+                                      right: 0,
+                                      child: Tooltip(
+                                        message: 'Collapse Sidebar (Ctrl + B)',
+                                        child: InkWell(
+                                          onTap: () => ref
+                                              .read(employeeUiProvider.notifier)
+                                              .toggleCollapsedSidebar(),
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: isDark
+                                                  ? Colors.white.withValues(alpha: 0.08)
+                                                  : Colors.black.withValues(alpha: 0.04),
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: AnimatedRotation(
+                                              turns: 0.5,
+                                              duration: const Duration(milliseconds: 250),
+                                              curve: Curves.easeInOutCubic,
+                                              child: Icon(
+                                                LucideIcons.chevronRight,
+                                                size: 18,
+                                                color: isDark
+                                                    ? AppColors.textSecondaryDark
+                                                    : AppColors.textSecondaryLight,
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        'Employee Portal',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: isDark
-                                              ? AppColors.textSecondaryDark
-                                              : AppColors.textSecondaryLight,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Tooltip(
-                                  message: 'Collapse Sidebar (Ctrl + B)',
-                                  child: InkWell(
-                                    onTap: () => ref
-                                        .read(employeeUiProvider.notifier)
-                                        .toggleCollapsedSidebar(),
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(4.0),
-                                      child: Icon(
-                                        LucideIcons.chevronLeft,
-                                        size: 18,
-                                        color: isDark
-                                            ? AppColors.textSecondaryDark
-                                            : AppColors.textSecondaryLight,
                                       ),
                                     ),
-                                  ),
+
+                                    // Top Center Vertically Stacked Branding Section
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2.0),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.center,
+                                        children: [
+                                          // Circular Logo Container
+                                          if (companySettings.companyLogoUrl.isNotEmpty)
+                                            Container(
+                                              width: 105,
+                                              height: 105,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: Colors.white,
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black.withValues(alpha: 0.08),
+                                                    blurRadius: 10,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: ClipOval(
+                                                child: UniversalImage(
+                                                  companySettings.companyLogoUrl,
+                                                  width: 105,
+                                                  height: 105,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (ctx, err, stack) => Container(
+                                                    width: 105,
+                                                    height: 105,
+                                                    decoration: const BoxDecoration(
+                                                      gradient: AppColors.primaryGradient,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    child: const Icon(LucideIcons.boxes, color: Colors.white, size: 50),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            Container(
+                                              width: 105,
+                                              height: 105,
+                                              decoration: const BoxDecoration(
+                                                gradient: AppColors.primaryGradient,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(LucideIcons.boxes, color: Colors.white, size: 50),
+                                            ),
+                                          const SizedBox(height: 8),
+                                          // Company Name Vertically Stacked Center
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10.0),
+                                            child: Text(
+                                              companySettings.companyName.isNotEmpty ? companySettings.companyName : "ApexDesk",
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 17,
+                                                color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                                                letterSpacing: -0.3,
+                                                height: 1.15,
+                                              ),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ],
-                          ),
                         ),
 
                         Divider(
                           height: 1,
-                          indent: 16,
-                          endIndent: 16,
+                          thickness: 1,
+                          indent: 12,
+                          endIndent: 12,
                           color: isDark
                               ? Colors.white12
                               : Colors.black.withValues(alpha: 0.06),
@@ -348,16 +433,16 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
                             final paddingV =
                                 uiPrefs.density == LayoutDensity.compact
-                                ? 8.0
+                                ? 4.0
                                 : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 16.0
-                                      : 12.0);
+                                      ? 10.0
+                                      : 5.0);
                             final marginB =
                                 uiPrefs.density == LayoutDensity.compact
-                                ? 2.0
+                                ? 0.5
                                 : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 8.0
-                                      : 4.0);
+                                      ? 2.0
+                                      : 1.0);
                             final itemContentHeight = 18.0 + (paddingV * 2);
                             final totalItemHeight = itemContentHeight + marginB;
 
@@ -381,7 +466,7 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                                         decoration: BoxDecoration(
                                           gradient: AppColors.primaryGradient,
                                           borderRadius: BorderRadius.circular(
-                                            12,
+                                            24,
                                           ),
                                           boxShadow: [
                                             BoxShadow(
@@ -1709,11 +1794,7 @@ class _EmployeeSidebarItemState extends State<_EmployeeSidebarItem> {
                               curve: Curves.easeOutCubic,
                               style: TextStyle(
                                 color: textColor,
-                                fontWeight: widget.isSelected
-                                    ? FontWeight.w700
-                                    : (_isHovered
-                                          ? FontWeight.w600
-                                          : FontWeight.w500),
+                                fontWeight: FontWeight.w500,
                                 fontSize: 13,
                               ),
                               child: Text(

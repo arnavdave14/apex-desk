@@ -23,72 +23,21 @@ class AdminLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
   }
 
   Future<bool> approveLeave(int id) async {
-    try {
-      final service = ref.read(leaveServiceProvider);
-      final updated = await service.approveLeaveRequest(id);
-      state = state.whenData((leaves) {
-        return leaves.map((l) => l.id == id ? updated : l).toList();
-      });
-      return true;
-    } catch (_) {
-      state = state.whenData((leaves) {
-        return leaves.map((l) {
-          if (l.id == id) {
-            return LeaveRequestModel(
-              id: l.id,
-              employeeId: l.employeeId,
-              employeeName: l.employeeName,
-              leaveType: l.leaveType,
-              fromDate: l.fromDate,
-              toDate: l.toDate,
-              totalDays: l.totalDays,
-              reason: l.reason,
-              status: 'Approved',
-              appliedOn: l.appliedOn,
-              reviewedBy: 'Admin',
-              reviewedAt: DateTime.now(),
-            );
-          }
-          return l;
-        }).toList();
-      });
-      return true;
-    }
+    final service = ref.read(leaveServiceProvider);
+    final updated = await service.approveLeaveRequest(id);
+    state = state.whenData((leaves) {
+      return leaves.map((l) => l.id == id ? updated : l).toList();
+    });
+    return true;
   }
 
   Future<bool> rejectLeave(int id, String? rejectionReason) async {
-    try {
-      final service = ref.read(leaveServiceProvider);
-      final updated = await service.rejectLeaveRequest(id, rejectionReason: rejectionReason);
-      state = state.whenData((leaves) {
-        return leaves.map((l) => l.id == id ? updated : l).toList();
-      });
-      return true;
-    } catch (_) {
-      state = state.whenData((leaves) {
-        return leaves.map((l) {
-          if (l.id == id) {
-            return LeaveRequestModel(
-              id: l.id,
-              employeeId: l.employeeId,
-              employeeName: l.employeeName,
-              leaveType: l.leaveType,
-              fromDate: l.fromDate,
-              toDate: l.toDate,
-              totalDays: l.totalDays,
-              reason: l.reason,
-              status: 'Rejected',
-              appliedOn: l.appliedOn,
-              reviewedBy: 'Admin',
-              reviewedAt: DateTime.now(),
-              rejectionReason: rejectionReason,
-            );
-          }
-          return l;
-        }).toList();
-      });
-      return true;
-    }
+    final service = ref.read(leaveServiceProvider);
+    final updated = await service.rejectLeaveRequest(id, rejectionReason: rejectionReason);
+    state = state.whenData((leaves) {
+      return leaves.map((l) => l.id == id ? updated : l).toList();
+    });
+    return true;
   }
 }
 

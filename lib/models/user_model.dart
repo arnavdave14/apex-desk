@@ -63,10 +63,16 @@ class UserModel {
     return raw[0].toUpperCase() + raw.substring(1);
   }
 
-  String get initial {
-    final fname = firstName;
-    return fname.isNotEmpty ? fname[0].toUpperCase() : 'A';
+  String get initials {
+    final clean = name.trim();
+    if (clean.isEmpty) return 'A';
+    final parts = clean.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'A';
+    if (parts.length == 1) return parts[0][0].toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
   }
+
+  String get initial => initials;
 
   factory UserModel.fromMap(Map<String, dynamic> data, String documentId) {
     List<String> parsedSkills = [];

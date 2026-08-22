@@ -16,6 +16,7 @@ import '../widgets/dashboard_shell.dart';
 import '../widgets/employee_shell.dart';
 
 import '../screens/admin/admin_leads_screen.dart';
+import '../screens/employee/employee_leads_screen.dart';
 import '../screens/employee/employee_tasks_screen.dart';
 import '../screens/employee/attendance_screen.dart';
 import '../screens/employee/projects_screen.dart';
@@ -24,6 +25,7 @@ import '../screens/employee/salary_screen.dart';
 
 import '../screens/employee/support_screen.dart';
 import '../screens/employee/profile_screen.dart';
+import '../screens/employee/notifications_screen.dart';
 import '../screens/admin/admin_employees_screen.dart';
 import '../screens/admin/employee_detail_screen.dart';
 
@@ -372,6 +374,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           ),
           GoRoute(
+            path: '/employee/leads',
+            name: 'employeeLeads',
+            builder: (context, state) => EmployeeLeadsScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
+          ),
+          GoRoute(
             path: '/employee/attendance',
             builder: (context, state) => const AttendanceScreen(),
           ),
@@ -407,8 +416,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/employee/notifications',
-            builder: (context, state) =>
-                const Center(child: Text("Notifications - Coming Soon")),
+            builder: (context, state) => const EmployeeNotificationsScreen(),
           ),
 
           GoRoute(

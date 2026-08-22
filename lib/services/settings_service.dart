@@ -38,7 +38,7 @@ class SettingsService {
       debugPrint("Error fetching cached settings: $e");
     }
 
-    // 2. Fetch authoritative office timings from PostgreSQL
+    // 2. Fetch authoritative office timings & company branding from PostgreSQL
     try {
       final token = await _getToken();
       final url = token != null
@@ -60,6 +60,27 @@ class SettingsService {
         merged['gracePeriodMins'] = data['late_grace_minutes'] ?? 15;
         merged['halfDayThresholdHours'] = (data['half_day_minimum_hours'] as num?)?.toDouble() ?? 4.0;
         
+        if (data['company_name'] != null && (data['company_name'] as String).isNotEmpty) {
+          merged['companyName'] = data['company_name'];
+        }
+        if (data['company_short_name'] != null && (data['company_short_name'] as String).isNotEmpty) {
+          merged['companyShortName'] = data['company_short_name'];
+        }
+        if (data['app_short_name'] != null && (data['app_short_name'] as String).isNotEmpty) {
+          merged['appShortName'] = data['app_short_name'];
+        }
+        if (data['login_tagline'] != null && (data['login_tagline'] as String).isNotEmpty) {
+          merged['loginTagline'] = data['login_tagline'];
+        }
+        if (data['company_logo_url'] != null && (data['company_logo_url'] as String).isNotEmpty) {
+          merged['companyLogoUrl'] = data['company_logo_url'];
+        }
+        if (data['contact_email'] != null) merged['contactEmail'] = data['contact_email'];
+        if (data['support_phone'] != null) merged['supportPhone'] = data['support_phone'];
+        if (data['office_address'] != null) merged['officeAddress'] = data['office_address'];
+        if (data['gstin_tax_id'] != null) merged['gstinTaxId'] = data['gstin_tax_id'];
+        if (data['default_currency'] != null) merged['defaultCurrency'] = data['default_currency'];
+
         final weeklyOffRaw = data['weekly_off_days'];
         if (weeklyOffRaw is String) {
           merged['weeklyOff'] = weeklyOffRaw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -71,7 +92,7 @@ class SettingsService {
         merged['weekoffOvertimeEnabled'] = data['weekoff_overtime_enabled'] ?? true;
       }
     } catch (e) {
-      debugPrint("Error fetching office timings from backend: $e");
+      debugPrint("Error fetching office timings & branding from backend: $e");
     }
 
     return merged;
@@ -83,10 +104,26 @@ class SettingsService {
     dynamic logoFile,
   }) async {
     try {
-      String? logoUrl;
+      String? logoUrl = settingsData['companyLogoUrl']?.toString();
 
       if (logoFile != null) {
         try {
+          Uint8List? logoBytes;
+          if (logoFile.bytes != null) {
+            logoBytes = logoFile.bytes as Uint8List;
+          } else if (logoFile.path != null) {
+            final f = File(logoFile.path!);
+            if (await f.exists()) {
+              logoBytes = await f.readAsBytes();
+            }
+          }
+
+          if (logoBytes != null && logoBytes.isNotEmpty) {
+            final base64Str = base64Encode(logoBytes);
+            logoUrl = 'data:image/png;base64,$base64Str';
+          }
+
+          // Also save copy to local documents directory as fallback
           final directory = await getApplicationDocumentsDirectory();
           final String extension =
               logoFile.name != null && logoFile.name.toString().contains('.')
@@ -101,37 +138,48 @@ class SettingsService {
             await savedDir.create(recursive: true);
           }
 
-          if (logoFile.bytes != null) {
+          if (logoBytes != null) {
             final file = File(savePath);
-            await file.writeAsBytes(logoFile.bytes!);
-            logoUrl = file.path;
-          } else if (logoFile.path != null) {
-            final originalFile = File(logoFile.path!);
-            final file = await originalFile.copy(savePath);
-            logoUrl = file.path;
+            await file.writeAsBytes(logoBytes);
           }
         } catch (e) {
-          debugPrint("Failed to save logo to local storage: $e");
+          debugPrint("Failed to process logo image: $e");
         }
       }
 
-      // Persist office timings to PostgreSQL backend
+      final Map<String, dynamic> updatedSettings = Map<String, dynamic>.from(settingsData);
+      if (logoUrl != null && logoUrl.isNotEmpty) {
+        updatedSettings['companyLogoUrl'] = logoUrl;
+        updatedSettings['logoUrl'] = logoUrl;
+      }
+
+      // Persist office timings & company branding to PostgreSQL backend
       final token = await _getToken();
       if (token != null) {
         try {
-          final weeklyOffList = settingsData['weeklyOff'];
+          final weeklyOffList = updatedSettings['weeklyOff'];
           final weeklyOffStr = (weeklyOffList is List)
               ? weeklyOffList.join(',')
               : (weeklyOffList?.toString() ?? 'Sunday');
 
           final payload = {
-            'work_day_start': settingsData['officeWorkingHoursStart'] ?? '09:00',
-            'work_day_end': settingsData['officeWorkingHoursEnd'] ?? '18:00',
-            'late_grace_minutes': settingsData['gracePeriodMins'] ?? 15,
-            'half_day_minimum_hours': settingsData['halfDayThresholdHours'] ?? 4.0,
+            'work_day_start': updatedSettings['officeWorkingHoursStart'] ?? '09:00',
+            'work_day_end': updatedSettings['officeWorkingHoursEnd'] ?? '18:00',
+            'late_grace_minutes': updatedSettings['gracePeriodMins'] ?? 15,
+            'half_day_minimum_hours': updatedSettings['halfDayThresholdHours'] ?? 4.0,
             'weekly_off_days': weeklyOffStr,
-            'overtime_enabled': settingsData['overtimeEnabled'] ?? true,
-            'weekoff_overtime_enabled': settingsData['weekoffOvertimeEnabled'] ?? true,
+            'overtime_enabled': updatedSettings['overtimeEnabled'] ?? true,
+            'weekoff_overtime_enabled': updatedSettings['weekoffOvertimeEnabled'] ?? true,
+            'company_name': updatedSettings['companyName'],
+            'company_short_name': updatedSettings['companyShortName'],
+            'app_short_name': updatedSettings['appShortName'],
+            'login_tagline': updatedSettings['loginTagline'],
+            'company_logo_url': updatedSettings['companyLogoUrl'],
+            'contact_email': updatedSettings['contactEmail'],
+            'support_phone': updatedSettings['supportPhone'],
+            'office_address': updatedSettings['officeAddress'],
+            'gstin_tax_id': updatedSettings['gstinTaxId'],
+            'default_currency': updatedSettings['defaultCurrency'],
           };
 
           final response = await http.put(
@@ -144,19 +192,17 @@ class SettingsService {
           );
 
           if (response.statusCode == 200) {
-            debugPrint("Office settings persisted to PostgreSQL successfully.");
+            debugPrint("Office settings & company logo persisted to PostgreSQL successfully.");
+            final data = jsonDecode(response.body) as Map<String, dynamic>;
+            if (data['company_logo_url'] != null && (data['company_logo_url'] as String).isNotEmpty) {
+              updatedSettings['companyLogoUrl'] = data['company_logo_url'];
+            }
           } else {
             debugPrint("Failed to persist office settings (${response.statusCode}): ${response.body}");
           }
         } catch (e) {
           debugPrint("Exception saving office settings to backend: $e");
         }
-      }
-
-      final Map<String, dynamic> updatedSettings = Map<String, dynamic>.from(settingsData);
-      if (logoUrl != null) {
-        updatedSettings['companyLogoUrl'] = logoUrl;
-        updatedSettings['logoUrl'] = logoUrl;
       }
 
       final prefs = await SharedPreferences.getInstance();

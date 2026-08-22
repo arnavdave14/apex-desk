@@ -1,7 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' as modern;
 import '../services/employee_service.dart';
-import '../mock/demo_employees.dart';
 
 class EmployeeModel {
   final String id;
@@ -84,8 +84,6 @@ final employeeServiceProvider = modern.Provider<EmployeeService>((ref) {
 
 final employeesProvider =
     StateNotifierProvider<EmployeesNotifier, List<EmployeeModel>>((ref) {
-      // Create a temporary modern ProviderContainer to read modern providers in legacy StateNotifier
-      // Or simply instantiate it directly here since EmployeeService has no dependencies
       return EmployeesNotifier(EmployeeService());
     });
 
@@ -99,14 +97,10 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
   Future<void> _loadFromApi() async {
     try {
       final employees = await _employeeService.getEmployees();
-      if (employees.isNotEmpty) {
-        state = employees;
-      } else {
-        state = DemoEmployeeData.employees;
-      }
+      state = employees;
     } catch (e) {
-      print("Failed to load employees from API: $e");
-      state = DemoEmployeeData.employees;
+      debugPrint("Failed to load employees from API: $e");
+      state = [];
     }
   }
 
@@ -114,11 +108,10 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
 
   Future<void> addEmployee(EmployeeModel emp) async {
     try {
-      // In a real scenario you would map EmployeeModel to JSON map expected by API
       final Map<String, dynamic> employeeData = {
         'name': emp.name,
         'email': emp.email,
-        'role': emp.role.toUpperCase(), // Backend expects ADMIN or EMPLOYEE
+        'role': emp.role.toUpperCase(),
         'department': emp.department,
         'phone': emp.phone,
         'salary': emp.salary,
@@ -129,7 +122,7 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
       final createdEmp = await _employeeService.createEmployee(employeeData);
       state = [...state, createdEmp];
     } catch (e) {
-      print("Failed to add employee via API: $e");
+      debugPrint("Failed to add employee via API: $e");
       rethrow;
     }
   }
@@ -150,7 +143,7 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
       final updatedEmp = await _employeeService.updateEmployee(emp.id, employeeData);
       state = state.map((e) => e.id == updatedEmp.id ? updatedEmp : e).toList();
     } catch (e) {
-      print("Failed to update employee via API: $e");
+      debugPrint("Failed to update employee via API: $e");
       rethrow;
     }
   }
@@ -160,7 +153,7 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
       await _employeeService.deleteEmployee(id);
       state = state.where((e) => e.id != id).toList();
     } catch (e) {
-      print("Failed to delete employee via API: $e");
+      debugPrint("Failed to delete employee via API: $e");
       rethrow;
     }
   }

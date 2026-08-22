@@ -8,6 +8,15 @@ class ProfileData {
   final String phone;
   final String position;
   final String bio;
+  final String department;
+  final String employeeId;
+  final String joiningDate;
+  final String pan;
+  final String aadhaar;
+  final String bankAccount;
+  final String ifsc;
+  final String emergencyPhone;
+  final String address;
   final String? imagePath;
   final Uint8List? imageBytes;
   final List<String> skills;
@@ -19,6 +28,15 @@ class ProfileData {
     this.phone = '',
     this.position = '',
     this.bio = '',
+    this.department = 'Engineering',
+    this.employeeId = 'EMP-1002',
+    this.joiningDate = '2023-04-15',
+    this.pan = 'ABCDE1234F',
+    this.aadhaar = '987654321012',
+    this.bankAccount = '5010023456789',
+    this.ifsc = 'HDFC0000128',
+    this.emergencyPhone = '+91 98765 00112',
+    this.address = 'Flat 402, Green Valley Towers, Sector 62, Noida, UP - 201301',
     this.imagePath,
     this.imageBytes,
     this.skills = const [],
@@ -36,6 +54,15 @@ class ProfileData {
     String? phone,
     String? position,
     String? bio,
+    String? department,
+    String? employeeId,
+    String? joiningDate,
+    String? pan,
+    String? aadhaar,
+    String? bankAccount,
+    String? ifsc,
+    String? emergencyPhone,
+    String? address,
     String? imagePath,
     Uint8List? imageBytes,
     List<String>? skills,
@@ -47,6 +74,15 @@ class ProfileData {
       phone: phone ?? this.phone,
       position: position ?? this.position,
       bio: bio ?? this.bio,
+      department: department ?? this.department,
+      employeeId: employeeId ?? this.employeeId,
+      joiningDate: joiningDate ?? this.joiningDate,
+      pan: pan ?? this.pan,
+      aadhaar: aadhaar ?? this.aadhaar,
+      bankAccount: bankAccount ?? this.bankAccount,
+      ifsc: ifsc ?? this.ifsc,
+      emergencyPhone: emergencyPhone ?? this.emergencyPhone,
+      address: address ?? this.address,
       imagePath: imagePath ?? this.imagePath,
       imageBytes: imageBytes ?? this.imageBytes,
       skills: skills ?? this.skills,

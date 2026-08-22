@@ -34,7 +34,7 @@ if ($null -eq $pgService) {
 
 # --- Step 2: Check if uvicorn already running ---
 Write-Host "`n[2/3] Checking if backend (port 8000) is already running..." -ForegroundColor Yellow
-$portCheck = netstat -ano | findstr ":8000"
+$portCheck = netstat -ano | findstr "LISTENING" | findstr ":8000"
 if ($portCheck) {
     Write-Host "    ✅ Backend already running on port 8000." -ForegroundColor Green
     Write-Host "    Swagger UI: http://127.0.0.1:8000/docs" -ForegroundColor Cyan

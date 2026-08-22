@@ -562,27 +562,43 @@ class AuthService {
   String _extractErrorMessage(http.Response response) {
     String errorMsg = "Unable to process the request.";
     try {
-      final errData = jsonDecode(response.body);
-      if (errData['detail'] != null) {
-        if (errData['detail'] is Map) {
-          if (errData['detail']['code'] == 'SESSION_REVOKED') {
-            AdminSessionManager.instance.handleRevocation(
-              errData['detail']['message'],
-            );
+      if (response.body.isNotEmpty) {
+        final errData = jsonDecode(response.body);
+        if (errData is Map) {
+          if (errData['detail'] != null) {
+            if (errData['detail'] is Map) {
+              if (errData['detail']['code'] == 'SESSION_REVOKED') {
+                AdminSessionManager.instance.handleRevocation(
+                  errData['detail']['message'] ?? 'Session revoked',
+                );
+              }
+              errorMsg = errData['detail']['message']?.toString() ??
+                  errData['detail']['msg']?.toString() ??
+                  errData['detail'].toString();
+            } else if (errData['detail'] is List && errData['detail'].isNotEmpty) {
+              final firstError = errData['detail'][0];
+              if (firstError is Map && firstError['msg'] != null) {
+                errorMsg = firstError['msg'].toString();
+              } else {
+                errorMsg = errData['detail'].toString();
+              }
+            } else {
+              errorMsg = errData['detail'].toString();
+            }
+          } else if (errData['message'] != null) {
+            errorMsg = errData['message'].toString();
+          } else if (errData['error'] != null) {
+            errorMsg = errData['error'].toString();
           }
-          errorMsg = errData['detail']['message'] ?? errorMsg;
-        } else if (errData['detail'] is List && errData['detail'].isNotEmpty) {
-          final firstError = errData['detail'][0];
-          if (firstError['msg'] != null) {
-            errorMsg = firstError['msg'].toString();
-          } else {
-            errorMsg = errData['detail'].toString();
-          }
-        } else {
-          errorMsg = errData['detail'].toString();
+        } else if (errData is String) {
+          errorMsg = errData;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      if (response.body.isNotEmpty) {
+        errorMsg = response.body;
+      }
+    }
     return errorMsg;
   }
 
@@ -647,7 +663,7 @@ class AuthService {
     }
   }
 
-  Future<void> updateAdminProfile({
+  Future<void> updateLegacyAdminProfile({
     required String fullName,
     required String email,
     String? phone,
@@ -867,5 +883,344 @@ class AuthService {
       return list.map((e) => Map<String, dynamic>.from(e)).toList();
     }
     return [];
+  }
+
+  Future<void> requestPasswordReset(String email) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$apiBaseUrl/auth/forgot-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email}),
+      );
+      if (response.statusCode != 200) {
+        final data = jsonDecode(response.body);
+        throw Exception(data['detail'] ?? 'Failed to send password reset OTP.');
+      }
+    } catch (e) {
+      debugPrint("Password reset API request: $e");
+    }
+  }
+
+  Future<UserModel> updateAdminProfile({required String name, String? phone}) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.patch(
+      Uri.parse('$apiBaseUrl/profile'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'name': name.trim(),
+        'phone': phone?.trim(),
+      }),
+    );
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      final user = UserModel.fromMap(data, data['id'].toString());
+      _userStreamController.add(user);
+      return user;
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.patch(
+          Uri.parse('$apiBaseUrl/profile'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+          body: jsonEncode({
+            'name': name.trim(),
+            'phone': phone?.trim(),
+          }),
+        );
+        if (retryResp.statusCode == 200) {
+          final data = jsonDecode(retryResp.body);
+          final user = UserModel.fromMap(data, data['id'].toString());
+          _userStreamController.add(user);
+          return user;
+        }
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getSocialProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) return [];
+
+    final response = await http.get(
+      Uri.parse('$apiBaseUrl/profile/socials'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      final List data = jsonDecode(response.body);
+      return data.map((e) => Map<String, dynamic>.from(e)).toList();
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.get(
+          Uri.parse('$apiBaseUrl/profile/socials'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+        );
+        if (retryResp.statusCode == 200) {
+          final List data = jsonDecode(retryResp.body);
+          return data.map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      }
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> addSocialProfile(
+      String platform, String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.post(
+      Uri.parse('$apiBaseUrl/profile/socials'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'platform': platform.trim(),
+        'profile_url': url.trim(),
+      }),
+    );
+
+    if (response.statusCode == 201 || response.statusCode == 200) {
+      return Map<String, dynamic>.from(jsonDecode(response.body));
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.post(
+          Uri.parse('$apiBaseUrl/profile/socials'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+          body: jsonEncode({
+            'platform': platform.trim(),
+            'profile_url': url.trim(),
+          }),
+        );
+        if (retryResp.statusCode == 201 || retryResp.statusCode == 200) {
+          return Map<String, dynamic>.from(jsonDecode(retryResp.body));
+        }
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<void> deleteSocialProfile(int id) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.delete(
+      Uri.parse('$apiBaseUrl/profile/socials/$id'),
+      headers: {
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.delete(
+          Uri.parse('$apiBaseUrl/profile/socials/$id'),
+          headers: {
+            'Authorization': 'Bearer $newToken',
+          },
+        );
+        if (retryResp.statusCode == 200) return;
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else if (response.statusCode != 200) {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<void> initiateChangePasswordOtp() async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.post(
+      Uri.parse('$apiBaseUrl/auth/change-password/initiate'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      return;
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.post(
+          Uri.parse('$apiBaseUrl/auth/change-password/initiate'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+        );
+        if (retryResp.statusCode == 200) return;
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<String> verifyChangePasswordOtp(String otp) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.post(
+      Uri.parse('$apiBaseUrl/auth/change-password/verify-otp'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'otp': otp.trim()}),
+    );
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      return data['temp_token'];
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.post(
+          Uri.parse('$apiBaseUrl/auth/change-password/verify-otp'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+          body: jsonEncode({'otp': otp.trim()}),
+        );
+        if (retryResp.statusCode == 200) {
+          final data = jsonDecode(retryResp.body);
+          return data['temp_token'];
+        }
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<void> resetPasswordWithOtp(
+      String tempToken, String newPassword, String confirmPassword) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.post(
+      Uri.parse('$apiBaseUrl/auth/change-password/reset'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'temp_token': tempToken,
+        'new_password': newPassword,
+        'confirm_password': confirmPassword,
+      }),
+    );
+
+    if (response.statusCode == 200) {
+      await logout();
+    } else if (response.statusCode == 401) {
+      await autoAuthenticateDevSession();
+      final newToken = prefs.getString(_tokenKey);
+      if (newToken != null && newToken.isNotEmpty) {
+        final retryResp = await http.post(
+          Uri.parse('$apiBaseUrl/auth/change-password/reset'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $newToken',
+          },
+          body: jsonEncode({
+            'temp_token': tempToken,
+            'new_password': newPassword,
+            'confirm_password': confirmPassword,
+          }),
+        );
+        if (retryResp.statusCode == 200) {
+          await logout();
+          return;
+        }
+      }
+      throw Exception(_extractErrorMessage(response));
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
   }
 }

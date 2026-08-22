@@ -124,14 +124,28 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
   }
 
   // ── Follow-up (updates local lead copy) ─────────────────────
-  Future<LeadFollowup> addFollowUp(String leadId, String note, {DateTime? followupDate}) async {
-    final followup = await _service.addFollowUp(leadId, note, followupDate: followupDate);
+  Future<LeadFollowup> addFollowUp(
+    String leadId,
+    String note, {
+    DateTime? followupDate,
+    String followupType = 'Call',
+    bool isCompleted = false,
+  }) async {
+    final followup = await _service.addFollowUp(
+      leadId,
+      note,
+      followupDate: followupDate,
+      followupType: followupType,
+      isCompleted: isCompleted,
+    );
     if (followup != null) {
-      // Update local lead with new followup
       state = state.copyWith(
         leads: state.leads.map((l) {
           if (l.id == leadId) {
-            return l.copyWith(followUps: [followup, ...l.followUps]);
+            return l.copyWith(
+              nextFollowup: followupDate ?? l.nextFollowup,
+              followUps: [followup, ...l.followUps],
+            );
           }
           return l;
         }).toList(),
@@ -139,6 +153,16 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
       return followup;
     }
     throw Exception('Failed to add follow-up');
+  }
+
+  // ── Convert Lead to Project ──────────────────────────────────
+  Future<Map<String, dynamic>> convertLeadToProject(String leadId) async {
+    final result = await _service.convertLeadToProject(leadId);
+    if (result != null) {
+      await load();
+      return result;
+    }
+    throw Exception('Failed to convert lead to project');
   }
 
   // ── Load follow-ups for a specific lead ─────────────────────

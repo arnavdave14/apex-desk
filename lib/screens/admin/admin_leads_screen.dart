@@ -1639,13 +1639,43 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(LucideIcons.checkCircle, color: AppColors.success),
+            Icon(LucideIcons.arrowRightCircle, color: AppColors.primary),
             SizedBox(width: 10),
-            Text('Confirm Lead?'),
+            Text('Convert Lead to Project'),
           ],
         ),
-        content: Text(
-          'Confirming this lead will automatically create a new project using the project name and requirements provided for this lead.\n\nProject:\n${lead.projectName.isNotEmpty ? lead.projectName : lead.details}',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Converting this lead will automatically transfer customer details, company info, requirements, and uploaded documents to create a new project.\n',
+              style: TextStyle(fontSize: 13.5),
+            ),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Customer: ${lead.clientName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (lead.companyName.isNotEmpty) Text('Company: ${lead.companyName}'),
+                  Text('Project: ${lead.projectName.isNotEmpty ? lead.projectName : lead.details}'),
+                  if (lead.requirements != null && lead.requirements!.isNotEmpty)
+                    Text('Requirements: ${lead.requirements}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                  Text('Handler: ${lead.handlerType == "ADMIN" ? "Me / Admin" : (lead.assignedEmployeeName ?? "Employee")}'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Note: Project Team & Manager assignment can be specified separately on the project page after conversion.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -1654,7 +1684,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.success,
+              backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
@@ -1664,26 +1694,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
               setState(() => _isConfirming = true);
               final messenger = ScaffoldMessenger.of(context);
               try {
-                final proj = ProjectModel(
-                  id: '',
-                  projectName: lead.projectName.isNotEmpty ? lead.projectName : lead.details,
-                  clientName: lead.clientName,
-                  companyName: lead.clientName,
-                  manager: lead.assignedEmployeeName ?? 'Admin',
-                  managerId: lead.assignedEmployeeId,
-                  leadId: lead.id,
-                  budget: 0.0,
-                  startDate: DateTime.now(),
-                  deadline: DateTime.now().add(const Duration(days: 30)),
-                  status: 'Pending',
-                  description: lead.requirements ?? lead.details,
-                  createdAt: DateTime.now(),
-                );
-                final createdProj = await ref.read(projectsProvider.notifier).addProject(proj);
-                await ref.read(leadsProvider.notifier).linkProject(lead.id, createdProj.id);
-
+                await ref.read(leadsProvider.notifier).convertLeadToProject(lead.id);
                 messenger.showSnackBar(
-                  const SnackBar(content: Text('Lead confirmed and Project created!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
+                  const SnackBar(content: Text('Lead converted into Project successfully!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
                 );
               } catch (e) {
                 messenger.showSnackBar(
@@ -1693,7 +1706,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 if (mounted) setState(() => _isConfirming = false);
               }
             },
-            child: const Text('Confirm Lead'),
+            child: const Text('Convert to Project'),
           ),
         ],
       ),

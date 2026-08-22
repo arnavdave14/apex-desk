@@ -1,5 +1,6 @@
 # pyrefly: ignore [missing-import]
 from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Request
+from fastapi.exceptions import RequestValidationError
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
 # pyrefly: ignore [missing-import]
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 import logging
 import os
+import re
 import secrets
 import asyncio
 import calendar
@@ -60,13 +62,30 @@ try:
         conn.execute(text("ALTER TABLE impersonation_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"))
         
         # Lead management additions
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS handler_type VARCHAR DEFAULT 'ADMIN';"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS requirements TEXT;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS budget DOUBLE PRECISION DEFAULT 0.0;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS expected_delivery TIMESTAMP WITH TIME ZONE;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS next_followup TIMESTAMP WITH TIME ZONE;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS notes TEXT;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_id VARCHAR;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS source VARCHAR;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
         conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+
+        conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS followup_type VARCHAR DEFAULT 'Call';"))
+        conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS is_completed BOOLEAN DEFAULT FALSE;"))
+
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS lead_id INTEGER;"))
+        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+
+        conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_type VARCHAR;"))
+        conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_id VARCHAR;"))
         
         # Employee & Admin avatar / profile / security / preferences
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
@@ -104,6 +123,18 @@ try:
         conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
         conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
         
+        # Office settings branding migrations
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_name VARCHAR DEFAULT 'ApexDesk Technologies';"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_short_name VARCHAR DEFAULT 'ApexDesk';"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_short_name VARCHAR DEFAULT 'ApexDesk';"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_tagline VARCHAR DEFAULT 'Smart Enterprise Desktop Operating System.';"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_logo_url TEXT;"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS contact_email VARCHAR;"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS support_phone VARCHAR;"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_address VARCHAR;"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
+        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
+
         conn.commit()
 
 except Exception as e:
@@ -334,7 +365,46 @@ from fastapi.staticfiles import StaticFiles
 from fastapi import UploadFile, File
 import shutil
 
+from fastapi.responses import JSONResponse
+
 app = FastAPI(title="ApexDesk API", version="2.0.0", lifespan=lifespan)
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail}
+    )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = exc.errors()
+    msg = errors[0].get("msg", "Validation error") if errors else "Validation error"
+    if "value_error," in msg:
+        msg = msg.split("value_error, ")[-1]
+    return JSONResponse(
+        status_code=422,
+        content={"detail": msg, "errors": errors}
+    )
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    if isinstance(exc, HTTPException):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    if isinstance(exc, RequestValidationError):
+        errors = exc.errors()
+        msg = errors[0].get("msg", "Validation error") if errors else "Validation error"
+        if "value_error," in msg:
+            msg = msg.split("value_error, ")[-1]
+        return JSONResponse(status_code=422, content={"detail": msg})
+
+    import traceback
+    logging.error(f"Global Unhandled Exception on {request.method} {request.url}: {exc}")
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc), "message": str(exc)}
+    )
 
 # Mount uploads directory for profile images and attachments
 os.makedirs("uploads/avatars", exist_ok=True)
@@ -1076,9 +1146,206 @@ def verify_otp_general(request: schemas.VerifyOTPRequest, db: Session = Depends(
     }
 
 
+@app.get("/profile", response_model=schemas.UserResponse)
 @app.get("/auth/me", response_model=schemas.UserResponse)
 def get_me(current_user: models.User = Depends(get_current_user)):
     return schemas.UserResponse.model_validate(current_user)
+
+@app.patch("/profile", response_model=schemas.UserResponse)
+@app.put("/profile", response_model=schemas.UserResponse)
+def update_profile(
+    body: schemas.AdminProfileUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    try:
+        clean_name = body.name.strip()
+        if re.search(r'\d', clean_name) or not re.match(r"^[a-zA-Z\s'-]+$", clean_name):
+            raise HTTPException(
+                status_code=422,
+                detail="Full name can contain letters, spaces, hyphens and apostrophes only."
+            )
+
+        user = db.query(models.User).filter(models.User.id == current_user.id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        user.name = clean_name
+        if body.phone is not None:
+            user.phone = body.phone
+        user.updated_at = datetime.now(timezone.utc)
+
+        db.commit()
+        db.refresh(user)
+        return schemas.UserResponse.model_validate(user)
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        logging.error(f"Error in update_profile: {e}")
+        traceback.print_exc()
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/profile/avatar", response_model=schemas.UserResponse)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    allowed_exts = {".jpg", ".jpeg", ".png", ".webp"}
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail="Invalid image type. Allowed: JPG, JPEG, PNG, WEBP.")
+
+    os.makedirs("uploads/avatars", exist_ok=True)
+    filename = f"user_{current_user.id}_{int(datetime.now().timestamp())}{ext}"
+    filepath = os.path.join("uploads/avatars", filename)
+
+    with open(filepath, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    current_user.profile_image_url = f"/uploads/avatars/{filename}"
+    current_user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(current_user)
+    return schemas.UserResponse.model_validate(current_user)
+
+@app.delete("/profile/avatar", response_model=schemas.UserResponse)
+def delete_avatar(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    current_user.profile_image_url = None
+    current_user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(current_user)
+    return schemas.UserResponse.model_validate(current_user)
+
+# --- Social Profiles Endpoints ---
+@app.get("/profile/socials", response_model=List[schemas.SocialProfileResponse])
+def get_social_profiles(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    socials = db.query(models.UserSocialProfile).filter(
+        models.UserSocialProfile.user_id == current_user.id
+    ).all()
+    return socials
+
+@app.post("/profile/socials", response_model=schemas.SocialProfileResponse, status_code=status.HTTP_201_CREATED)
+def create_social_profile(
+    body: schemas.SocialProfileCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    social = models.UserSocialProfile(
+        user_id=current_user.id,
+        platform=body.platform.strip(),
+        profile_url=body.profile_url.strip()
+    )
+    db.add(social)
+    db.commit()
+    db.refresh(social)
+    return social
+
+@app.put("/profile/socials/{social_id}", response_model=schemas.SocialProfileResponse)
+def update_social_profile(
+    social_id: int,
+    body: schemas.SocialProfileCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    social = db.query(models.UserSocialProfile).filter(
+        models.UserSocialProfile.id == social_id,
+        models.UserSocialProfile.user_id == current_user.id
+    ).first()
+    if not social:
+        raise HTTPException(status_code=404, detail="Social profile not found")
+    social.platform = body.platform.strip()
+    social.profile_url = body.profile_url.strip()
+    db.commit()
+    db.refresh(social)
+    return social
+
+@app.delete("/profile/socials/{social_id}")
+def delete_social_profile(
+    social_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    social = db.query(models.UserSocialProfile).filter(
+        models.UserSocialProfile.id == social_id,
+        models.UserSocialProfile.user_id == current_user.id
+    ).first()
+    if not social:
+        raise HTTPException(status_code=404, detail="Social profile not found")
+    db.delete(social)
+    db.commit()
+    return {"success": True, "message": "Social profile deleted successfully"}
+
+# --- Change Password via OTP Flow ---
+@app.post("/auth/change-password/initiate")
+def initiate_change_password_otp(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    otp = _generate_and_store_otp(db, current_user.id, current_user.email, "PASSWORD_CHANGE")
+    email_service.send_otp_email(current_user.email, otp, current_user.name)
+    return {"success": True, "message": "OTP sent to your registered email address."}
+
+@app.post("/auth/change-password/verify-otp")
+def verify_change_password_otp(
+    body: schemas.PasswordChangeOTPVerify,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    user = _verify_otp_logic(db, current_user.email, body.otp, "PASSWORD_CHANGE")
+    temp_token = create_reset_token(user.email)
+    return {"success": True, "message": "OTP verified successfully", "temp_token": temp_token}
+
+@app.post("/auth/change-password/reset")
+def reset_password_with_otp(
+    body: schemas.PasswordChangeReset,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    email = verify_reset_token(body.temp_token)
+    if email != current_user.email.lower():
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token")
+
+    current_user.password_hash = hash_password(body.new_password)
+    current_user.password_status = "SET"
+    current_user.password_updated_at = datetime.now(timezone.utc)
+    current_user.password_changed_by = "Admin"
+
+    # Revoke all active sessions for this user
+    db.query(models.AdminSession).filter(
+        models.AdminSession.user_id == current_user.id,
+        models.AdminSession.is_active == True
+    ).update({
+        "is_active": False,
+        "revoked_at": datetime.now(timezone.utc),
+        "revoked_reason": "PASSWORD_CHANGED"
+    })
+
+    audit = models.SecurityAuditLog(
+        user_id=current_user.id,
+        action="PASSWORD_CHANGED",
+        status="SUCCESS"
+    )
+    db.add(audit)
+
+    pw_audit = models.PasswordAuditLog(
+        user_id=current_user.id,
+        action="PASSWORD_CHANGED",
+        changed_by="Admin",
+        method="OTP_VERIFIED"
+    )
+    db.add(pw_audit)
+
+    db.commit()
+    return {"success": True, "message": "Password updated successfully. All sessions revoked."}
 
 
 @app.post("/auth/signup", status_code=status.HTTP_201_CREATED)
@@ -1852,6 +2119,27 @@ def update_admin_office_timings(
         setting.overtime_enabled = payload.overtime_enabled
     if payload.weekoff_overtime_enabled is not None:
         setting.weekoff_overtime_enabled = payload.weekoff_overtime_enabled
+
+    if payload.company_name is not None:
+        setting.company_name = payload.company_name.strip()
+    if payload.company_short_name is not None:
+        setting.company_short_name = payload.company_short_name.strip()
+    if payload.app_short_name is not None:
+        setting.app_short_name = payload.app_short_name.strip()
+    if payload.login_tagline is not None:
+        setting.login_tagline = payload.login_tagline.strip()
+    if payload.company_logo_url is not None:
+        setting.company_logo_url = payload.company_logo_url
+    if payload.contact_email is not None:
+        setting.contact_email = payload.contact_email.strip()
+    if payload.support_phone is not None:
+        setting.support_phone = payload.support_phone.strip()
+    if payload.office_address is not None:
+        setting.office_address = payload.office_address.strip()
+    if payload.gstin_tax_id is not None:
+        setting.gstin_tax_id = payload.gstin_tax_id.strip()
+    if payload.default_currency is not None:
+        setting.default_currency = payload.default_currency.strip()
 
     setting.updated_by = current_admin.email
     db.commit()

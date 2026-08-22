@@ -301,9 +301,33 @@ class _AdminProjectDetailScreenState
                                         ),
                                         child: Text(
                                           'Priority: ${project.priority}',
-                                          style: TextStyle(color: priorityClr, fontWeight: FontWeight.bold, fontSize: 11.5),
+                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5),
                                         ),
                                       ),
+                                      if (project.leadId != null && project.leadId!.isNotEmpty)
+                                        InkWell(
+                                          onTap: () => context.go('/admin/leads?targetId=${project.leadId}'),
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary.withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(LucideIcons.link, size: 12, color: AppColors.primary),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  'Source Lead: LD-${int.tryParse(project.leadId!) != null ? int.parse(project.leadId!).toString().padLeft(4, '0') : project.leadId}',
+                                                  style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 11.5),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                       if (project.isArchived)
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

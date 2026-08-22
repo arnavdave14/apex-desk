@@ -68,7 +68,7 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
         widget.titleColor ??
         (widget.isLightMode
             ? (widget.isActive
-                ? Colors.black
+                ? const Color(0xFF0F172A)
                 : (_isHovered
                     ? const Color(0xFF1E293B)
                     : const Color(0xFF475569)))
@@ -82,7 +82,7 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
         widget.titleColor ??
         (widget.isLightMode
             ? (widget.isActive
-                ? Colors.black
+                ? widget.accent
                 : (_isHovered ? widget.accent : const Color(0xFF64748B)))
             : (widget.isActive
                 ? widget.accent
@@ -130,16 +130,16 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
-              height: 44,
+              height: 36,
               decoration: BoxDecoration(
                 color: bgColor,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: borderColor, width: 1),
                 boxShadow: null,
               ),
               child: Material(
                 color: Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(24),
                 clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   onTap: widget.onTap,
@@ -150,132 +150,137 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Row(
-              mainAxisAlignment:
-                  widget.isCollapsed
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.start,
-              children: [
-                AnimatedScale(
-                  scale: _isHovered ? 1.05 : 1.00,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  child: Icon(widget.icon, size: 20, color: iconColor),
-                ),
-                Flexible(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final double targetGap = widget.isCollapsed ? 0.0 : 14.0;
-                      final double gap = constraints.maxWidth < targetGap ? constraints.maxWidth : targetGap;
-
-                      return AnimatedOpacity(
-                        opacity: widget.isCollapsed ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 150),
-                        child: Padding(
-                          padding: EdgeInsets.only(left: gap),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: widget.isCollapsed
+                          ? MainAxisAlignment.center
+                          : MainAxisAlignment.start,
+                      children: [
+                        AnimatedScale(
+                          scale: _isHovered ? 1.05 : 1.00,
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          child: Stack(
+                            clipBehavior: Clip.none,
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: AnimatedDefaultTextStyle(
-                                      duration: const Duration(milliseconds: 160),
-                                      curve: Curves.easeOutCubic,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight:
-                                            widget.isActive
-                                                ? FontWeight.w500
-                                                : (_isHovered
-                                                    ? FontWeight.w600
-                                                    : FontWeight.w500),
-                                        color: textColor,
-                                      ),
-                                      child: Text(
-                                        widget.title,
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                      ),
+                              Icon(widget.icon, size: 20, color: iconColor),
+                              if (widget.isCollapsed &&
+                                  widget.badgeCount != null &&
+                                  widget.badgeCount! > 0)
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFEF4444),
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                                  if (widget.badgeCount != null && widget.badgeCount! > 0) ...[
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEF4444),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        widget.badgeCount.toString(),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: AnimatedBuilder(
-                                      animation: _lineAnim,
-                                      builder: (context, child) {
-                                        if (_lineAnim.value == 0 &&
-                                            !widget.isActive) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Container(
-                                          height: 2,
-                                          width:
-                                              widget.isActive
-                                                  ? 64.0
-                                                  : _lineAnim.value * 64.0,
-                                          decoration: BoxDecoration(
-                                            color:
-                                                widget.isActive
-                                                    ? (widget.isLightMode
-                                                        ? Colors.black
-                                                        : widget.accent)
-                                                    : (widget.titleColor ??
-                                                        widget.accent),
-                                            borderRadius: BorderRadius.circular(
-                                              1,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: (widget.titleColor ??
-                                                        widget.accent)
-                                                    .withValues(alpha: 0.5),
-                                                blurRadius: 4,
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
                             ],
                           ),
                         ),
-                      );
-                    },
+                        if (!widget.isCollapsed)
+                          Expanded(
+                            child: ClipRect(
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 14),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: AnimatedDefaultTextStyle(
+                                            duration: const Duration(milliseconds: 160),
+                                            curve: Curves.easeOutCubic,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              height: 1.05,
+                                              fontWeight: FontWeight.w500,
+                                              color: textColor,
+                                            ),
+                                            child: Text(
+                                              widget.title,
+                                              overflow: TextOverflow.ellipsis,
+                                              maxLines: 1,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.badgeCount != null &&
+                                            widget.badgeCount! > 0) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFEF4444),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              widget.badgeCount.toString(),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 0),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: AnimatedBuilder(
+                                            animation: _lineAnim,
+                                            builder: (context, child) {
+                                              if (_lineAnim.value == 0 &&
+                                                  !widget.isActive) {
+                                                return const SizedBox.shrink();
+                                              }
+                                              return Container(
+                                                height: 2,
+                                                width: widget.isActive
+                                                    ? 64.0
+                                                    : _lineAnim.value * 64.0,
+                                                decoration: BoxDecoration(
+                                                  color: widget.titleColor ?? widget.accent,
+                                                  borderRadius: BorderRadius.circular(1),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: (widget.titleColor ??
+                                                              widget.accent)
+                                                          .withValues(alpha: 0.5),
+                                                      blurRadius: 4,
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ]),
+              ),
             ),
           ),
         ),
-      )
-      ),),)
-        );
+      ),
+    );
   }
 }

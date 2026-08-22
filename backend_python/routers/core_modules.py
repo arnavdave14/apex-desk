@@ -322,8 +322,20 @@ def get_project_activity(id: int, db: Session = Depends(get_db)):
 # INQUIRIES / LEADS
 # ---------------------------------------------------------
 @router.get("/inquiries", response_model=List[schemas.InquiryResponse])
-def get_inquiries(db: Session = Depends(get_db)):
-    return db.query(models.Inquiry).order_by(models.Inquiry.created_at.desc()).all()
+def get_inquiries(
+    handler_type: Optional[str] = None,
+    assigned_employee_id: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Inquiry)
+    if handler_type:
+        query = query.filter(models.Inquiry.handler_type == handler_type)
+    if assigned_employee_id:
+        query = query.filter(models.Inquiry.assigned_employee_id == assigned_employee_id)
+    if status_filter and status_filter.lower() != "all":
+        query = query.filter(models.Inquiry.status == status_filter)
+    return query.order_by(models.Inquiry.created_at.desc()).all()
 
 @router.post("/inquiries", response_model=schemas.InquiryResponse, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry: schemas.InquiryCreate, db: Session = Depends(get_db)):
@@ -331,6 +343,23 @@ def create_inquiry(inquiry: schemas.InquiryCreate, db: Session = Depends(get_db)
     db.add(new_inquiry)
     db.commit()
     db.refresh(new_inquiry)
+
+    # Notification logic: If assigned to employee, notify employee. If admin handles it personally, NO notification.
+    if new_inquiry.handler_type == "EMPLOYEE" and new_inquiry.assigned_employee_id:
+        try:
+            notif = models.Notification(
+                employee_id=new_inquiry.assigned_employee_id,
+                title="New Lead Assigned",
+                message=f"Lead '{new_inquiry.customer_name}' ({new_inquiry.subject}) has been assigned to you.",
+                type="LEAD",
+                entity_type="lead",
+                entity_id=str(new_inquiry.id)
+            )
+            db.add(notif)
+            db.commit()
+        except Exception as e:
+            print(f"Warning: Failed to create lead assignment notification: {e}")
+
     return new_inquiry
 
 @router.patch("/inquiries/{id}", response_model=schemas.InquiryResponse)
@@ -338,11 +367,34 @@ def update_inquiry(id: int, data: schemas.InquiryUpdateRequest, db: Session = De
     inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
     if not inquiry:
         raise HTTPException(status_code=404, detail="Inquiry not found")
+    
+    old_handler = inquiry.handler_type
+    old_assigned = inquiry.assigned_employee_id
+
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(inquiry, field, value)
+
     db.commit()
     db.refresh(inquiry)
+
+    # Check reassignment notification trigger
+    if inquiry.handler_type == "EMPLOYEE" and inquiry.assigned_employee_id:
+        if old_handler != "EMPLOYEE" or old_assigned != inquiry.assigned_employee_id:
+            try:
+                notif = models.Notification(
+                    employee_id=inquiry.assigned_employee_id,
+                    title="Lead Assigned / Reassigned",
+                    message=f"Lead '{inquiry.customer_name}' ({inquiry.subject}) has been assigned to you.",
+                    type="LEAD",
+                    entity_type="lead",
+                    entity_id=str(inquiry.id)
+                )
+                db.add(notif)
+                db.commit()
+            except Exception as e:
+                print(f"Warning: Failed to create reassignment notification: {e}")
+
     return inquiry
 
 @router.patch("/inquiries/{id}/status", response_model=schemas.InquiryResponse)
@@ -350,10 +402,102 @@ def update_inquiry_status(id: int, data: schemas.InquiryStatusUpdate, db: Sessio
     inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
     if not inquiry:
         raise HTTPException(status_code=404, detail="Inquiry not found")
+    
+    old_status = inquiry.status
     inquiry.status = data.status
     db.commit()
     db.refresh(inquiry)
+
+    # Create notification if status changed to Confirmed or Lost
+    if old_status != data.status and inquiry.assigned_employee_id:
+        try:
+            notif = models.Notification(
+                employee_id=inquiry.assigned_employee_id,
+                title=f"Lead Status Updated: {data.status}",
+                message=f"Lead '{inquiry.customer_name}' status changed to {data.status}.",
+                type="LEAD",
+                entity_type="lead",
+                entity_id=str(inquiry.id)
+            )
+            db.add(notif)
+            db.commit()
+        except Exception:
+            pass
+
     return inquiry
+
+@router.post("/inquiries/{id}/convert", response_model=schemas.ProjectResponse)
+def convert_lead_to_project(id: int, db: Session = Depends(get_db)):
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
+    if not inquiry:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    
+    if inquiry.project_id or (inquiry.status or "").lower() == "converted":
+        # Check if linked project exists
+        existing_proj = db.query(models.Project).filter(models.Project.id == inquiry.project_id).first() if inquiry.project_id else None
+        if existing_proj:
+            raise HTTPException(status_code=400, detail=f"Lead is already converted to Project '{existing_proj.name}' (ID: {existing_proj.id}).")
+    
+    # 1. Create Project transferring lead data
+    proj_name = inquiry.subject if (inquiry.subject and inquiry.subject.strip()) else f"Project for {inquiry.customer_name}"
+    new_project = models.Project(
+        name=proj_name,
+        client_name=inquiry.customer_name,
+        company_name=inquiry.company_name,
+        lead_id=inquiry.id,
+        budget=inquiry.budget or 0.0,
+        status="Pending",
+        priority=inquiry.priority or "Medium",
+        description=inquiry.requirements if inquiry.requirements else inquiry.message,
+        progress=0.0
+    )
+    db.add(new_project)
+    db.commit()
+    db.refresh(new_project)
+
+    # 2. Update Lead status and project_id link
+    inquiry.status = "Converted"
+    inquiry.project_id = new_project.id
+    db.commit()
+
+    # 3. Associate all lead documents with new project
+    lead_docs = db.query(models.Document).filter(models.Document.lead_id == id).all()
+    for doc in lead_docs:
+        doc.project_id = new_project.id
+    if lead_docs:
+        db.commit()
+
+    # 4. Log project activity
+    _log_project_activity(
+        db, 
+        new_project.id, 
+        f"Project created from converted Lead LD-{id:04d} ({inquiry.customer_name})",
+        meta=f"Source Lead ID: {id}"
+    )
+
+    # 5. Send notification to lead handler if assigned to employee
+    if inquiry.assigned_employee_id:
+        try:
+            notif = models.Notification(
+                employee_id=inquiry.assigned_employee_id,
+                title="Lead Converted to Project",
+                message=f"Lead '{inquiry.customer_name}' was converted into Project '{new_project.name}'.",
+                type="PROJECT",
+                entity_type="project",
+                entity_id=str(new_project.id)
+            )
+            db.add(notif)
+            db.commit()
+        except Exception:
+            pass
+
+    # Re-query project for full response payload
+    tasks = db.query(models.Task).filter(models.Task.project_id == new_project.id).all()
+    p_dict = schemas.ProjectResponse.model_validate(new_project).model_dump()
+    p_dict["member_count"] = 0
+    p_dict["total_tasks"] = len(tasks)
+    p_dict["completed_tasks"] = 0
+    return schemas.ProjectResponse(**p_dict)
 
 @router.delete("/inquiries/{id}")
 def delete_inquiry(id: int, db: Session = Depends(get_db)):
@@ -433,15 +577,44 @@ def add_followup(id: int, data: schemas.LeadFollowupCreate, db: Session = Depend
         raise HTTPException(status_code=404, detail="Inquiry not found")
     if inquiry.status == "New":
         inquiry.status = "Contacted"
+    if data.followup_date:
+        inquiry.next_followup = data.followup_date
     followup = models.LeadFollowup(
         inquiry_id=id,
         note=data.note,
         followup_date=data.followup_date,
+        followup_type=data.followup_type or "Call",
+        is_completed=data.is_completed or False,
     )
     db.add(followup)
     db.commit()
     db.refresh(followup)
     return followup
+
+# ---------------------------------------------------------
+# LEAD DOCUMENTS
+# ---------------------------------------------------------
+@router.get("/inquiries/{id}/documents", response_model=List[schemas.DocumentResponse])
+def get_lead_documents(id: int, db: Session = Depends(get_db)):
+    return db.query(models.Document).filter(models.Document.lead_id == id).order_by(models.Document.created_at.desc()).all()
+
+@router.post("/inquiries/{id}/documents", response_model=schemas.DocumentResponse, status_code=status.HTTP_201_CREATED)
+def upload_lead_document(id: int, doc: schemas.DocumentCreate, db: Session = Depends(get_db)):
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
+    if not inquiry:
+        raise HTTPException(status_code=404, detail="Inquiry not found")
+    new_doc = models.Document(
+        title=doc.title,
+        file_path=doc.file_path,
+        file_type=doc.file_type,
+        uploaded_by=doc.uploaded_by,
+        lead_id=id,
+        project_id=inquiry.project_id
+    )
+    db.add(new_doc)
+    db.commit()
+    db.refresh(new_doc)
+    return new_doc
 
 # ---------------------------------------------------------
 # LEAD PAYMENTS
@@ -497,8 +670,18 @@ def save_whatsapp_message(id: int, data: schemas.LeadWhatsAppMessageCreate, db: 
     return msg
 
 # ---------------------------------------------------------
-# DOCUMENTS
+# NOTIFICATIONS & DOCUMENTS
 # ---------------------------------------------------------
+@router.get("/notifications", response_model=List[schemas.NotificationResponse])
+def get_notifications(
+    employee_id: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Notification)
+    if employee_id:
+        query = query.filter(models.Notification.employee_id == employee_id)
+    return query.order_by(models.Notification.created_at.desc()).limit(100).all()
+
 @router.get("/documents", response_model=List[schemas.DocumentResponse])
 def get_documents(db: Session = Depends(get_db)):
     return db.query(models.Document).all()

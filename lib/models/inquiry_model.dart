@@ -4,6 +4,8 @@ class LeadFollowup {
   final int inquiryId;
   final String note;
   final DateTime? followupDate;
+  final String followupType; // Call, WhatsApp, Email, Meeting, Other
+  final bool isCompleted;
   final DateTime createdAt;
 
   LeadFollowup({
@@ -11,6 +13,8 @@ class LeadFollowup {
     required this.inquiryId,
     required this.note,
     this.followupDate,
+    this.followupType = 'Call',
+    this.isCompleted = false,
     required this.createdAt,
   });
 
@@ -22,6 +26,8 @@ class LeadFollowup {
       followupDate: json['followup_date'] != null
           ? DateTime.tryParse(json['followup_date'].toString())
           : null,
+      followupType: json['followup_type'] as String? ?? 'Call',
+      isCompleted: json['is_completed'] as bool? ?? false,
       createdAt: DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now(),
     );
   }
@@ -136,17 +142,25 @@ class LeadContact {
 class InquiryModel {
   final String id;
   final String clientName;
+  final String companyName;
   final String clientPhone;
   final String clientEmail;
   final String projectName;  // maps to: subject
   final String details;      // maps to: message
-  final String status;       // New, Contacted, Follow Up, Confirmed, Lost
+  final String status;       // New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
+  final String priority;     // Low, Medium, High
+  final String handlerType;   // ADMIN or EMPLOYEE
   final String? requirements;
+  final double budget;
+  final DateTime? expectedDelivery;
+  final DateTime? nextFollowup;
+  final String? notes;
   final String? assignedEmployeeId;
   final String? assignedEmployeeName;
   final String? avatarId;    // e.g. avatar_01 .. avatar_12
   final String? source;      // Website, Referral, Cold Call, Social Media, etc.
   final String? projectId;   // Linked Project ID if converted
+  final DateTime? archivedAt;
   final DateTime createdAt;
   final DateTime? updatedAt;
 
@@ -159,17 +173,25 @@ class InquiryModel {
   InquiryModel({
     required this.id,
     required this.clientName,
+    this.companyName = '',
     required this.clientPhone,
     required this.clientEmail,
     this.projectName = '',
     required this.details,
     required this.status,
+    this.priority = 'Medium',
+    this.handlerType = 'ADMIN',
     this.requirements,
+    this.budget = 0.0,
+    this.expectedDelivery,
+    this.nextFollowup,
+    this.notes,
     this.assignedEmployeeId,
     this.assignedEmployeeName,
     this.avatarId,
     this.source,
     this.projectId,
+    this.archivedAt,
     required this.createdAt,
     this.updatedAt,
     this.followUps = const [],
@@ -187,17 +209,31 @@ class InquiryModel {
     return InquiryModel(
       id: data['id']?.toString() ?? '',
       clientName: data['customer_name']?.toString() ?? data['client_name']?.toString() ?? '',
+      companyName: data['company_name']?.toString() ?? '',
       clientPhone: data['phone']?.toString() ?? data['client_phone']?.toString() ?? '',
       clientEmail: data['email']?.toString() ?? data['client_email']?.toString() ?? '',
       projectName: data['subject']?.toString() ?? data['project_name']?.toString() ?? '',
       details: data['message']?.toString() ?? data['subject']?.toString() ?? '',
       status: data['status']?.toString() ?? 'New',
+      priority: data['priority']?.toString() ?? 'Medium',
+      handlerType: data['handler_type']?.toString() ?? (data['assigned_employee_id'] != null ? 'EMPLOYEE' : 'ADMIN'),
       requirements: data['requirements']?.toString(),
+      budget: (data['budget'] as num?)?.toDouble() ?? 0.0,
+      expectedDelivery: data['expected_delivery'] != null
+          ? DateTime.tryParse(data['expected_delivery'].toString())
+          : null,
+      nextFollowup: data['next_followup'] != null
+          ? DateTime.tryParse(data['next_followup'].toString())
+          : null,
+      notes: data['notes']?.toString(),
       assignedEmployeeId: data['assigned_employee_id']?.toString(),
       assignedEmployeeName: data['assigned_employee_name']?.toString(),
       avatarId: data['avatar_id']?.toString(),
       source: data['source']?.toString(),
       projectId: data['project_id']?.toString(),
+      archivedAt: data['archived_at'] != null
+          ? DateTime.tryParse(data['archived_at'].toString())
+          : null,
       createdAt: DateTime.tryParse(data['created_at']?.toString() ?? '') ?? DateTime.now(),
       updatedAt: data['updated_at'] != null
           ? DateTime.tryParse(data['updated_at'].toString())
@@ -214,17 +250,25 @@ class InquiryModel {
   InquiryModel copyWith({
     String? id,
     String? clientName,
+    String? companyName,
     String? clientPhone,
     String? clientEmail,
     String? projectName,
     String? details,
     String? status,
+    String? priority,
+    String? handlerType,
     String? requirements,
+    double? budget,
+    DateTime? expectedDelivery,
+    DateTime? nextFollowup,
+    String? notes,
     String? assignedEmployeeId,
     String? assignedEmployeeName,
     String? avatarId,
     String? source,
     String? projectId,
+    DateTime? archivedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
     List<LeadFollowup>? followUps,
@@ -235,17 +279,25 @@ class InquiryModel {
     return InquiryModel(
       id: id ?? this.id,
       clientName: clientName ?? this.clientName,
+      companyName: companyName ?? this.companyName,
       clientPhone: clientPhone ?? this.clientPhone,
       clientEmail: clientEmail ?? this.clientEmail,
       projectName: projectName ?? this.projectName,
       details: details ?? this.details,
       status: status ?? this.status,
+      priority: priority ?? this.priority,
+      handlerType: handlerType ?? this.handlerType,
       requirements: requirements ?? this.requirements,
+      budget: budget ?? this.budget,
+      expectedDelivery: expectedDelivery ?? this.expectedDelivery,
+      nextFollowup: nextFollowup ?? this.nextFollowup,
+      notes: notes ?? this.notes,
       assignedEmployeeId: assignedEmployeeId ?? this.assignedEmployeeId,
       assignedEmployeeName: assignedEmployeeName ?? this.assignedEmployeeName,
       avatarId: avatarId ?? this.avatarId,
       source: source ?? this.source,
       projectId: projectId ?? this.projectId,
+      archivedAt: archivedAt ?? this.archivedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       followUps: followUps ?? this.followUps,
@@ -258,12 +310,19 @@ class InquiryModel {
   Map<String, dynamic> toCreateJson() {
     return {
       'customer_name': clientName,
+      'company_name': companyName,
       'phone': clientPhone,
       'email': clientEmail,
       'subject': projectName.isNotEmpty ? projectName : (details.isNotEmpty ? details : 'New Project'),
       'message': details,
       'status': status,
+      'priority': priority,
+      'handler_type': handlerType,
       'requirements': requirements,
+      'budget': budget,
+      'expected_delivery': expectedDelivery?.toIso8601String(),
+      'next_followup': nextFollowup?.toIso8601String(),
+      'notes': notes,
       'assigned_employee_id': assignedEmployeeId,
       'assigned_employee_name': assignedEmployeeName,
       'avatar_id': avatarId,
@@ -275,12 +334,19 @@ class InquiryModel {
   Map<String, dynamic> toUpdateJson() {
     return {
       'customer_name': clientName,
+      'company_name': companyName,
       'phone': clientPhone,
       'email': clientEmail,
       'subject': projectName,
       'message': details,
       'status': status,
+      'priority': priority,
+      'handler_type': handlerType,
       'requirements': requirements,
+      'budget': budget,
+      'expected_delivery': expectedDelivery?.toIso8601String(),
+      'next_followup': nextFollowup?.toIso8601String(),
+      'notes': notes,
       'assigned_employee_id': assignedEmployeeId,
       'assigned_employee_name': assignedEmployeeName,
       'avatar_id': avatarId,
