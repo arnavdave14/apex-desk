@@ -1,5 +1,6 @@
 # pyrefly: ignore [missing-import]
 from typing import Optional, Dict, Any
+# pyrefly: ignore [missing-import]
 from passlib.context import CryptContext
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
@@ -62,7 +63,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         except Exception:
             pass
 
-    admin_u = db.query(models.User).filter(models.User.role == "ADMIN").first()
+    admin_u = db.query(models.User).filter(models.User.role.ilike("ADMIN")).first()
     if admin_u:
         return admin_u
 
@@ -90,7 +91,7 @@ def require_admin(
             detail="Impersonation sessions cannot access Admin resources. Please exit employee view first."
         )
 
-    if current_user.role.upper() != "ADMIN":
+    if (current_user.role or "").upper() != "ADMIN":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to access this resource. Admin access required."
@@ -184,3 +185,45 @@ def verify_temp_token(token: str, expected_purpose: str = "first_login") -> dict
         return {"user_id": int(user_id), "email": email}
     except JWTError:
         raise credentials_exception
+
+def is_user_authorized_for_project(db: Session, project_id: int, user: models.User) -> bool:
+    """
+    Checks if a user is authorized to access a project and its chat.
+    - Admin has access to all projects.
+    - Employee has access if:
+        1. They are in project_members
+        2. OR they are the project manager
+        3. OR they are assigned to any task in that project
+    """
+    if not user:
+        return False
+    if (user.role or "").upper() == "ADMIN":
+        return True
+    
+    emp_id = user.employee_id
+    if not emp_id:
+        return False
+    
+    # 1. Check Project Membership
+    is_member = db.query(models.ProjectMember).filter(
+        models.ProjectMember.project_id == project_id,
+        models.ProjectMember.employee_id == emp_id
+    ).first()
+    if is_member:
+        return True
+
+    # 2. Check Project Manager
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if project and project.manager_id and project.manager_id == emp_id:
+        return True
+
+    # 3. Check Task Assignment in this Project
+    has_task = db.query(models.Task).filter(
+        models.Task.project_id == project_id,
+        models.Task.assigned_to == emp_id
+    ).first()
+    if has_task:
+        return True
+
+    return False
+

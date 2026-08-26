@@ -82,6 +82,19 @@ class DemoNotificationsData {
         entityType: 'system',
         entityId: null,
       ),
+      AppNotification(
+        id: 'notif_107',
+        title: 'New Document Processed',
+        message: 'Weighbridge Report — Gate Pass GP/2025 was processed with AI OCR extraction.',
+        time: '3 hours ago',
+        icon: LucideIcons.fileText,
+        category: 'Documents',
+        isRead: false,
+        destination: '/admin/documents',
+        priority: 'Normal',
+        entityType: 'document',
+        entityId: '1',
+      ),
     ];
   }
 }

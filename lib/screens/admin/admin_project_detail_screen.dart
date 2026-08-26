@@ -14,6 +14,7 @@ import '../../utils/pdf_generator.dart';
 
 import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../widgets/project/project_chat_drawer.dart';
 
 // ─── Gradient for Project Avatar ─────────────────────────────
 const _projectGradients = [
@@ -346,6 +347,19 @@ class _AdminProjectDetailScreenState
                             // Edit & Action Buttons
                             Row(
                               children: [
+                                ElevatedButton.icon(
+                                  onPressed: () => showProjectChatDrawer(context, project),
+                                  icon: const Icon(LucideIcons.messageSquare, size: 15),
+                                  label: const Text('Project Chat'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    elevation: 0,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
                                 OutlinedButton.icon(
                                   onPressed: () => _showEditDialog(context, isDark, project, employees),
                                   icon: const Icon(LucideIcons.edit2, size: 15),
@@ -578,16 +592,31 @@ class _AdminProjectDetailScreenState
                           onPressed: sourceLead == null
                               ? null
                               : () async {
-                                  final settings = ref.read(companySettingsProvider);
                                   final messenger = ScaffoldMessenger.of(context);
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Generating PDF...'),
+                                      duration: Duration(seconds: 1),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
                                   try {
+                                    await ref.read(companySettingsProvider.notifier).loadSettings();
+                                    final settings = ref.read(companySettingsProvider);
                                     final path = await PdfGenerator.generateLeadPdf(sourceLead, settings);
+                                    messenger.hideCurrentSnackBar();
                                     messenger.showSnackBar(
-                                      SnackBar(content: Text('Downloaded PDF: $path'), backgroundColor: AppColors.success),
+                                      SnackBar(
+                                        content: Text('PDF generated successfully: $path'),
+                                        backgroundColor: AppColors.success,
+                                        behavior: SnackBarBehavior.floating,
+                                        duration: const Duration(seconds: 4),
+                                      ),
                                     );
                                   } catch (e) {
+                                    messenger.hideCurrentSnackBar();
                                     messenger.showSnackBar(
-                                      SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error),
+                                      SnackBar(content: Text('Error generating PDF: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
                                     );
                                   }
                                 },

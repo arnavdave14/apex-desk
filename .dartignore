@@ -1,0 +1,4 @@
+backend_python/
+uploads/
+build/
+.dart_tool/

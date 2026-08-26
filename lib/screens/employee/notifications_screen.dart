@@ -27,6 +27,7 @@ class _EmployeeNotificationsScreenState
     'Attendance',
     'Leave',
     'Tasks',
+    'Documents',
     'System'
   ];
 

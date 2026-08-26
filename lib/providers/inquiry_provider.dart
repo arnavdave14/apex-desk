@@ -55,8 +55,8 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
   Future<void> refresh() => load();
 
   // ── Create ──────────────────────────────────────────────────
-  Future<InquiryModel> addLead(InquiryModel lead) async {
-    final created = await _service.createInquiry(lead);
+  Future<InquiryModel> addLead(InquiryModel lead, {List<String>? extraPhones}) async {
+    final created = await _service.createInquiry(lead, extraPhones: extraPhones);
     if (created != null) {
       state = state.copyWith(leads: [created, ...state.leads]);
       return created;

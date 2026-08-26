@@ -365,9 +365,19 @@ from fastapi.staticfiles import StaticFiles
 from fastapi import UploadFile, File
 import shutil
 
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 app = FastAPI(title="ApexDesk API", version="2.0.0", lifespan=lifespan)
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+# ── Register modular routers immediately after app creation ──
+from routers import attendance, core_modules, documents as doc_router
+app.include_router(attendance.router)
+app.include_router(core_modules.router)
+app.include_router(doc_router.router, prefix="/api")
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
@@ -419,9 +429,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import attendance, core_modules
-app.include_router(attendance.router)
-app.include_router(core_modules.router)
+# Routers are registered above, right after app = FastAPI()
 
 # ---------------------------------------------------------
 # STARTUP: Handled by lifespan() above
@@ -1151,8 +1159,8 @@ def verify_otp_general(request: schemas.VerifyOTPRequest, db: Session = Depends(
 def get_me(current_user: models.User = Depends(get_current_user)):
     return schemas.UserResponse.model_validate(current_user)
 
-@app.patch("/profile", response_model=schemas.UserResponse)
-@app.put("/profile", response_model=schemas.UserResponse)
+@app.patch("/profile")
+@app.put("/profile")
 def update_profile(
     body: schemas.AdminProfileUpdate,
     current_user: models.User = Depends(get_current_user),
@@ -1177,7 +1185,22 @@ def update_profile(
 
         db.commit()
         db.refresh(user)
-        return schemas.UserResponse.model_validate(user)
+        return {
+            "id": user.id,
+            "employee_id": user.employee_id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "department": user.department,
+            "designation": user.designation,
+            "phone": user.phone,
+            "salary": user.salary,
+            "status": user.status,
+            "password_status": user.password_status,
+            "is_active": user.is_active,
+            "avatar_id": user.avatar_id,
+            "profile_image_url": user.profile_image_url
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -2495,8 +2518,9 @@ def update_admin_profile(
     current_user: models.User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    if "full_name" in payload and payload["full_name"]:
-        current_user.name = payload["full_name"].strip()
+    name_val = payload.get("full_name") or payload.get("name")
+    if name_val and str(name_val).strip():
+        current_user.name = str(name_val).strip()
     if "email" in payload and payload["email"]:
         current_user.email = payload["email"].strip().lower()
     if "phone" in payload:
@@ -2534,15 +2558,38 @@ def update_admin_profile(
     db.commit()
     db.refresh(current_user)
 
-    log = models.ActivityLog(
-        action="UPDATED_PROFILE",
-        employee_id=current_user.employee_id or str(current_user.id),
-        details=f"Updated profile details for {current_user.name}"
-    )
-    db.add(log)
-    db.commit()
+    try:
+        log = models.ActivityLog(
+            action="UPDATED_PROFILE",
+            employee_id=current_user.employee_id or str(current_user.id),
+            details=f"Updated profile details for {current_user.name}"
+        )
+        db.add(log)
+        db.commit()
+    except Exception as log_err:
+        db.rollback()
+        logging.warning(f"Could not log profile update activity: {log_err}")
 
-    return {"success": True, "message": "Profile updated successfully"}
+    return {
+        "success": True,
+        "message": "Profile updated successfully",
+        "user": {
+            "id": current_user.id,
+            "employee_id": current_user.employee_id,
+            "name": current_user.name,
+            "email": current_user.email,
+            "role": current_user.role,
+            "department": current_user.department,
+            "designation": current_user.designation,
+            "phone": current_user.phone,
+            "salary": current_user.salary,
+            "status": current_user.status,
+            "password_status": current_user.password_status,
+            "is_active": current_user.is_active,
+            "avatar_id": current_user.avatar_id,
+            "profile_image_url": current_user.profile_image_url
+        }
+    }
 
 @app.post("/auth/admin/profile/image")
 async def upload_admin_profile_image(
@@ -2779,5 +2826,72 @@ def get_admin_activity(
         ]
 
     return {"success": True, "activities": items}
+
+# =============================================================
+# Project Chat WebSocket Endpoint
+# =============================================================
+from ws_manager import project_ws_manager
+from security import is_user_authorized_for_project
+import json
+
+@app.websocket("/ws/projects/{project_id}")
+async def project_chat_websocket(
+    websocket: WebSocket,
+    project_id: int
+):
+    await websocket.accept()
+    token = websocket.query_params.get("token")
+    if not token:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    payload = get_token_payload(token)
+    if not payload:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    user_id = payload.get("sub")
+    if not user_id:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    db = SessionLocal()
+    try:
+        user = None
+        try:
+            user = db.query(models.User).filter(models.User.id == int(user_id)).first()
+        except Exception:
+            pass
+        if not user and payload.get("role") == "ADMIN":
+            user = db.query(models.User).filter(models.User.role == "ADMIN").first()
+
+        if not user or not user.is_active:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        if not is_user_authorized_for_project(db, project_id, user):
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        if project_id not in project_ws_manager.active_rooms:
+            project_ws_manager.active_rooms[project_id] = set()
+        project_ws_manager.active_rooms[project_id].add(websocket)
+
+        try:
+            while True:
+                data = await websocket.receive_text()
+                try:
+                    msg_json = json.loads(data)
+                    if msg_json.get("type") == "ping":
+                        await websocket.send_text(json.dumps({"type": "pong"}))
+                except Exception:
+                    pass
+        except WebSocketDisconnect:
+            project_ws_manager.disconnect(project_id, websocket)
+        except Exception:
+            project_ws_manager.disconnect(project_id, websocket)
+    finally:
+        db.close()
+
 
 

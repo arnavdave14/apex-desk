@@ -641,12 +641,52 @@ class InquiryBase(BaseModel):
     notes: Optional[str] = None
     assigned_employee_id: Optional[str] = None
     assigned_employee_name: Optional[str] = None
+    assigned_by: Optional[str] = None
+    assignment_note: Optional[str] = None
     avatar_id: Optional[str] = None
     source: Optional[str] = None
+    temperature: Optional[str] = "Warm"
+    requirement_type: Optional[str] = None
+    expected_decision_date: Optional[datetime] = None
+    preferred_contact_method: Optional[str] = None
+    lost_reason: Optional[str] = None
+    created_by: Optional[str] = None
     archived_at: Optional[datetime] = None
 
+    @field_validator('customer_name')
+    @classmethod
+    def validate_customer_name(cls, v: str) -> str:
+        trimmed = (v or '').strip()
+        if not trimmed:
+            raise ValueError('Client name is required.')
+        if re.search(r'^\d+$', trimmed):
+            raise ValueError('Client name cannot be numeric or a phone number.')
+        if not re.match(r"^[A-Za-z][A-Za-z .'-]{1,49}$", trimmed):
+            raise ValueError('Enter a valid client name (letters, spaces, dots, hyphens only).')
+        return trimmed
+
+    @field_validator('phone')
+    @classmethod
+    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
+        if not v or not v.strip():
+            return None
+        cleaned = re.sub(r'[\s\-\(\)\+]', '', v.strip())
+        if cleaned.startswith('91') and len(cleaned) == 12:
+            cleaned = cleaned[2:]
+        if not re.match(r'^[6-9]\d{9}$', cleaned):
+            raise ValueError('Enter a valid 10-digit Indian phone number starting with 6, 7, 8, or 9.')
+        return cleaned
+
 class InquiryCreate(InquiryBase):
-    pass
+    extra_phones: Optional[List[str]] = None
+
+    @model_validator(mode='after')
+    def validate_contact_and_lost(self):
+        if not self.phone and not self.email:
+            raise ValueError('Add at least one phone number or email address.')
+        if (self.status or '').lower() == 'lost' and not (self.lost_reason or '').strip():
+            raise ValueError('Lost reason is required when lead status is Lost.')
+        return self
 
 class InquiryUpdateRequest(BaseModel):
     customer_name: Optional[str] = None
@@ -666,11 +706,20 @@ class InquiryUpdateRequest(BaseModel):
     notes: Optional[str] = None
     assigned_employee_id: Optional[str] = None
     assigned_employee_name: Optional[str] = None
+    assigned_by: Optional[str] = None
+    assignment_note: Optional[str] = None
     avatar_id: Optional[str] = None
     source: Optional[str] = None
+    temperature: Optional[str] = None
+    requirement_type: Optional[str] = None
+    expected_decision_date: Optional[datetime] = None
+    preferred_contact_method: Optional[str] = None
+    lost_reason: Optional[str] = None
+    created_by: Optional[str] = None
 
 class InquiryStatusUpdate(BaseModel):
     status: str  # New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
+    lost_reason: Optional[str] = None
 
 class InquiryResponse(InquiryBase):
     id: int
@@ -879,4 +928,57 @@ class PasswordAuditLogResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+# =============================================================
+# Project Chat Schemas
+# =============================================================
+class ProjectMessageBase(BaseModel):
+    message: str
+    message_type: Optional[str] = "TEXT"  # TEXT, IMAGE, FILE, SYSTEM_UPDATE
+    attachment_url: Optional[str] = None
+    attachment_name: Optional[str] = None
+    attachment_size: Optional[str] = None
+    reply_to_id: Optional[int] = None
+    reply_to_text: Optional[str] = None
+    reply_to_sender: Optional[str] = None
+
+class ProjectMessageCreate(ProjectMessageBase):
+    pass
+
+class ProjectMessageUpdate(BaseModel):
+    message: str
+
+class ProjectMessageResponse(BaseModel):
+    id: int
+    project_id: int
+    sender_id: Optional[int] = None
+    sender_name: str
+    sender_employee_id: Optional[str] = None
+    sender_role: str
+    message: str
+    message_type: str = "TEXT"
+    attachment_url: Optional[str] = None
+    attachment_name: Optional[str] = None
+    attachment_size: Optional[str] = None
+    reply_to_id: Optional[int] = None
+    reply_to_text: Optional[str] = None
+    reply_to_sender: Optional[str] = None
+    is_edited: bool = False
+    is_deleted: bool = False
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+class ProjectChatReadRequest(BaseModel):
+    last_message_id: int
+
+class ProjectUnreadCountResponse(BaseModel):
+    project_id: int
+    unread_count: int
+
+class ProjectFileUploadResponse(BaseModel):
+    url: str
+    filename: str
+    size: str
 

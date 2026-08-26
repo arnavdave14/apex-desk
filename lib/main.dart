@@ -12,9 +12,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = true;
 
-  if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)){
     await windowManager.ensureInitialized();
-    WindowOptions windowOptions = WindowOptions(
+    const WindowOptions windowOptions = WindowOptions(
       size: Size(1280, 800),
       minimumSize: Size(1024, 600),
       center: true,
@@ -26,9 +26,9 @@ void main() async {
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       await windowManager.show();
       await windowManager.focus();
-    });
+    }
+  );
   }
-
   runApp(const ProviderScope(child: MyApp()));
 }
 

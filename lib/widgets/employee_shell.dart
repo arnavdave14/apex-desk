@@ -433,16 +433,16 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
                             final paddingV =
                                 uiPrefs.density == LayoutDensity.compact
-                                ? 4.0
+                                ? 5.0
                                 : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 10.0
-                                      : 5.0);
+                                      ? 11.0
+                                      : 7.0);
                             final marginB =
                                 uiPrefs.density == LayoutDensity.compact
-                                ? 0.5
+                                ? 1.0
                                 : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 2.0
-                                      : 1.0);
+                                      ? 3.0
+                                      : 2.0);
                             final itemContentHeight = 18.0 + (paddingV * 2);
                             final totalItemHeight = itemContentHeight + marginB;
 

@@ -148,7 +148,7 @@ class InquiryModel {
   final String projectName;  // maps to: subject
   final String details;      // maps to: message
   final String status;       // New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
-  final String priority;     // Low, Medium, High
+  final String priority;     // Low, Medium, High, Urgent
   final String handlerType;   // ADMIN or EMPLOYEE
   final String? requirements;
   final double budget;
@@ -157,8 +157,16 @@ class InquiryModel {
   final String? notes;
   final String? assignedEmployeeId;
   final String? assignedEmployeeName;
+  final String? assignedBy;
+  final String? assignmentNote;
   final String? avatarId;    // e.g. avatar_01 .. avatar_12
-  final String? source;      // Website, Referral, Cold Call, Social Media, etc.
+  final String? source;      // Website, WhatsApp, Instagram, Facebook, Referral, Phone Call, Walk-in, Other
+  final String temperature;  // Hot, Warm, Cold
+  final String? requirementType; // New Project, Existing Project, Maintenance / Support, Upgrade / Modification, Consultation, Other
+  final DateTime? expectedDecisionDate;
+  final String? preferredContactMethod; // WhatsApp, Phone, Email
+  final String? lostReason;
+  final String? createdBy;
   final String? projectId;   // Linked Project ID if converted
   final DateTime? archivedAt;
   final DateTime createdAt;
@@ -188,8 +196,16 @@ class InquiryModel {
     this.notes,
     this.assignedEmployeeId,
     this.assignedEmployeeName,
+    this.assignedBy,
+    this.assignmentNote,
     this.avatarId,
     this.source,
+    this.temperature = 'Warm',
+    this.requirementType,
+    this.expectedDecisionDate,
+    this.preferredContactMethod,
+    this.lostReason,
+    this.createdBy,
     this.projectId,
     this.archivedAt,
     required this.createdAt,
@@ -228,8 +244,18 @@ class InquiryModel {
       notes: data['notes']?.toString(),
       assignedEmployeeId: data['assigned_employee_id']?.toString(),
       assignedEmployeeName: data['assigned_employee_name']?.toString(),
+      assignedBy: data['assigned_by']?.toString(),
+      assignmentNote: data['assignment_note']?.toString(),
       avatarId: data['avatar_id']?.toString(),
       source: data['source']?.toString(),
+      temperature: data['temperature']?.toString() ?? 'Warm',
+      requirementType: data['requirement_type']?.toString(),
+      expectedDecisionDate: data['expected_decision_date'] != null
+          ? DateTime.tryParse(data['expected_decision_date'].toString())
+          : null,
+      preferredContactMethod: data['preferred_contact_method']?.toString(),
+      lostReason: data['lost_reason']?.toString(),
+      createdBy: data['created_by']?.toString(),
       projectId: data['project_id']?.toString(),
       archivedAt: data['archived_at'] != null
           ? DateTime.tryParse(data['archived_at'].toString())
@@ -242,7 +268,6 @@ class InquiryModel {
     );
   }
 
-  // Backward compat alias used by existing code
   factory InquiryModel.fromMap(Map<String, dynamic> data, String documentId) {
     return InquiryModel.fromApi({...data, 'id': documentId});
   }
@@ -265,8 +290,16 @@ class InquiryModel {
     String? notes,
     String? assignedEmployeeId,
     String? assignedEmployeeName,
+    String? assignedBy,
+    String? assignmentNote,
     String? avatarId,
     String? source,
+    String? temperature,
+    String? requirementType,
+    DateTime? expectedDecisionDate,
+    String? preferredContactMethod,
+    String? lostReason,
+    String? createdBy,
     String? projectId,
     DateTime? archivedAt,
     DateTime? createdAt,
@@ -294,8 +327,16 @@ class InquiryModel {
       notes: notes ?? this.notes,
       assignedEmployeeId: assignedEmployeeId ?? this.assignedEmployeeId,
       assignedEmployeeName: assignedEmployeeName ?? this.assignedEmployeeName,
+      assignedBy: assignedBy ?? this.assignedBy,
+      assignmentNote: assignmentNote ?? this.assignmentNote,
       avatarId: avatarId ?? this.avatarId,
       source: source ?? this.source,
+      temperature: temperature ?? this.temperature,
+      requirementType: requirementType ?? this.requirementType,
+      expectedDecisionDate: expectedDecisionDate ?? this.expectedDecisionDate,
+      preferredContactMethod: preferredContactMethod ?? this.preferredContactMethod,
+      lostReason: lostReason ?? this.lostReason,
+      createdBy: createdBy ?? this.createdBy,
       projectId: projectId ?? this.projectId,
       archivedAt: archivedAt ?? this.archivedAt,
       createdAt: createdAt ?? this.createdAt,
@@ -307,7 +348,7 @@ class InquiryModel {
     );
   }
 
-  Map<String, dynamic> toCreateJson() {
+  Map<String, dynamic> toCreateJson({List<String>? extraPhones}) {
     return {
       'customer_name': clientName,
       'company_name': companyName,
@@ -325,9 +366,18 @@ class InquiryModel {
       'notes': notes,
       'assigned_employee_id': assignedEmployeeId,
       'assigned_employee_name': assignedEmployeeName,
+      'assigned_by': assignedBy,
+      'assignment_note': assignmentNote,
       'avatar_id': avatarId,
       'source': source,
+      'temperature': temperature,
+      'requirement_type': requirementType,
+      'expected_decision_date': expectedDecisionDate?.toIso8601String(),
+      'preferred_contact_method': preferredContactMethod,
+      'lost_reason': lostReason,
+      'created_by': createdBy,
       'project_id': projectId != null ? int.tryParse(projectId!) : null,
+      if (extraPhones != null && extraPhones.isNotEmpty) 'extra_phones': extraPhones,
     };
   }
 
@@ -349,13 +399,21 @@ class InquiryModel {
       'notes': notes,
       'assigned_employee_id': assignedEmployeeId,
       'assigned_employee_name': assignedEmployeeName,
+      'assigned_by': assignedBy,
+      'assignment_note': assignmentNote,
       'avatar_id': avatarId,
       'source': source,
+      'temperature': temperature,
+      'requirement_type': requirementType,
+      'expected_decision_date': expectedDecisionDate?.toIso8601String(),
+      'preferred_contact_method': preferredContactMethod,
+      'lost_reason': lostReason,
+      'created_by': createdBy,
       'project_id': projectId != null ? int.tryParse(projectId!) : null,
     };
   }
 
-  // Deterministic initials from name
+  // Deterministic initials from name (PJ, RS, etc.)
   String get initials {
     final name = clientName.trim();
     if (name.isEmpty) return '?';
@@ -365,4 +423,17 @@ class InquiryModel {
     }
     return parts[0][0].toUpperCase();
   }
+
+  bool get isHot => temperature.toLowerCase() == 'hot';
+  bool get isWarm => temperature.toLowerCase() == 'warm';
+  bool get isCold => temperature.toLowerCase() == 'cold';
+
+  String get temperatureEmoji {
+    if (isHot) return '🔥';
+    if (isCold) return '❄';
+    return '🌤';
+  }
+
+  bool get isFollowUpOverdue =>
+      nextFollowup != null && nextFollowup!.isBefore(DateTime.now());
 }

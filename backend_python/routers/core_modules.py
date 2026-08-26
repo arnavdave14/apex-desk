@@ -1,12 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime, timezone
+import os
+import shutil
 
 from database import get_db
 import models
 import schemas
-from security import get_current_user
+from security import get_current_user, is_user_authorized_for_project
+from ws_manager import project_ws_manager
 
 router = APIRouter(
     prefix="/core",
@@ -326,31 +329,94 @@ def get_inquiries(
     handler_type: Optional[str] = None,
     assigned_employee_id: Optional[str] = None,
     status_filter: Optional[str] = Query(None, alias="status"),
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(models.Inquiry)
-    if handler_type:
-        query = query.filter(models.Inquiry.handler_type == handler_type)
-    if assigned_employee_id:
-        query = query.filter(models.Inquiry.assigned_employee_id == assigned_employee_id)
+    
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin:
+        if current_user.employee_id:
+            query = query.filter(models.Inquiry.assigned_employee_id == current_user.employee_id)
+        else:
+            query = query.filter(models.Inquiry.id == -1)
+    else:
+        if handler_type:
+            query = query.filter(models.Inquiry.handler_type == handler_type)
+        if assigned_employee_id:
+            query = query.filter(models.Inquiry.assigned_employee_id == assigned_employee_id)
+
     if status_filter and status_filter.lower() != "all":
         query = query.filter(models.Inquiry.status == status_filter)
-    return query.order_by(models.Inquiry.created_at.desc()).all()
+        
+    inquiries = query.order_by(models.Inquiry.created_at.desc()).all()
+    
+    # Attach contacts list for multiple phone numbers
+    for inq in inquiries:
+        inq.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inq.id).order_by(models.LeadContact.created_at.asc()).all()
+
+    return inquiries
 
 @router.post("/inquiries", response_model=schemas.InquiryResponse, status_code=status.HTTP_201_CREATED)
-def create_inquiry(inquiry: schemas.InquiryCreate, db: Session = Depends(get_db)):
-    new_inquiry = models.Inquiry(**inquiry.model_dump())
+def create_inquiry(
+    inquiry: schemas.InquiryCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry_data = inquiry.model_dump(exclude={"extra_phones"})
+    
+    # Automatically record creator and assignment info
+    inquiry_data["created_by"] = current_user.name
+    if inquiry.handler_type == "ADMIN" or not inquiry.assigned_employee_id:
+        inquiry_data["handler_type"] = "ADMIN"
+        inquiry_data["assigned_employee_id"] = current_user.employee_id
+        inquiry_data["assigned_employee_name"] = current_user.name
+        inquiry_data["assigned_by"] = current_user.name
+    else:
+        inquiry_data["handler_type"] = "EMPLOYEE"
+        inquiry_data["assigned_by"] = current_user.name
+
+    new_inquiry = models.Inquiry(**inquiry_data)
     db.add(new_inquiry)
     db.commit()
     db.refresh(new_inquiry)
 
-    # Notification logic: If assigned to employee, notify employee. If admin handles it personally, NO notification.
-    if new_inquiry.handler_type == "EMPLOYEE" and new_inquiry.assigned_employee_id:
+    # 1. Primary phone contact
+    if new_inquiry.phone:
+        primary_contact = models.LeadContact(
+            lead_id=new_inquiry.id,
+            contact_name=new_inquiry.customer_name,
+            phone_number=new_inquiry.phone,
+            contact_type="Primary",
+            is_primary=True
+        )
+        db.add(primary_contact)
+
+    # 2. Secondary phone contacts
+    if inquiry.extra_phones:
+        for p in inquiry.extra_phones:
+            cleaned_p = p.strip()
+            if cleaned_p and cleaned_p != new_inquiry.phone:
+                sec_contact = models.LeadContact(
+                    lead_id=new_inquiry.id,
+                    contact_name=new_inquiry.customer_name,
+                    phone_number=cleaned_p,
+                    contact_type="Secondary",
+                    is_primary=False
+                )
+                db.add(sec_contact)
+
+    db.commit()
+    db.refresh(new_inquiry)
+    new_inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == new_inquiry.id).all()
+
+    # Notification if assigned to another employee
+    if new_inquiry.handler_type == "EMPLOYEE" and new_inquiry.assigned_employee_id and new_inquiry.assigned_employee_id != current_user.employee_id:
         try:
             notif = models.Notification(
                 employee_id=new_inquiry.assigned_employee_id,
                 title="New Lead Assigned",
-                message=f"Lead '{new_inquiry.customer_name}' ({new_inquiry.subject}) has been assigned to you.",
+                message=f"Lead '{new_inquiry.customer_name}' ({new_inquiry.subject}) has been assigned to you by {current_user.name}." + (f" Note: {new_inquiry.assignment_note}" if new_inquiry.assignment_note else ""),
                 type="LEAD",
                 entity_type="lead",
                 entity_id=str(new_inquiry.id)
@@ -405,6 +471,8 @@ def update_inquiry_status(id: int, data: schemas.InquiryStatusUpdate, db: Sessio
     
     old_status = inquiry.status
     inquiry.status = data.status
+    if (data.status or "").lower() == "lost" and data.lost_reason:
+        inquiry.lost_reason = data.lost_reason
     db.commit()
     db.refresh(inquiry)
 
@@ -702,3 +770,272 @@ def delete_document(id: int, db: Session = Depends(get_db)):
     db.delete(doc)
     db.commit()
     return {"success": True, "message": "Document deleted successfully"}
+
+# ---------------------------------------------------------
+# PROJECT CHAT & COMMUNICATION
+# ---------------------------------------------------------
+@router.get("/projects/{project_id}/messages", response_model=List[schemas.ProjectMessageResponse])
+def get_project_messages(
+    project_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    before_id: Optional[int] = Query(None),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not assigned to this project.")
+
+    query = db.query(models.ProjectMessage).filter(models.ProjectMessage.project_id == project_id)
+    if before_id:
+        query = query.filter(models.ProjectMessage.id < before_id)
+
+    messages = query.order_by(models.ProjectMessage.id.desc()).limit(limit).all()
+    messages.reverse()
+    return messages
+
+@router.post("/projects/{project_id}/messages", response_model=schemas.ProjectMessageResponse, status_code=status.HTTP_201_CREATED)
+async def send_project_message(
+    project_id: int,
+    data: schemas.ProjectMessageCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not assigned to this project.")
+
+    if project.archived_at is not None:
+        raise HTTPException(status_code=400, detail="This project is archived. New messages cannot be sent.")
+
+    msg_text = data.message.strip()
+    if not msg_text and not data.attachment_url:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    reply_to_text = None
+    reply_to_sender = None
+    if data.reply_to_id:
+        parent_msg = db.query(models.ProjectMessage).filter(
+            models.ProjectMessage.id == data.reply_to_id,
+            models.ProjectMessage.project_id == project_id
+        ).first()
+        if parent_msg:
+            reply_to_text = parent_msg.message[:100] if not parent_msg.is_deleted else "Deleted message"
+            reply_to_sender = parent_msg.sender_name
+
+    new_msg = models.ProjectMessage(
+        project_id=project_id,
+        sender_id=current_user.id,
+        sender_name=current_user.name,
+        sender_employee_id=current_user.employee_id,
+        sender_role=(current_user.role or "EMPLOYEE").upper(),
+        message=msg_text if msg_text else (f"Attachment: {data.attachment_name or 'file'}" if data.attachment_url else ""),
+        message_type=data.message_type or "TEXT",
+        attachment_url=data.attachment_url,
+        attachment_name=data.attachment_name,
+        attachment_size=data.attachment_size,
+        reply_to_id=data.reply_to_id,
+        reply_to_text=reply_to_text,
+        reply_to_sender=reply_to_sender,
+    )
+    db.add(new_msg)
+    db.commit()
+    db.refresh(new_msg)
+
+    msg_dict = schemas.ProjectMessageResponse.model_validate(new_msg).model_dump(mode="json")
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "new_message",
+        "project_id": project_id,
+        "message": msg_dict
+    })
+
+    return new_msg
+
+@router.patch("/projects/{project_id}/messages/{message_id}", response_model=schemas.ProjectMessageResponse)
+async def edit_project_message(
+    project_id: int,
+    message_id: int,
+    data: schemas.ProjectMessageUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project")
+
+    msg = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.id == message_id,
+        models.ProjectMessage.project_id == project_id
+    ).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    if msg.is_deleted:
+        raise HTTPException(status_code=400, detail="Cannot edit a deleted message")
+
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin and msg.sender_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only edit your own messages")
+
+    msg.message = data.message.strip()
+    msg.is_edited = True
+    msg.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(msg)
+
+    msg_dict = schemas.ProjectMessageResponse.model_validate(msg).model_dump(mode="json")
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "edit_message",
+        "project_id": project_id,
+        "message": msg_dict
+    })
+
+    return msg
+
+@router.delete("/projects/{project_id}/messages/{message_id}")
+async def delete_project_message(
+    project_id: int,
+    message_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project")
+
+    msg = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.id == message_id,
+        models.ProjectMessage.project_id == project_id
+    ).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin and msg.sender_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only delete your own messages")
+
+    msg.is_deleted = True
+    msg.message = "This message was deleted"
+    msg.attachment_url = None
+    msg.attachment_name = None
+    msg.attachment_size = None
+    msg.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(msg)
+
+    msg_dict = schemas.ProjectMessageResponse.model_validate(msg).model_dump(mode="json")
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "delete_message",
+        "project_id": project_id,
+        "message": msg_dict
+    })
+
+    return {"success": True, "message": "Message deleted"}
+
+@router.post("/projects/{project_id}/messages/read")
+def mark_project_messages_as_read(
+    project_id: int,
+    data: schemas.ProjectChatReadRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project")
+
+    read_record = db.query(models.ProjectChatRead).filter(
+        models.ProjectChatRead.project_id == project_id,
+        models.ProjectChatRead.user_id == current_user.id
+    ).first()
+
+    if read_record:
+        if data.last_message_id > (read_record.last_read_message_id or 0):
+            read_record.last_read_message_id = data.last_message_id
+            read_record.last_read_at = datetime.now(timezone.utc)
+    else:
+        read_record = models.ProjectChatRead(
+            project_id=project_id,
+            user_id=current_user.id,
+            last_read_message_id=data.last_message_id,
+            last_read_at=datetime.now(timezone.utc)
+        )
+        db.add(read_record)
+
+    db.commit()
+
+    unread_count = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.project_id == project_id,
+        models.ProjectMessage.id > data.last_message_id
+    ).count()
+
+    return {"success": True, "unread_count": unread_count}
+
+@router.get("/projects/{project_id}/messages/unread", response_model=schemas.ProjectUnreadCountResponse)
+def get_project_unread_count(
+    project_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        return schemas.ProjectUnreadCountResponse(project_id=project_id, unread_count=0)
+
+    read_record = db.query(models.ProjectChatRead).filter(
+        models.ProjectChatRead.project_id == project_id,
+        models.ProjectChatRead.user_id == current_user.id
+    ).first()
+
+    if not read_record or read_record.last_read_message_id is None:
+        count = db.query(models.ProjectMessage).filter(
+            models.ProjectMessage.project_id == project_id
+        ).count()
+    else:
+        count = db.query(models.ProjectMessage).filter(
+            models.ProjectMessage.project_id == project_id,
+            models.ProjectMessage.id > read_record.last_read_message_id
+        ).count()
+
+    return schemas.ProjectUnreadCountResponse(project_id=project_id, unread_count=count)
+
+@router.post("/projects/{project_id}/messages/upload", response_model=schemas.ProjectFileUploadResponse)
+def upload_project_chat_file(
+    project_id: int,
+    file: UploadFile = File(...),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project")
+
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if not project or project.archived_at is not None:
+        raise HTTPException(status_code=400, detail="Cannot upload to this project")
+
+    upload_dir = os.path.join("uploads", "chat", str(project_id))
+    os.makedirs(upload_dir, exist_ok=True)
+
+    original_name = file.filename or "attachment"
+    clean_name = os.path.basename(original_name)
+    safe_filename = f"{int(datetime.now().timestamp())}_{clean_name}"
+    file_path = os.path.join(upload_dir, safe_filename)
+
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    file_size_bytes = os.path.getsize(file_path)
+    if file_size_bytes < 1024:
+        size_str = f"{file_size_bytes} B"
+    elif file_size_bytes < 1024 * 1024:
+        size_str = f"{round(file_size_bytes / 1024, 1)} KB"
+    else:
+        size_str = f"{round(file_size_bytes / (1024 * 1024), 1)} MB"
+
+    relative_url = f"http://127.0.0.1:8000/uploads/chat/{project_id}/{safe_filename}"
+    return schemas.ProjectFileUploadResponse(
+        url=relative_url,
+        filename=clean_name,
+        size=size_str
+    )
+

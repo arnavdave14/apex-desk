@@ -316,19 +316,9 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
   }
 
   Widget _buildFilterBar(bool isDark) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Search input expanding up to the 'All' dropdown
+    return Row(
+      children: [
+        // Search input expanding up to the 'All' dropdown
           Expanded(
             child: SizedBox(
               height: 40,
@@ -510,8 +500,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
             ),
           ),
         ],
-      ),
-    );
+      );
   }
 
   Widget _buildLeaveTable(List<LeaveRequestModel> leaves, bool isDark) {

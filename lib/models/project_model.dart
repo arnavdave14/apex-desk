@@ -118,6 +118,9 @@ class ProjectModel {
 
   bool get isArchived => archivedAt != null;
 
+  /// Alias for projectName
+  String get name => projectName;
+
   double get calculatedProgress {
     if (status.toLowerCase() == 'done' || status.toLowerCase() == 'completed') {
       return 100.0;

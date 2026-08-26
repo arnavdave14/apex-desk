@@ -1,5 +1,5 @@
 # pyrefly: ignore [missing-import]
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, UniqueConstraint, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, UniqueConstraint, ForeignKey, Text, Index
 # pyrefly: ignore [missing-import]
 from sqlalchemy.sql import func
 from database import Base
@@ -215,7 +215,7 @@ class Inquiry(Base):
     subject = Column(String, nullable=False)
     message = Column(String, nullable=True)
     status = Column(String, default="New")  # New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
-    priority = Column(String, default="Medium")  # Low, Medium, High
+    priority = Column(String, default="Medium")  # Low, Medium, High, Urgent
     handler_type = Column(String, default="ADMIN")  # ADMIN or EMPLOYEE
     requirements = Column(String, nullable=True)
     budget = Column(Float, nullable=True, default=0.0)
@@ -224,8 +224,16 @@ class Inquiry(Base):
     notes = Column(Text, nullable=True)
     assigned_employee_id = Column(String, nullable=True)  # FK to users.employee_id
     assigned_employee_name = Column(String, nullable=True)
+    assigned_by = Column(String, nullable=True)
+    assignment_note = Column(Text, nullable=True)
     avatar_id = Column(String, nullable=True)  # e.g. avatar_01 .. avatar_12
-    source = Column(String, nullable=True)  # Website, Referral, Cold Call, Social Media, etc.
+    source = Column(String, nullable=True)  # Website, WhatsApp, Instagram, Facebook, Referral, Phone Call, Walk-in, Other
+    temperature = Column(String, default="Warm")  # Hot, Warm, Cold
+    requirement_type = Column(String, nullable=True)  # New Project, Existing Project, Maintenance / Support, Upgrade / Modification, Consultation, Other
+    expected_decision_date = Column(DateTime(timezone=True), nullable=True)
+    preferred_contact_method = Column(String, nullable=True)  # WhatsApp, Phone, Email
+    lost_reason = Column(String, nullable=True)
+    created_by = Column(String, nullable=True)
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
@@ -414,6 +422,112 @@ class UserSocialProfile(Base):
     profile_url = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class ProjectMessage(Base):
+    __tablename__ = "project_messages"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    sender_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    sender_name = Column(String, nullable=False)
+    sender_employee_id = Column(String, nullable=True)
+    sender_role = Column(String, nullable=False, default="EMPLOYEE")  # ADMIN, EMPLOYEE, SYSTEM
+    message = Column(Text, nullable=False)
+    message_type = Column(String, nullable=False, default="TEXT")  # TEXT, IMAGE, FILE, SYSTEM_UPDATE
+    attachment_url = Column(String, nullable=True)
+    attachment_name = Column(String, nullable=True)
+    attachment_size = Column(String, nullable=True)
+    reply_to_id = Column(Integer, ForeignKey("project_messages.id", ondelete="SET NULL"), nullable=True)
+    reply_to_text = Column(String, nullable=True)
+    reply_to_sender = Column(String, nullable=True)
+    is_edited = Column(Boolean, default=False, nullable=False)
+    is_deleted = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        Index('ix_project_messages_proj_created', 'project_id', 'created_at'),
+        Index('ix_project_messages_proj_id', 'project_id', 'id'),
+    )
+
+class ProjectChatRead(Base):
+    __tablename__ = "project_chat_reads"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    last_read_message_id = Column(Integer, ForeignKey("project_messages.id", ondelete="CASCADE"), nullable=True)
+    last_read_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('project_id', 'user_id', name='uq_project_user_read'),
+    )
+
+# =============================================================
+# Document Management System (AI-Powered DMS)
+# =============================================================
+try:
+    from sqlalchemy.dialects.postgresql import JSONB
+except ImportError:
+    from sqlalchemy import JSON as JSONB
+
+class DocumentType(Base):
+    __tablename__ = "document_types"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, nullable=False)
+    code = Column(String, unique=True, index=True, nullable=False)
+    description = Column(Text, nullable=True)
+    icon = Column(String, nullable=True, default="fileText")
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class DocumentExtractionField(Base):
+    __tablename__ = "document_extraction_fields"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    document_type_id = Column(Integer, ForeignKey("document_types.id", ondelete="CASCADE"), index=True, nullable=False)
+    field_key = Column(String, nullable=False)
+    field_label = Column(String, nullable=False)
+    field_type = Column(String, nullable=False, default="text")  # text, number, date, currency, boolean, list
+    description_hint = Column(Text, nullable=True)
+    is_required = Column(Boolean, default=False, nullable=False)
+    is_searchable = Column(Boolean, default=True, nullable=False)
+    display_order = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint('document_type_id', 'field_key', name='uq_doc_type_field_key'),
+    )
+
+class ProjectDocument(Base):
+    __tablename__ = "project_documents"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    doc_unique_id = Column(String, unique=True, index=True, nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=True)
+    document_type_id = Column(Integer, ForeignKey("document_types.id", ondelete="SET NULL"), index=True, nullable=True)
+    title = Column(String, nullable=False)
+    original_filename = Column(String, nullable=False)
+    file_path = Column(String, nullable=False)
+    file_size_bytes = Column(Integer, nullable=False, default=0)
+    mime_type = Column(String, nullable=False)
+    thumbnail_path = Column(String, nullable=True)
+    extracted_data = Column(JSONB, nullable=True, default=dict)
+    raw_ocr_text = Column(Text, nullable=True)
+    status = Column(String, nullable=False, default="Processing")  # Processing, Completed, Failed
+    error_message = Column(Text, nullable=True)
+    uploaded_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    uploaded_by_name = Column(String, nullable=False, default="Admin")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        Index('ix_project_documents_created_at', 'created_at'),
+    )
+
 
 
 

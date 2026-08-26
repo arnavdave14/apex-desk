@@ -39,6 +39,7 @@ import '../screens/admin/admin_leaves_screen.dart';
 import '../screens/admin/admin_payments_screen.dart';
 import '../screens/shared/project_documents_screen.dart';
 import '../screens/admin/admin_notifications_screen.dart';
+import '../screens/admin/admin_documents_screen.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
@@ -50,11 +51,11 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>(
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: '/login',
+    initialLocation: '/admin',
     routes: [
       GoRoute(
         path: '/',
-        redirect: (context, state) => '/login',
+        redirect: (context, state) => '/admin',
       ),
       GoRoute(
         path: '/login',
@@ -363,6 +364,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/admin/tasks',
             name: 'adminTasks',
             builder: (context, state) => const AdminTasksScreen(),
+          ),
+          GoRoute(
+            path: '/admin/documents',
+            name: 'adminDocuments',
+            builder: (context, state) => const AdminDocumentsScreen(),
           ),
           GoRoute(
             path: '/admin/support',

@@ -142,29 +142,56 @@ class _AddLeadDialogContentState extends ConsumerState<_AddLeadDialogContent> {
                   controller: _nameController,
                   autofocus: true,
                   decoration: const InputDecoration(
-                    labelText: 'Client Name',
+                    labelText: 'Client Name *',
+                    hintText: 'e.g. Rahul Sharma',
                     border: OutlineInputBorder(),
                   ),
-                  validator: (val) =>
-                      val == null || val.isEmpty ? 'Required' : null,
+                  validator: (val) {
+                    final trimmed = (val ?? '').trim();
+                    if (trimmed.isEmpty) return 'Client Name is required';
+                    if (RegExp(r'^\d+$').hasMatch(trimmed)) return 'Client Name cannot be a number';
+                    if (!RegExp(r"^[A-Za-z][A-Za-z .'-]{1,49}$").hasMatch(trimmed)) {
+                      return 'Enter a valid name (letters only)';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _emailController,
                   decoration: const InputDecoration(
                     labelText: 'Email Address',
+                    hintText: 'e.g. rahul@example.com',
                     border: OutlineInputBorder(),
                   ),
+                  validator: (val) {
+                    final trimmed = (val ?? '').trim();
+                    if (trimmed.isNotEmpty && !RegExp(r'^[\w\.\-\+]+@[\w\-]+\.[a-zA-Z]{2,}$').hasMatch(trimmed)) {
+                      return 'Enter a valid email address';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _phoneController,
+                  keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Phone Number',
+                    hintText: 'e.g. 9876543210',
                     border: OutlineInputBorder(),
                   ),
-                  validator: (val) =>
-                      val == null || val.isEmpty ? 'Required' : null,
+                  validator: (val) {
+                    final phone = (val ?? '').trim().replaceAll(RegExp(r'[\s\-\(\)\+]'), '').replaceFirst(RegExp(r'^91'), '');
+                    final email = _emailController.text.trim();
+                    if (phone.isEmpty && email.isEmpty) {
+                      return 'Add at least one phone or email';
+                    }
+                    if (phone.isNotEmpty && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+                      return 'Enter valid 10-digit Indian phone number';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -172,6 +199,7 @@ class _AddLeadDialogContentState extends ConsumerState<_AddLeadDialogContent> {
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Inquiry Details / Notes',
+                    hintText: 'Describe project requirements...',
                     border: OutlineInputBorder(),
                   ),
                 ),

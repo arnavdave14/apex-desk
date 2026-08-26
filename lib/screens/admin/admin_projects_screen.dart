@@ -8,7 +8,8 @@ import '../../theme/app_colors.dart';
 import '../../models/project_model.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/employees_provider.dart';
-
+import '../../widgets/project/project_chat_drawer.dart';
+import '../../providers/project_chat_provider.dart';
 import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 
@@ -575,12 +576,19 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
                           ),
                         ),
                         DataCell(
-                          _ProjectCardMenu(
-                            project: p,
-                            isDark: isDark,
-                            onEdit: () => _showEditProjectDialog(context, isDark, p, employees),
-                            onArchive: () => _toggleArchiveProject(p),
-                            onDelete: () => _confirmDeleteProject(context, p),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _ProjectChatButton(project: p, isDark: isDark),
+                              const SizedBox(width: 4),
+                              _ProjectCardMenu(
+                                project: p,
+                                isDark: isDark,
+                                onEdit: () => _showEditProjectDialog(context, isDark, p, employees),
+                                onArchive: () => _toggleArchiveProject(p),
+                                onDelete: () => _confirmDeleteProject(context, p),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1139,6 +1147,11 @@ class _AnimatedProjectCardState extends State<_AnimatedProjectCard>
                             ),
                           ),
 
+                          const SizedBox(width: 6),
+
+                          // Project Chat Button
+                          _ProjectChatButton(project: p, isDark: isDark),
+
                           // 3-Dots Menu
                           _ProjectCardMenu(
                             project: p,
@@ -1319,6 +1332,74 @@ class _AnimatedProjectCardState extends State<_AnimatedProjectCard>
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================
+// Project Chat Button with Real-time Unread Badge
+// =============================================================
+class _ProjectChatButton extends ConsumerWidget {
+  final ProjectModel project;
+  final bool isDark;
+  const _ProjectChatButton({required this.project, required this.isDark});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projectId = int.tryParse(project.id) ?? 0;
+    final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
+    final unreadCount = unreadAsync.value ?? 0;
+
+    return Tooltip(
+      message: 'Project Chat',
+      child: InkWell(
+        onTap: () => showProjectChatDrawer(context, project),
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: unreadCount > 0
+                ? AppColors.primary.withValues(alpha: 0.15)
+                : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.withValues(alpha: 0.08)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: unreadCount > 0
+                  ? AppColors.primary.withValues(alpha: 0.35)
+                  : (isDark ? Colors.white10 : Colors.black12),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                LucideIcons.messageSquare,
+                size: 15,
+                color: unreadCount > 0
+                    ? AppColors.primary
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              if (unreadCount > 0) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '$unreadCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),

@@ -130,7 +130,7 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
-              height: 36,
+              height: 38,
               decoration: BoxDecoration(
                 color: bgColor,
                 borderRadius: BorderRadius.circular(24),

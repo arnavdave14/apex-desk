@@ -54,14 +54,14 @@ class InquiryService {
   // ─────────────────────────────────────────────────────────────
   // Create inquiry
   // ─────────────────────────────────────────────────────────────
-  Future<InquiryModel?> createInquiry(InquiryModel inquiry) async {
+  Future<InquiryModel?> createInquiry(InquiryModel inquiry, {List<String>? extraPhones}) async {
     try {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.post(
         Uri.parse('${ApiConfig.baseUrl}/core/inquiries'),
         headers: _authHeaders(token),
-        body: jsonEncode(inquiry.toCreateJson()),
+        body: jsonEncode(inquiry.toCreateJson(extraPhones: extraPhones)),
       );
       ApiConfig.checkRevokedSession(response);
       if (response.statusCode == 201) {

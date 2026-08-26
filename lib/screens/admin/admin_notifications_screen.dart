@@ -20,7 +20,7 @@ class _AdminNotificationsScreenState extends ConsumerState<AdminNotificationsScr
   String? _expandedNotificationId;
 
   final List<String> _filters = [
-    'All', 'Unread', 'Attendance', 'Leave', 'Leads', 'Payments', 'Tasks', 'System'
+    'All', 'Unread', 'Attendance', 'Leave', 'Leads', 'Payments', 'Tasks', 'Documents', 'System'
   ];
 
   @override
@@ -340,6 +340,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
       case 'Attendance': return 'View Attendance';
       case 'Payments': return 'View Payment';
       case 'Tasks': return 'View Task';
+      case 'Documents': return 'View Document';
       default: return 'View Details';
     }
   }
@@ -351,6 +352,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
       case 'Attendance': return LucideIcons.clock;
       case 'Payments': return LucideIcons.creditCard;
       case 'Tasks': return LucideIcons.checkSquare;
+      case 'Documents': return LucideIcons.fileText;
       default: return LucideIcons.arrowRight;
     }
   }
@@ -556,6 +558,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
       case 'attendance': return Colors.teal;
       case 'payments': case 'finance': return Colors.green;
       case 'projects': case 'tasks': return Colors.purple;
+      case 'documents': return const Color(0xFF6366F1);
       case 'system': return Colors.grey;
       default: return AppColors.primary;
     }

@@ -7,6 +7,8 @@ import '../../theme/app_colors.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../../providers/projects_provider.dart';
 import '../../models/project_model.dart';
+import '../../widgets/project/project_chat_drawer.dart';
+import '../../providers/project_chat_provider.dart';
 
 class ProjectsScreen extends ConsumerStatefulWidget {
   const ProjectsScreen({super.key});
@@ -275,7 +277,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Row — folder icon + status badge
+              // Top Row — folder icon + chat button + status badge
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -291,23 +293,30 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen>
                       size: 22,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      proj.status,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _EmployeeProjectChatButton(project: proj, isDark: isDark),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          proj.status,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -438,6 +447,74 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// =============================================================
+// Employee Project Chat Button with Real-time Unread Badge
+// =============================================================
+class _EmployeeProjectChatButton extends ConsumerWidget {
+  final ProjectModel project;
+  final bool isDark;
+  const _EmployeeProjectChatButton({required this.project, required this.isDark});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projectId = int.tryParse(project.id) ?? 0;
+    final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
+    final unreadCount = unreadAsync.value ?? 0;
+
+    return Tooltip(
+      message: 'Project Chat',
+      child: InkWell(
+        onTap: () => showProjectChatDrawer(context, project),
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: unreadCount > 0
+                ? AppColors.primary.withValues(alpha: 0.15)
+                : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.withValues(alpha: 0.08)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: unreadCount > 0
+                  ? AppColors.primary.withValues(alpha: 0.35)
+                  : (isDark ? Colors.white10 : Colors.black12),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                LucideIcons.messageSquare,
+                size: 15,
+                color: unreadCount > 0
+                    ? AppColors.primary
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              if (unreadCount > 0) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '$unreadCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

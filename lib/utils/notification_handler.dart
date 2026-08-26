@@ -60,6 +60,11 @@ class NotificationHandler {
         context.go('/admin/employees?targetId=$entityId');
         break;
 
+      case 'document':
+      case 'documents':
+        context.go('/admin/documents');
+        break;
+
       default:
         if (notif.destination != null && notif.destination!.isNotEmpty) {
           context.go(notif.destination!);
@@ -75,6 +80,7 @@ class NotificationHandler {
     if (category.contains('attendance') || t.contains('attendance')) return 'attendance';
     if (category.contains('payment') || t.contains('payment')) return 'payment';
     if (category.contains('project') || category.contains('task') || t.contains('task')) return 'project';
+    if (category.contains('document') || t.contains('document')) return 'document';
     if (category.contains('employee')) return 'employee';
     return 'system';
   }

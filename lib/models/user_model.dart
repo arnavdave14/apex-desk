@@ -73,6 +73,7 @@ class UserModel {
   }
 
   String get initial => initials;
+  String get id => uid;
 
   factory UserModel.fromMap(Map<String, dynamic> data, String documentId) {
     List<String> parsedSkills = [];

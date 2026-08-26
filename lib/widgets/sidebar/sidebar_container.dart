@@ -84,6 +84,11 @@ class SidebarContainer extends ConsumerWidget {
         'route': '/admin/settings',
         'icon': LucideIcons.settings,
       },
+      {
+        'title': 'Documents',
+        'route': '/admin/documents',
+        'icon': LucideIcons.fileStack,
+      },
     ];
 
     final sidebarTextColor = isLightModeSidebar ? const Color(0xFF0F172A) : Colors.white;
@@ -144,10 +149,10 @@ class SidebarContainer extends ConsumerWidget {
                       AnimatedPositioned(
                         duration: const Duration(milliseconds: 250),
                         curve: Curves.easeOutCubic,
-                        top: activeIndex * 37.0 + 0.5,
+                        top: activeIndex * 41.0 + 1.5,
                         left: 0,
                         right: 0,
-                        height: 36,
+                        height: 38,
                         child: Container(
                           decoration: BoxDecoration(
                             color: _kAccent.withValues(alpha: 0.12),
@@ -169,7 +174,7 @@ class SidebarContainer extends ConsumerWidget {
                         final bool isActive = index == activeIndex;
 
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 0.5),
+                          padding: const EdgeInsets.symmetric(vertical: 1.5),
                           child: SidebarMenuItem(
                             title: title,
                             icon: icon,

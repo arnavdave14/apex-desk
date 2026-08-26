@@ -5,15 +5,16 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_colors.dart';
+import '../../models/project_task_model.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/project_task_provider.dart';
-import '../../models/project_task_model.dart';
 import '../../widgets/project_chat_panel.dart';
+import '../../widgets/project/project_chat_drawer.dart';
 import '../../providers/profile_provider.dart';
 import '../../theme/glass_styles.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../shared/project_documents_screen.dart';
-import 'package:project_office/utils/workspace_utils.dart';
+import '../../utils/workspace_utils.dart';
 
 class EmployeeProjectDetailScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -103,8 +104,30 @@ class _EmployeeProjectDetailScreenState
                       ],
                     ),
                   ),
-                  // Documents button (top-right)
+                  // Project Chat button (top-right)
                   const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: () => showProjectChatDrawer(context, project),
+                    icon: const Icon(LucideIcons.messageSquare, size: 15),
+                    label: const Text(
+                      'Project Chat',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      elevation: 0,
+                    ),
+                  ),
+                  // Documents button (top-right)
+                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () => Navigator.push(
                       context,
