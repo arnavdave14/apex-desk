@@ -632,14 +632,28 @@ def get_document_details(doc_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Document not found")
     return _format_document_response(doc, db)
 
-@router.get("/{doc_id}/download")
-def download_document_file(doc_id: int, db: Session = Depends(get_db)):
-    doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc or not os.path.exists(doc.file_path):
-        raise HTTPException(status_code=404, detail="Document file not found on server")
+def _resolve_document_file_path(file_path: Optional[str]) -> Optional[str]:
+    if not file_path:
+        return None
+    if os.path.exists(file_path):
+        return file_path
+    fname = os.path.basename(file_path)
+    if os.path.exists(UPLOAD_BASE_DIR):
+        for root, _, files in os.walk(UPLOAD_BASE_DIR):
+            if fname in files:
+                return os.path.join(root, fname)
+    return None
 
+@router.get("/{doc_id}/download")
+def download_document(doc_id: int, db: Session = Depends(get_db)):
+    doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    real_path = _resolve_document_file_path(doc.file_path)
+    if not real_path:
+        raise HTTPException(status_code=404, detail="Physical document file not found")
     return FileResponse(
-        path=doc.file_path,
+        path=real_path,
         filename=doc.original_filename,
         media_type=doc.mime_type
     )
@@ -747,13 +761,14 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
 def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
     """
     Returns word-level OCR bounding boxes and coordinates for interactive Google-Lens style selection.
-    Uses PyMuPDF native words for digital PDFs and WinOCR for scanned PDFs and images.
+    Uses PyMuPDF native words for digital PDFs and WinOCR/Tesseract for scanned PDFs and images.
     """
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    if not doc.file_path or not os.path.exists(doc.file_path):
+    real_path = _resolve_document_file_path(doc.file_path)
+    if not real_path:
         # Generate synthetic word boxes from raw_ocr_text
         words_list = []
         img_width, img_height = 1200, 1600
@@ -790,6 +805,91 @@ def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
             "image_width": img_width,
             "image_height": img_height,
             "words": words_list,
+        }
+
+    try:
+        from services.ocr_engine import PdfRasterizer
+        from PIL import Image
+        import fitz
+
+        words_list = []
+        img_width = 0
+        img_height = 0
+
+        is_pdf = doc.mime_type == "application/pdf" or real_path.lower().endswith(".pdf")
+
+        # 1. Try PyMuPDF embedded digital words first if PDF
+        if is_pdf:
+            try:
+                pdf = fitz.open(real_path)
+                page = pdf[0]
+                rect = page.rect
+                pdf_words = page.get_text("words")
+                if pdf_words and len(pdf_words) > 5:
+                    img_width = int(rect.width)
+                    img_height = int(rect.height)
+                    for w in pdf_words:
+                        words_list.append({
+                            "text": str(w[4]),
+                            "x": float(w[0]),
+                            "y": float(w[1]),
+                            "w": float(w[2] - w[0]),
+                            "h": float(w[3] - w[1]),
+                            "line_id": int(w[6]),
+                            "block_id": int(w[5]),
+                        })
+            except Exception as e:
+                logger.info(f"PyMuPDF words extraction error: {e}")
+
+        # 2. If no words yet (scanned PDF or Image file), run OCR on rasterized image / image file
+        if not words_list:
+            if is_pdf:
+                img = PdfRasterizer.rasterize_page(real_path, page_index=0, dpi=150)
+            else:
+                img = Image.open(real_path)
+
+            if img:
+                img_width = img.width
+                img_height = img.height
+                try:
+                    import pytesseract
+                    from pytesseract import Output
+                    ocr_data = pytesseract.image_to_data(img, output_type=Output.DICT)
+                    n_boxes = len(ocr_data['text'])
+                    for i in range(n_boxes):
+                        txt = ocr_data['text'][i].strip()
+                        if txt:
+                            words_list.append({
+                                "text": txt,
+                                "x": float(ocr_data['left'][i]),
+                                "y": float(ocr_data['top'][i]),
+                                "w": float(ocr_data['width'][i]),
+                                "h": float(ocr_data['height'][i]),
+                                "line_id": int(ocr_data['line_num'][i]),
+                                "block_id": int(ocr_data['block_num'][i]),
+                            })
+                except Exception as e:
+                    logger.info(f"OCR words extraction error: {e}")
+
+        return {
+            "success": True,
+            "document_id": doc.id,
+            "doc_unique_id": doc.doc_unique_id,
+            "words_count": len(words_list),
+            "image_width": img_width if img_width > 0 else 1200,
+            "image_height": img_height if img_height > 0 else 1600,
+            "words": words_list,
+        }
+    except Exception as e:
+        logger.error(f"Error fetching OCR words for doc {doc_id}: {e}")
+        return {
+            "success": True,
+            "document_id": doc.id,
+            "doc_unique_id": doc.doc_unique_id,
+            "words_count": 0,
+            "image_width": 1200,
+            "image_height": 1600,
+            "words": [],
         }
 
     try:

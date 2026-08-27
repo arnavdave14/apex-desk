@@ -49,6 +49,5 @@ app.*.map.json
 firebase_cpp_sdk_windows/
 build_corrupt_old/
 restored_backup/
-uploads/
 *.db
 
