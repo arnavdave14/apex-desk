@@ -6,8 +6,9 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
+import io
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form, BackgroundTasks
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, desc, func, text, String, cast
@@ -643,6 +644,65 @@ def download_document_file(doc_id: int, db: Session = Depends(get_db)):
         media_type=doc.mime_type
     )
 
+def _generate_synthetic_document_preview(doc: models.ProjectDocument) -> io.BytesIO:
+    from PIL import Image, ImageDraw, ImageFont
+    
+    width, height = 1200, 1600
+    img = Image.new("RGB", (width, height), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+
+    # Header background bar
+    draw.rectangle([0, 0, width, 140], fill=(24, 32, 54))
+    
+    # Title & Metadata
+    draw.text((50, 35), doc.title or "Document Report", fill=(255, 255, 255))
+    meta_text = f"ID: {doc.doc_unique_id}  |  Status: {doc.status}  |  Uploaded: {doc.created_at.strftime('%d %b %Y') if doc.created_at else ''}"
+    draw.text((50, 85), meta_text, fill=(160, 175, 200))
+
+    # Decorative separator
+    draw.line([(50, 160), (width - 50, 160)], fill=(220, 226, 235), width=2)
+
+    # Extracted Fields Section
+    draw.text((50, 180), "EXTRACTED INFORMATION & FIELDS", fill=(79, 70, 229))
+    
+    y = 220
+    if doc.extracted_data and isinstance(doc.extracted_data, dict):
+        for k, v in list(doc.extracted_data.items())[:10]:
+            label = str(k).replace("_", " ").title()
+            val = str(v) if v is not None else "N/A"
+            draw.rectangle([50, y, width - 50, y + 45], fill=(245, 247, 252), outline=(225, 230, 242))
+            draw.text((70, y + 12), f"{label}:", fill=(70, 80, 100))
+            draw.text((320, y + 12), val[:65], fill=(20, 30, 50))
+            y += 55
+            if y > 750:
+                break
+
+    # Raw OCR Text section
+    y += 20
+    draw.line([(50, y), (width - 50, y)], fill=(220, 226, 235), width=2)
+    y += 20
+    draw.text((50, y), "OCR EXTRACTED DOCUMENT TEXT", fill=(79, 70, 229))
+    y += 40
+
+    if doc.raw_ocr_text:
+        words = doc.raw_ocr_text.split()
+        line = []
+        for word in words:
+            line.append(word)
+            if len(" ".join(line)) > 75:
+                draw.text((50, y), " ".join(line), fill=(40, 50, 70))
+                y += 28
+                line = []
+                if y > height - 60:
+                    break
+        if line and y <= height - 60:
+            draw.text((50, y), " ".join(line), fill=(40, 50, 70))
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    buf.seek(0)
+    return buf
+
 @router.get("/{doc_id}/preview")
 def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     """
@@ -651,8 +711,12 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     For Image documents, returns the original image.
     """
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc or not os.path.exists(doc.file_path):
+    if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+
+    if not doc.file_path or not os.path.exists(doc.file_path):
+        buf = _generate_synthetic_document_preview(doc)
+        return Response(content=buf.getvalue(), media_type="image/jpeg")
 
     is_pdf = doc.mime_type == "application/pdf" or doc.file_path.lower().endswith(".pdf")
     if not is_pdf:
@@ -686,8 +750,47 @@ def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
     Uses PyMuPDF native words for digital PDFs and WinOCR for scanned PDFs and images.
     """
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc or not os.path.exists(doc.file_path):
+    if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+
+    if not doc.file_path or not os.path.exists(doc.file_path):
+        # Generate synthetic word boxes from raw_ocr_text
+        words_list = []
+        img_width, img_height = 1200, 1600
+        cur_x, cur_y = 50.0, 850.0
+        line_h = 28.0
+        char_w = 9.0
+        line_id = 0
+
+        raw_words = (doc.raw_ocr_text or doc.title or "").split()
+        for idx, w in enumerate(raw_words):
+            word_w = max(len(w) * char_w, 20.0)
+            if cur_x + word_w > img_width - 50:
+                cur_x = 50.0
+                cur_y += line_h
+                line_id += 1
+                if cur_y > img_height - 60:
+                    break
+            words_list.append({
+                "text": w,
+                "x": float(cur_x),
+                "y": float(cur_y),
+                "w": float(word_w),
+                "h": float(line_h),
+                "line_id": int(line_id),
+                "block_id": 1,
+            })
+            cur_x += word_w + 10.0
+
+        return {
+            "success": True,
+            "document_id": doc.id,
+            "doc_unique_id": doc.doc_unique_id,
+            "words_count": len(words_list),
+            "image_width": img_width,
+            "image_height": img_height,
+            "words": words_list,
+        }
 
     try:
         from services.ocr_engine import PdfRasterizer
