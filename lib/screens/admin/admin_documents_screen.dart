@@ -1934,8 +1934,10 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
       if (mounted && data != null) {
         setState(() {
           _ocrWords = (data['words'] as List?)?.map((w) => Map<String, dynamic>.from(w)).toList() ?? [];
-          _ocrImgWidth = data['width'] ?? 0;
-          _ocrImgHeight = data['height'] ?? 0;
+          _ocrImgWidth = ((data['image_width'] ?? data['width']) as num?)?.toInt() ?? 1200;
+          _ocrImgHeight = ((data['image_height'] ?? data['height']) as num?)?.toInt() ?? 1600;
+          if (_ocrImgWidth == 0) _ocrImgWidth = 1200;
+          if (_ocrImgHeight == 0) _ocrImgHeight = 1600;
         });
       }
     } catch (e) {
