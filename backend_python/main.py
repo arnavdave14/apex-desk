@@ -248,6 +248,15 @@ class AdminSessionConnectionManager:
                 del self.active_connections[user_id][sid]
 
 session_manager = AdminSessionConnectionManager()
+main_loop: Optional[asyncio.AbstractEventLoop] = None
+
+def _safe_broadcast(coro):
+    global main_loop
+    if main_loop and main_loop.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(coro, main_loop)
+        except Exception:
+            pass
 
 def _create_admin_session_and_revoke_others(
     db: Session,
@@ -290,18 +299,15 @@ def _create_admin_session_and_revoke_others(
     db.add(new_session)
     db.commit()
 
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            for rev_id in revoked_session_ids:
-                loop.create_task(session_manager.broadcast_revocation(user_id, except_session_id=new_session_id))
-    except Exception as e:
-        logging.warning(f"Failed to broadcast session revocation: {e}")
+    if revoked_session_ids:
+        _safe_broadcast(session_manager.broadcast_revocation(user_id, except_session_id=new_session_id))
 
     return new_session_id
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global main_loop
+    main_loop = asyncio.get_running_loop()
     # ── STARTUP ──────────────────────────────────────────────────────────────
     # 1. Initialize predefined admin
     admin_email = os.getenv("ADMIN_EMAIL", "admin@apexdesk.com").lower().strip()
@@ -845,12 +851,7 @@ def unified_reset_password(request: schemas.ResetPasswordRequest, db: Session = 
             "revoked_at": datetime.now(timezone.utc)
         }, synchronize_session=False)
 
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                loop.create_task(session_manager.broadcast_revocation(user.id))
-        except Exception as e:
-            logging.warning(f"Could not broadcast reset revocation: {e}")
+        _safe_broadcast(session_manager.broadcast_revocation(user.id))
 
     db.commit()
 
