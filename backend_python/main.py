@@ -137,6 +137,62 @@ try:
 
         conn.commit()
 
+    # Seed Initial Admin & Essential Data if database is empty
+    with SessionLocal() as seed_db:
+        if seed_db.query(models.User).count() == 0:
+            logging.info("Empty database detected. Seeding initial users and settings...")
+            admin_user = models.User(
+                name="Pratham jain",
+                email="vishuvishujain234@gmail.com",
+                role="ADMIN",
+                status="Active",
+                password_hash="$2b$12$ufLiwL.nnXMUl4yARdjCB.91Yg2mRumPrTVcOWCXJyss4ym.bT76e",
+                department="Management",
+                designation="Founder & CEO",
+                phone="9876543210",
+                salary=100000.0,
+                is_active=True,
+                max_concurrent_sessions=5,
+            )
+            emp1 = models.User(
+                name="Pratham jain",
+                email="pratham27bc048@satiengg.in",
+                role="EMPLOYEE",
+                status="Active",
+                password_hash="$2b$12$QUF4Kjn2Ms6kIhUaz.USAO5ZXKwxY4dChvyL48/pJeHNgjjUvh8Ia",
+                department="Engineering",
+                designation="Senior Developer",
+                phone="9876543211",
+                salary=65000.0,
+                is_active=True,
+            )
+            emp2 = models.User(
+                name="rahul",
+                email="employe175@gmail.com",
+                role="EMPLOYEE",
+                status="Active",
+                password_hash="$2b$12$tOSoGQftT0KcrG11W9k1qeprrlRy2prSBW2fvpt1rCi1LunYVmTxO",
+                department="Operations",
+                designation="Executive",
+                phone="9876543212",
+                salary=45000.0,
+                is_active=True,
+            )
+            settings = models.OfficeSettings(
+                company_name="ApexDesk Technologies",
+                company_short_name="ApexDesk",
+                app_short_name="ApexDesk",
+                login_tagline="Smart Enterprise Desktop Operating System.",
+                contact_email="vishuvishujain234@gmail.com",
+                support_phone="+91 98765 43210",
+                office_address="Tech Park, Bhopal, India",
+                default_currency="INR ₹",
+                timezone="Asia/Kolkata",
+            )
+            seed_db.add_all([admin_user, emp1, emp2, settings])
+            seed_db.commit()
+            logging.info("Initial admin user and settings successfully seeded to cloud database.")
+
 except Exception as e:
     logging.warning(f"Could not initialize database tables or columns: {e}")
 
