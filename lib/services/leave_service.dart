@@ -53,10 +53,7 @@ class LeaveService {
 
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
-        final list = data.map((json) => LeaveRequestModel.fromJson(json)).toList();
-        if (list.isNotEmpty) {
-          return list;
-        }
+        return data.map((json) => LeaveRequestModel.fromJson(json)).toList();
       }
     } catch (_) {}
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:window_manager/window_manager.dart';
+import 'services/auth_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/app_router.dart';
 import 'providers/settings_provider.dart';
@@ -11,6 +12,13 @@ import 'providers/settings_provider.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = true;
+
+  // Auto-login to Admin Dashboard
+  try {
+    await AuthService().autoAuthenticateDevSession();
+  } catch (e) {
+    debugPrint("Auto-login error: $e");
+  }
 
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)){
     await windowManager.ensureInitialized();

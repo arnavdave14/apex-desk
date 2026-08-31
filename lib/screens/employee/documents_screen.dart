@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../theme/glass_styles.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../../animations/hover_scale_wrapper.dart';
@@ -54,28 +55,21 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: category,
-                items:
-                    [
-                          'General',
-                          'Company Policies',
-                          'Payslips',
-                          'Offer & ID',
-                          'Tax & Forms',
-                        ]
-                        .map(
-                          (cat) =>
-                              DropdownMenuItem(value: cat, child: Text(cat)),
-                        )
-                        .toList(),
+              CustomOverlayDropdown<String>(
+                label: 'Category',
+                value: category,
+                items: const [
+                  'General',
+                  'Company Policies',
+                  'Payslips',
+                  'Offer & ID',
+                  'Tax & Forms',
+                ],
+                itemLabel: (cat) => cat,
+                isDark: Theme.of(context).brightness == Brightness.dark,
                 onChanged: (val) {
-                  if (val != null) category = val;
+                  category = val;
                 },
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                ),
               ),
             ],
           ),

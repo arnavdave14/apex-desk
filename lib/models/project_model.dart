@@ -70,7 +70,7 @@ class ProjectModel {
   final double budget;
   final DateTime startDate;
   final DateTime deadline;
-  final String status; // 'Pending', 'Running', 'Done'
+  final String _dbStatus; // stored raw status
   final String priority; // 'Low', 'Medium', 'High', 'Urgent'
   final String description;
   final double progress; // 0.0 to 100.0 (authoritative from backend)
@@ -99,7 +99,7 @@ class ProjectModel {
     required this.budget,
     required this.startDate,
     required this.deadline,
-    required this.status,
+    required String status,
     this.priority = 'Medium',
     required this.description,
     this.progress = 0.0,
@@ -113,7 +113,7 @@ class ProjectModel {
     this.tasks = const [],
     this.members = const [],
     this.activityLogs = const [],
-  });
+  }) : _dbStatus = status;
 
 
   bool get isArchived => archivedAt != null;
@@ -121,13 +121,52 @@ class ProjectModel {
   /// Alias for projectName
   String get name => projectName;
 
+  String get status {
+    if (totalTasks == 0 && tasks.isEmpty) {
+      return 'Pending';
+    }
+    
+    if (tasks.isNotEmpty) {
+      bool allPending = true;
+      bool allCompleted = true;
+      for (final t in tasks) {
+        final st = t.status.toLowerCase();
+        final isDone = st == 'completed' || st == 'done' || st == 'approved' || t.isCompleted;
+        final isPending = st == 'pending' || st == 'todo' || st == 'to do';
+        
+        if (!isPending) allPending = false;
+        if (!isDone) allCompleted = false;
+      }
+      
+      if (allPending) return 'Pending';
+      if (allCompleted) return 'Done';
+      return 'Running';
+    }
+
+    if (totalTasks > 0) {
+      if (completedTasks == totalTasks) return 'Done';
+      if (completedTasks > 0) return 'Running';
+    }
+
+    return _dbStatus;
+  }
+
   double get calculatedProgress {
     if (status.toLowerCase() == 'done' || status.toLowerCase() == 'completed') {
       return 100.0;
     }
     if (tasks.isNotEmpty) {
-      final completed = tasks.where((t) => t.isCompleted || t.status.toLowerCase() == 'done' || t.status.toLowerCase() == 'completed').length;
-      return ((completed / tasks.length) * 100.0).clamp(0.0, 100.0);
+      int doneCount = 0;
+      for (final t in tasks) {
+        final st = t.status.toLowerCase();
+        if (st == 'completed' || st == 'done' || st == 'approved' || t.isCompleted) {
+          doneCount++;
+        }
+      }
+      return ((doneCount / tasks.length) * 100.0).clamp(0.0, 100.0);
+    }
+    if (totalTasks > 0) {
+      return ((completedTasks / totalTasks) * 100.0).clamp(0.0, 100.0);
     }
     if (totalTasks > 0 && completedTasks > 0) {
       return ((completedTasks / totalTasks) * 100.0).clamp(0.0, 100.0);

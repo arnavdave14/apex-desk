@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 from datetime import datetime, timezone
 import os
 import shutil
+
 
 from database import get_db
 import models
@@ -52,10 +54,32 @@ def _recompute_project_progress(db: Session, project_id: int):
 # PROJECTS
 # ---------------------------------------------------------
 @router.get("/projects", response_model=List[schemas.ProjectResponse])
-def get_projects(include_archived: bool = True, db: Session = Depends(get_db)):
+def get_projects(
+    include_archived: bool = True,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     query = db.query(models.Project)
     if not include_archived:
         query = query.filter(models.Project.archived_at == None)
+
+    # RBAC: Non-admin employees only see authorized projects
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin:
+        emp_id = current_user.employee_id or ""
+        member_proj_ids = db.query(models.ProjectMember.project_id).filter(
+            models.ProjectMember.employee_id == emp_id
+        ).subquery()
+        task_proj_ids = db.query(models.Task.project_id).filter(
+            models.Task.assigned_to == emp_id
+        ).subquery()
+
+        query = query.filter(
+            (models.Project.manager_id == emp_id) |
+            (models.Project.id.in_(member_proj_ids)) |
+            (models.Project.id.in_(task_proj_ids))
+        )
+
     projects = query.order_by(models.Project.created_at.desc()).all()
 
     result = []
@@ -79,7 +103,14 @@ def get_projects(include_archived: bool = True, db: Session = Depends(get_db)):
     return result
 
 @router.get("/projects/{id}", response_model=schemas.ProjectDetailResponse)
-def get_project_detail(id: int, db: Session = Depends(get_db)):
+def get_project_detail(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not authorized for this project.")
+
     p = db.query(models.Project).filter(models.Project.id == id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -108,16 +139,31 @@ def get_project_detail(id: int, db: Session = Depends(get_db)):
     return schemas.ProjectDetailResponse(**p_dict)
 
 @router.post("/projects", response_model=schemas.ProjectResponse, status_code=status.HTTP_201_CREATED)
-def create_project(project: schemas.ProjectCreate, db: Session = Depends(get_db)):
+def create_project(
+    project: schemas.ProjectCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to create projects")
+
     new_project = models.Project(**project.model_dump())
     db.add(new_project)
     db.commit()
     db.refresh(new_project)
-    _log_project_activity(db, new_project.id, f"Project '{new_project.name}' created with status '{new_project.status}'")
+    _log_project_activity(db, new_project.id, f"Project '{new_project.name}' created with status '{new_project.status}'", performed_by=current_user.name)
     return new_project
 
 @router.patch("/projects/{id}", response_model=schemas.ProjectResponse)
-def update_project(id: int, data: schemas.ProjectUpdateRequest, db: Session = Depends(get_db)):
+def update_project(
+    id: int,
+    data: schemas.ProjectUpdateRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to edit project metadata")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -134,7 +180,7 @@ def update_project(id: int, data: schemas.ProjectUpdateRequest, db: Session = De
     db.refresh(project)
 
     if changes:
-        _log_project_activity(db, id, f"Updated project: {', '.join(changes)}")
+        _log_project_activity(db, id, f"Updated project: {', '.join(changes)}", performed_by=current_user.name)
 
     tasks = db.query(models.Task).filter(models.Task.project_id == id).all()
     total_tasks = len(tasks)
@@ -148,29 +194,50 @@ def update_project(id: int, data: schemas.ProjectUpdateRequest, db: Session = De
     return schemas.ProjectResponse(**p_dict)
 
 @router.post("/projects/{id}/archive", response_model=schemas.ProjectResponse)
-def archive_project(id: int, db: Session = Depends(get_db)):
+def archive_project(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to archive projects")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     project.archived_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(project)
-    _log_project_activity(db, id, "Project archived")
+    _log_project_activity(db, id, "Project archived", performed_by=current_user.name)
     return project
 
 @router.post("/projects/{id}/unarchive", response_model=schemas.ProjectResponse)
-def unarchive_project(id: int, db: Session = Depends(get_db)):
+def unarchive_project(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to unarchive projects")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     project.archived_at = None
     db.commit()
     db.refresh(project)
-    _log_project_activity(db, id, "Project unarchived")
+    _log_project_activity(db, id, "Project unarchived", performed_by=current_user.name)
     return project
 
 @router.delete("/projects/{id}")
-def delete_project(id: int, db: Session = Depends(get_db)):
+def delete_project(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to delete projects")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -186,14 +253,29 @@ def delete_project(id: int, db: Session = Depends(get_db)):
 # PROJECT MEMBERS
 # ---------------------------------------------------------
 @router.get("/projects/{id}/members", response_model=List[schemas.ProjectMemberResponse])
-def get_project_members(id: int, db: Session = Depends(get_db)):
+def get_project_members(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not authorized for this project.")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return db.query(models.ProjectMember).filter(models.ProjectMember.project_id == id).all()
 
 @router.post("/projects/{id}/members", response_model=schemas.ProjectMemberResponse, status_code=status.HTTP_201_CREATED)
-def add_project_member(id: int, data: schemas.ProjectMemberCreate, db: Session = Depends(get_db)):
+def add_project_member(
+    id: int,
+    data: schemas.ProjectMemberCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to add project members")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -214,11 +296,19 @@ def add_project_member(id: int, data: schemas.ProjectMemberCreate, db: Session =
     db.add(member)
     db.commit()
     db.refresh(member)
-    _log_project_activity(db, id, f"Added team member '{data.employee_name or data.employee_id}'")
+    _log_project_activity(db, id, f"Added team member '{data.employee_name or data.employee_id}'", performed_by=current_user.name)
     return member
 
 @router.delete("/projects/{id}/members/{employee_id}")
-def remove_project_member(id: int, employee_id: str, db: Session = Depends(get_db)):
+def remove_project_member(
+    id: int,
+    employee_id: str,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to remove project members")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -233,8 +323,9 @@ def remove_project_member(id: int, employee_id: str, db: Session = Depends(get_d
     emp_name = member.employee_name or member.employee_id
     db.delete(member)
     db.commit()
-    _log_project_activity(db, id, f"Removed team member '{emp_name}'")
+    _log_project_activity(db, id, f"Removed team member '{emp_name}'", performed_by=current_user.name)
     return {"success": True, "message": "Member removed successfully"}
+
 
 # ---------------------------------------------------------
 # TASKS & PROJECT TASKS
@@ -244,25 +335,48 @@ def get_tasks(db: Session = Depends(get_db)):
     return db.query(models.Task).all()
 
 @router.get("/projects/{id}/tasks", response_model=List[schemas.TaskResponse])
-def get_project_tasks(id: int, db: Session = Depends(get_db)):
+def get_project_tasks(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project's tasks")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     return db.query(models.Task).filter(models.Task.project_id == id).order_by(models.Task.created_at.desc()).all()
 
 @router.post("/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
-def create_task(task: schemas.TaskCreate, db: Session = Depends(get_db)):
+def create_task(
+    task: schemas.TaskCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
+            raise HTTPException(status_code=403, detail="Admin privilege or Project access required to create task")
+
     new_task = models.Task(**task.model_dump())
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
     if new_task.project_id:
         _recompute_project_progress(db, new_task.project_id)
-        _log_project_activity(db, new_task.project_id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'")
+        _log_project_activity(db, new_task.project_id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'", performed_by=current_user.name)
     return new_task
 
 @router.post("/projects/{id}/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
-def create_project_task(id: int, task: schemas.TaskCreate, db: Session = Depends(get_db)):
+def create_project_task(
+    id: int,
+    task: schemas.TaskCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -274,14 +388,22 @@ def create_project_task(id: int, task: schemas.TaskCreate, db: Session = Depends
     db.commit()
     db.refresh(new_task)
     _recompute_project_progress(db, id)
-    _log_project_activity(db, id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'")
+    _log_project_activity(db, id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'", performed_by=current_user.name)
     return new_task
 
 @router.patch("/tasks/{id}", response_model=schemas.TaskResponse)
-def update_task(id: int, data: schemas.TaskUpdateRequest, db: Session = Depends(get_db)):
+def update_task(
+    id: int,
+    data: schemas.TaskUpdateRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     task = db.query(models.Task).filter(models.Task.id == id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to update this task")
 
     update_data = data.model_dump(exclude_unset=True)
     status_changed = "status" in update_data and update_data["status"] != task.status
@@ -294,12 +416,19 @@ def update_task(id: int, data: schemas.TaskUpdateRequest, db: Session = Depends(
     if task.project_id:
         _recompute_project_progress(db, task.project_id)
         if status_changed:
-            _log_project_activity(db, task.project_id, f"Task '{task.title}' status changed to '{task.status}'")
+            _log_project_activity(db, task.project_id, f"Task '{task.title}' status changed to '{task.status}'", performed_by=current_user.name)
 
     return task
 
 @router.delete("/tasks/{id}")
-def delete_task(id: int, db: Session = Depends(get_db)):
+def delete_task(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin privilege required to delete tasks")
+
     task = db.query(models.Task).filter(models.Task.id == id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -309,11 +438,18 @@ def delete_task(id: int, db: Session = Depends(get_db)):
     db.commit()
     if project_id:
         _recompute_project_progress(db, project_id)
-        _log_project_activity(db, project_id, f"Deleted task '{task_title}'")
+        _log_project_activity(db, project_id, f"Deleted task '{task_title}'", performed_by=current_user.name)
     return {"success": True, "message": "Task deleted successfully"}
 
 @router.get("/projects/{id}/activity", response_model=List[schemas.ProjectActivityLogResponse])
-def get_project_activity(id: int, db: Session = Depends(get_db)):
+def get_project_activity(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project(db, id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project's activity history")
+
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -321,10 +457,40 @@ def get_project_activity(id: int, db: Session = Depends(get_db)):
         models.ProjectActivityLog.project_id == id
     ).order_by(models.ProjectActivityLog.created_at.desc()).all()
 
+
 # ---------------------------------------------------------
-# INQUIRIES / LEADS
+# INQUIRIES / LEADS (SECURED RBAC & PRIVACY)
 # ---------------------------------------------------------
-@router.get("/inquiries", response_model=List[schemas.InquiryResponse])
+
+def _log_lead_activity(db: Session, lead_id: int, action: str, performed_by: Optional[str], details: Optional[str] = None):
+    try:
+        log = models.LeadActivityLog(
+            lead_id=lead_id,
+            action=action,
+            performed_by=performed_by,
+            details=details
+        )
+        db.add(log)
+        db.commit()
+    except Exception as e:
+        print(f"Warning: Failed to log lead activity: {e}")
+
+def _verify_lead_access(id: int, current_user: models.User, db: Session, admin_only: bool = False) -> models.Inquiry:
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
+    if not inquiry:
+        raise HTTPException(status_code=404, detail="Inquiry not found")
+    
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if admin_only and not is_admin:
+        raise HTTPException(status_code=403, detail="Admin privilege required for this action")
+
+    if not is_admin:
+        if inquiry.assigned_employee_id != current_user.employee_id or not inquiry.is_visible_to_employee:
+            raise HTTPException(status_code=403, detail="You do not have permission to access this lead")
+
+    return inquiry
+
+@router.get("/inquiries")
 def get_inquiries(
     handler_type: Optional[str] = None,
     assigned_employee_id: Optional[str] = None,
@@ -333,13 +499,16 @@ def get_inquiries(
     db: Session = Depends(get_db)
 ):
     query = db.query(models.Inquiry)
-    
     is_admin = (current_user.role or "").upper() == "ADMIN"
+
     if not is_admin:
         if current_user.employee_id:
-            query = query.filter(models.Inquiry.assigned_employee_id == current_user.employee_id)
+            query = query.filter(
+                models.Inquiry.assigned_employee_id == current_user.employee_id,
+                models.Inquiry.is_visible_to_employee == True
+            )
         else:
-            query = query.filter(models.Inquiry.id == -1)
+            return []
     else:
         if handler_type:
             query = query.filter(models.Inquiry.handler_type == handler_type)
@@ -351,11 +520,27 @@ def get_inquiries(
         
     inquiries = query.order_by(models.Inquiry.created_at.desc()).all()
     
-    # Attach contacts list for multiple phone numbers
-    for inq in inquiries:
-        inq.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inq.id).order_by(models.LeadContact.created_at.asc()).all()
+    if is_admin:
+        for inq in inquiries:
+            inq.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inq.id).order_by(models.LeadContact.created_at.asc()).all()
+        return [schemas.InquiryResponse.model_validate(inq) for inq in inquiries]
+    else:
+        # Return sanitized employee response
+        return [schemas.EmployeeInquiryResponse.model_validate(inq) for inq in inquiries]
 
-    return inquiries
+@router.get("/inquiries/{id}")
+def get_inquiry_by_id(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if is_admin:
+        inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inquiry.id).order_by(models.LeadContact.created_at.asc()).all()
+        return schemas.InquiryResponse.model_validate(inquiry)
+    else:
+        return schemas.EmployeeInquiryResponse.model_validate(inquiry)
 
 @router.post("/inquiries", response_model=schemas.InquiryResponse, status_code=status.HTTP_201_CREATED)
 def create_inquiry(
@@ -367,6 +552,9 @@ def create_inquiry(
     
     # Automatically record creator and assignment info
     inquiry_data["created_by"] = current_user.name
+    inquiry_data["status"] = "New"  # Auto-default newly created lead to New
+    inquiry_data["is_visible_to_employee"] = True
+
     if inquiry.handler_type == "ADMIN" or not inquiry.assigned_employee_id:
         inquiry_data["handler_type"] = "ADMIN"
         inquiry_data["assigned_employee_id"] = current_user.employee_id
@@ -406,11 +594,32 @@ def create_inquiry(
                 )
                 db.add(sec_contact)
 
+    # 3. Log initial assignment history if assigned to an employee
+    if new_inquiry.assigned_employee_id:
+        assign_hist = models.LeadAssignmentHistory(
+            lead_id=new_inquiry.id,
+            previous_employee_id=None,
+            previous_employee_name=None,
+            new_employee_id=new_inquiry.assigned_employee_id,
+            new_employee_name=new_inquiry.assigned_employee_name,
+            assigned_by=current_user.name,
+            assignment_note=new_inquiry.assignment_note
+        )
+        db.add(assign_hist)
+
     db.commit()
     db.refresh(new_inquiry)
-    new_inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == new_inquiry.id).all()
 
-    # Notification if assigned to another employee
+    # 4. Activity log
+    _log_lead_activity(
+        db,
+        new_inquiry.id,
+        "CREATED",
+        current_user.name,
+        f"Lead created by {current_user.name}." + (f" Assigned to {new_inquiry.assigned_employee_name}." if new_inquiry.assigned_employee_name else "")
+    )
+
+    # 5. Notification if assigned to another employee
     if new_inquiry.handler_type == "EMPLOYEE" and new_inquiry.assigned_employee_id and new_inquiry.assigned_employee_id != current_user.employee_id:
         try:
             notif = models.Notification(
@@ -426,48 +635,98 @@ def create_inquiry(
         except Exception as e:
             print(f"Warning: Failed to create lead assignment notification: {e}")
 
+    new_inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == new_inquiry.id).all()
     return new_inquiry
 
 @router.patch("/inquiries/{id}", response_model=schemas.InquiryResponse)
-def update_inquiry(id: int, data: schemas.InquiryUpdateRequest, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def update_inquiry(
+    id: int,
+    data: schemas.InquiryUpdateRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
     
-    old_handler = inquiry.handler_type
     old_assigned = inquiry.assigned_employee_id
+    old_assigned_name = inquiry.assigned_employee_name
+    old_status = inquiry.status
 
     update_data = data.model_dump(exclude_unset=True)
+
+    # If employee is updating, only allow permitted fields
+    if not is_admin:
+        disallowed_fields = {"customer_name", "company_name", "email", "phone", "budget", "notes", "assigned_employee_id", "assigned_employee_name", "is_visible_to_employee"}
+        for f in disallowed_fields:
+            update_data.pop(f, None)
+
+    # Track reassignment
+    new_assigned = update_data.get("assigned_employee_id")
+    is_reassigned = False
+    if is_admin and new_assigned is not None and new_assigned != old_assigned:
+        is_reassigned = True
+        assign_hist = models.LeadAssignmentHistory(
+            lead_id=inquiry.id,
+            previous_employee_id=old_assigned,
+            previous_employee_name=old_assigned_name,
+            new_employee_id=new_assigned,
+            new_employee_name=update_data.get("assigned_employee_name"),
+            assigned_by=current_user.name,
+            assignment_note=update_data.get("assignment_note")
+        )
+        db.add(assign_hist)
+
     for field, value in update_data.items():
         setattr(inquiry, field, value)
 
     db.commit()
     db.refresh(inquiry)
 
-    # Check reassignment notification trigger
-    if inquiry.handler_type == "EMPLOYEE" and inquiry.assigned_employee_id:
-        if old_handler != "EMPLOYEE" or old_assigned != inquiry.assigned_employee_id:
-            try:
-                notif = models.Notification(
-                    employee_id=inquiry.assigned_employee_id,
-                    title="Lead Assigned / Reassigned",
-                    message=f"Lead '{inquiry.customer_name}' ({inquiry.subject}) has been assigned to you.",
-                    type="LEAD",
-                    entity_type="lead",
-                    entity_id=str(inquiry.id)
-                )
-                db.add(notif)
-                db.commit()
-            except Exception as e:
-                print(f"Warning: Failed to create reassignment notification: {e}")
+    # Activity log
+    if is_reassigned:
+        _log_lead_activity(
+            db,
+            inquiry.id,
+            "REASSIGNED",
+            current_user.name,
+            f"Reassigned from {old_assigned_name or 'None'} to {inquiry.assigned_employee_name} by {current_user.name}."
+        )
+    else:
+        _log_lead_activity(
+            db,
+            inquiry.id,
+            "UPDATED",
+            current_user.name,
+            f"Lead updated by {current_user.name}."
+        )
 
+    # Reassignment notification
+    if is_reassigned and inquiry.assigned_employee_id and inquiry.assigned_employee_id != current_user.employee_id:
+        try:
+            notif = models.Notification(
+                employee_id=inquiry.assigned_employee_id,
+                title="Lead Assigned / Reassigned",
+                message=f"Lead '{inquiry.customer_name}' ({inquiry.subject}) has been assigned to you by {current_user.name}.",
+                type="LEAD",
+                entity_type="lead",
+                entity_id=str(inquiry.id)
+            )
+            db.add(notif)
+            db.commit()
+        except Exception as e:
+            print(f"Warning: Failed to create reassignment notification: {e}")
+
+    inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inquiry.id).all()
     return inquiry
 
 @router.patch("/inquiries/{id}/status", response_model=schemas.InquiryResponse)
-def update_inquiry_status(id: int, data: schemas.InquiryStatusUpdate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def update_inquiry_status(
+    id: int,
+    data: schemas.InquiryStatusUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
     
     old_status = inquiry.status
     inquiry.status = data.status
@@ -476,7 +735,15 @@ def update_inquiry_status(id: int, data: schemas.InquiryStatusUpdate, db: Sessio
     db.commit()
     db.refresh(inquiry)
 
-    # Create notification if status changed to Confirmed or Lost
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "STATUS_CHANGED",
+        current_user.name,
+        f"Status changed from {old_status} to {data.status} by {current_user.name}."
+    )
+
+    # Notification if status changed
     if old_status != data.status and inquiry.assigned_employee_id:
         try:
             notif = models.Notification(
@@ -492,21 +759,44 @@ def update_inquiry_status(id: int, data: schemas.InquiryStatusUpdate, db: Sessio
         except Exception:
             pass
 
+    inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inquiry.id).all()
     return inquiry
 
+@router.patch("/inquiries/{id}/visibility")
+def update_inquiry_visibility(
+    id: int,
+    data: schemas.InquiryVisibilityUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
+    inquiry.is_visible_to_employee = data.is_visible_to_employee
+    db.commit()
+    db.refresh(inquiry)
+
+    status_str = "visible to" if data.is_visible_to_employee else "hidden from"
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "VISIBILITY_CHANGED",
+        current_user.name,
+        f"Lead made {status_str} employee by {current_user.name}."
+    )
+    return {"success": True, "is_visible_to_employee": inquiry.is_visible_to_employee}
+
 @router.post("/inquiries/{id}/convert", response_model=schemas.ProjectResponse)
-def convert_lead_to_project(id: int, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Lead not found")
+def convert_lead_to_project(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
     
     if inquiry.project_id or (inquiry.status or "").lower() == "converted":
-        # Check if linked project exists
         existing_proj = db.query(models.Project).filter(models.Project.id == inquiry.project_id).first() if inquiry.project_id else None
         if existing_proj:
             raise HTTPException(status_code=400, detail=f"Lead is already converted to Project '{existing_proj.name}' (ID: {existing_proj.id}).")
     
-    # 1. Create Project transferring lead data
     proj_name = inquiry.subject if (inquiry.subject and inquiry.subject.strip()) else f"Project for {inquiry.customer_name}"
     new_project = models.Project(
         name=proj_name,
@@ -523,27 +813,24 @@ def convert_lead_to_project(id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_project)
 
-    # 2. Update Lead status and project_id link
     inquiry.status = "Converted"
     inquiry.project_id = new_project.id
     db.commit()
 
-    # 3. Associate all lead documents with new project
     lead_docs = db.query(models.Document).filter(models.Document.lead_id == id).all()
     for doc in lead_docs:
         doc.project_id = new_project.id
     if lead_docs:
         db.commit()
 
-    # 4. Log project activity
-    _log_project_activity(
-        db, 
-        new_project.id, 
-        f"Project created from converted Lead LD-{id:04d} ({inquiry.customer_name})",
-        meta=f"Source Lead ID: {id}"
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "CONVERTED",
+        current_user.name,
+        f"Lead converted to Project '{new_project.name}' (ID: {new_project.id}) by {current_user.name}."
     )
 
-    # 5. Send notification to lead handler if assigned to employee
     if inquiry.assigned_employee_id:
         try:
             notif = models.Notification(
@@ -559,7 +846,6 @@ def convert_lead_to_project(id: int, db: Session = Depends(get_db)):
         except Exception:
             pass
 
-    # Re-query project for full response payload
     tasks = db.query(models.Task).filter(models.Task.project_id == new_project.id).all()
     p_dict = schemas.ProjectResponse.model_validate(new_project).model_dump()
     p_dict["member_count"] = 0
@@ -568,36 +854,45 @@ def convert_lead_to_project(id: int, db: Session = Depends(get_db)):
     return schemas.ProjectResponse(**p_dict)
 
 @router.delete("/inquiries/{id}")
-def delete_inquiry(id: int, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
-    # Cascade delete related records
+def delete_inquiry(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
+    
+    db.query(models.LeadAssignmentHistory).filter(models.LeadAssignmentHistory.lead_id == id).delete()
+    db.query(models.LeadActivityLog).filter(models.LeadActivityLog.lead_id == id).delete()
     db.query(models.LeadFollowup).filter(models.LeadFollowup.inquiry_id == id).delete()
     db.query(models.LeadPayment).filter(models.LeadPayment.inquiry_id == id).delete()
     db.query(models.LeadWhatsAppMessage).filter(models.LeadWhatsAppMessage.inquiry_id == id).delete()
+    db.query(models.LeadContact).filter(models.LeadContact.lead_id == id).delete()
     db.delete(inquiry)
     db.commit()
     return {"success": True, "message": "Inquiry deleted successfully"}
 
 # ---------------------------------------------------------
-# LEAD CONTACTS
+# LEAD CONTACTS (ADMIN ONLY)
 # ---------------------------------------------------------
 @router.get("/inquiries/{id}/contacts", response_model=List[schemas.LeadContactResponse])
-def get_contacts(id: int, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def get_contacts(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     return db.query(models.LeadContact).filter(
         models.LeadContact.lead_id == id
     ).order_by(models.LeadContact.created_at.asc()).all()
 
 @router.post("/inquiries/{id}/contacts", response_model=schemas.LeadContactResponse, status_code=status.HTTP_201_CREATED)
-def add_contact(id: int, data: schemas.LeadContactCreate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
-    
+def add_contact(
+    id: int,
+    data: schemas.LeadContactCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
     if data.is_primary:
         db.query(models.LeadContact).filter(models.LeadContact.lead_id == id).update({"is_primary": False})
         inquiry.phone = data.phone_number
@@ -615,7 +910,13 @@ def add_contact(id: int, data: schemas.LeadContactCreate, db: Session = Depends(
     return contact
 
 @router.delete("/inquiries/{id}/contacts/{contact_id}")
-def delete_contact(id: int, contact_id: int, db: Session = Depends(get_db)):
+def delete_contact(
+    id: int,
+    contact_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     contact = db.query(models.LeadContact).filter(
         models.LeadContact.id == contact_id,
         models.LeadContact.lead_id == id
@@ -627,22 +928,27 @@ def delete_contact(id: int, contact_id: int, db: Session = Depends(get_db)):
     return {"success": True, "message": "Contact deleted successfully"}
 
 # ---------------------------------------------------------
-# LEAD FOLLOW-UPS
+# LEAD FOLLOW-UPS (ADMIN & ASSIGNED EMPLOYEE)
 # ---------------------------------------------------------
 @router.get("/inquiries/{id}/followups", response_model=List[schemas.LeadFollowupResponse])
-def get_followups(id: int, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def get_followups(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=False)
     return db.query(models.LeadFollowup).filter(
         models.LeadFollowup.inquiry_id == id
     ).order_by(models.LeadFollowup.created_at.desc()).all()
 
 @router.post("/inquiries/{id}/followups", response_model=schemas.LeadFollowupResponse, status_code=status.HTTP_201_CREATED)
-def add_followup(id: int, data: schemas.LeadFollowupCreate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def add_followup(
+    id: int,
+    data: schemas.LeadFollowupCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
     if inquiry.status == "New":
         inquiry.status = "Contacted"
     if data.followup_date:
@@ -657,25 +963,41 @@ def add_followup(id: int, data: schemas.LeadFollowupCreate, db: Session = Depend
     db.add(followup)
     db.commit()
     db.refresh(followup)
+
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "FOLLOWUP_ADDED",
+        current_user.name,
+        f"Follow-up added by {current_user.name}: {data.note[:50]}..."
+    )
     return followup
 
 # ---------------------------------------------------------
-# LEAD DOCUMENTS
+# LEAD DOCUMENTS (ADMIN & ASSIGNED EMPLOYEE)
 # ---------------------------------------------------------
 @router.get("/inquiries/{id}/documents", response_model=List[schemas.DocumentResponse])
-def get_lead_documents(id: int, db: Session = Depends(get_db)):
+def get_lead_documents(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=False)
     return db.query(models.Document).filter(models.Document.lead_id == id).order_by(models.Document.created_at.desc()).all()
 
 @router.post("/inquiries/{id}/documents", response_model=schemas.DocumentResponse, status_code=status.HTTP_201_CREATED)
-def upload_lead_document(id: int, doc: schemas.DocumentCreate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def upload_lead_document(
+    id: int,
+    doc: schemas.DocumentCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
     new_doc = models.Document(
         title=doc.title,
         file_path=doc.file_path,
         file_type=doc.file_type,
-        uploaded_by=doc.uploaded_by,
+        uploaded_by=doc.uploaded_by or current_user.name,
         lead_id=id,
         project_id=inquiry.project_id
     )
@@ -685,22 +1007,27 @@ def upload_lead_document(id: int, doc: schemas.DocumentCreate, db: Session = Dep
     return new_doc
 
 # ---------------------------------------------------------
-# LEAD PAYMENTS
+# LEAD PAYMENTS (ADMIN ONLY)
 # ---------------------------------------------------------
 @router.get("/inquiries/{id}/payments", response_model=List[schemas.LeadPaymentResponse])
-def get_payments(id: int, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def get_payments(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     return db.query(models.LeadPayment).filter(
         models.LeadPayment.inquiry_id == id
     ).order_by(models.LeadPayment.created_at.desc()).all()
 
 @router.post("/inquiries/{id}/payments", response_model=schemas.LeadPaymentResponse, status_code=status.HTTP_201_CREATED)
-def add_payment(id: int, data: schemas.LeadPaymentCreate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def add_payment(
+    id: int,
+    data: schemas.LeadPaymentCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     payment = models.LeadPayment(inquiry_id=id, **data.model_dump())
     db.add(payment)
     db.commit()
@@ -708,19 +1035,27 @@ def add_payment(id: int, data: schemas.LeadPaymentCreate, db: Session = Depends(
     return payment
 
 # ---------------------------------------------------------
-# LEAD WHATSAPP MESSAGE
+# LEAD WHATSAPP MESSAGE (ADMIN ONLY)
 # ---------------------------------------------------------
 @router.get("/inquiries/{id}/whatsapp-message", response_model=Optional[schemas.LeadWhatsAppMessageResponse])
-def get_whatsapp_message(id: int, db: Session = Depends(get_db)):
+def get_whatsapp_message(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     return db.query(models.LeadWhatsAppMessage).filter(
         models.LeadWhatsAppMessage.inquiry_id == id
     ).first()
 
 @router.post("/inquiries/{id}/whatsapp-message", response_model=schemas.LeadWhatsAppMessageResponse)
-def save_whatsapp_message(id: int, data: schemas.LeadWhatsAppMessageCreate, db: Session = Depends(get_db)):
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == id).first()
-    if not inquiry:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
+def save_whatsapp_message(
+    id: int,
+    data: schemas.LeadWhatsAppMessageCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
     existing = db.query(models.LeadWhatsAppMessage).filter(
         models.LeadWhatsAppMessage.inquiry_id == id
     ).first()
@@ -736,6 +1071,31 @@ def save_whatsapp_message(id: int, data: schemas.LeadWhatsAppMessageCreate, db: 
     db.commit()
     db.refresh(msg)
     return msg
+
+# ---------------------------------------------------------
+# LEAD ASSIGNMENT HISTORY & ACTIVITY LOGS
+# ---------------------------------------------------------
+@router.get("/inquiries/{id}/assignment-history", response_model=List[schemas.LeadAssignmentHistoryResponse])
+def get_assignment_history(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=True)
+    return db.query(models.LeadAssignmentHistory).filter(
+        models.LeadAssignmentHistory.lead_id == id
+    ).order_by(models.LeadAssignmentHistory.created_at.desc()).all()
+
+@router.get("/inquiries/{id}/activity-logs", response_model=List[schemas.LeadActivityLogResponse])
+def get_lead_activity_logs(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=False)
+    return db.query(models.LeadActivityLog).filter(
+        models.LeadActivityLog.lead_id == id
+    ).order_by(models.LeadActivityLog.created_at.desc()).all()
 
 # ---------------------------------------------------------
 # NOTIFICATIONS & DOCUMENTS
@@ -795,7 +1155,20 @@ def get_project_messages(
 
     messages = query.order_by(models.ProjectMessage.id.desc()).limit(limit).all()
     messages.reverse()
-    return messages
+
+    # Max read message ID by any other project member
+    max_other_read = db.query(func.max(models.ProjectChatRead.last_read_message_id)).filter(
+        models.ProjectChatRead.project_id == project_id,
+        models.ProjectChatRead.user_id != current_user.id
+    ).scalar() or 0
+
+    res = []
+    for m in messages:
+        m_dict = schemas.ProjectMessageResponse.model_validate(m).model_dump()
+        m_dict["is_read"] = bool(max_other_read and m.id <= max_other_read)
+        res.append(schemas.ProjectMessageResponse(**m_dict))
+    return res
+
 
 @router.post("/projects/{project_id}/messages", response_model=schemas.ProjectMessageResponse, status_code=status.HTTP_201_CREATED)
 async def send_project_message(
@@ -847,6 +1220,26 @@ async def send_project_message(
     db.add(new_msg)
     db.commit()
     db.refresh(new_msg)
+
+    # Auto-update sender's own last read message
+    try:
+        sender_read = db.query(models.ProjectChatRead).filter(
+            models.ProjectChatRead.project_id == project_id,
+            models.ProjectChatRead.user_id == current_user.id
+        ).first()
+        if sender_read:
+            sender_read.last_read_message_id = new_msg.id
+            sender_read.last_read_at = datetime.now(timezone.utc)
+        else:
+            db.add(models.ProjectChatRead(
+                project_id=project_id,
+                user_id=current_user.id,
+                last_read_message_id=new_msg.id,
+                last_read_at=datetime.now(timezone.utc)
+            ))
+        db.commit()
+    except Exception as e:
+        print(f"Warning: Failed to update sender read record: {e}")
 
     msg_dict = schemas.ProjectMessageResponse.model_validate(new_msg).model_dump(mode="json")
     await project_ws_manager.broadcast_to_project(project_id, {
@@ -937,7 +1330,7 @@ async def delete_project_message(
     return {"success": True, "message": "Message deleted"}
 
 @router.post("/projects/{project_id}/messages/read")
-def mark_project_messages_as_read(
+async def mark_project_messages_as_read(
     project_id: int,
     data: schemas.ProjectChatReadRequest,
     current_user: models.User = Depends(get_current_user),
@@ -966,12 +1359,22 @@ def mark_project_messages_as_read(
 
     db.commit()
 
+    # Broadcast read event in realtime to project room
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "messages_read",
+        "project_id": project_id,
+        "user_id": current_user.id,
+        "last_read_message_id": data.last_message_id
+    })
+
     unread_count = db.query(models.ProjectMessage).filter(
         models.ProjectMessage.project_id == project_id,
+        models.ProjectMessage.sender_id != current_user.id,
         models.ProjectMessage.id > data.last_message_id
     ).count()
 
     return {"success": True, "unread_count": unread_count}
+
 
 @router.get("/projects/{project_id}/messages/unread", response_model=schemas.ProjectUnreadCountResponse)
 def get_project_unread_count(
@@ -989,11 +1392,13 @@ def get_project_unread_count(
 
     if not read_record or read_record.last_read_message_id is None:
         count = db.query(models.ProjectMessage).filter(
-            models.ProjectMessage.project_id == project_id
+            models.ProjectMessage.project_id == project_id,
+            models.ProjectMessage.sender_id != current_user.id
         ).count()
     else:
         count = db.query(models.ProjectMessage).filter(
             models.ProjectMessage.project_id == project_id,
+            models.ProjectMessage.sender_id != current_user.id,
             models.ProjectMessage.id > read_record.last_read_message_id
         ).count()
 

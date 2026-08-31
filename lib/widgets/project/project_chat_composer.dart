@@ -16,6 +16,7 @@ class ProjectChatComposer extends StatefulWidget {
     String? attachmentPath,
     String? attachmentName,
   }) onSend;
+  final Function(bool isTyping)? onTyping;
 
   const ProjectChatComposer({
     super.key,
@@ -25,6 +26,7 @@ class ProjectChatComposer extends StatefulWidget {
     this.replyingTo,
     required this.onCancelReply,
     required this.onSend,
+    this.onTyping,
   });
 
   @override
@@ -36,9 +38,25 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
   final FocusNode _focusNode = FocusNode();
   String? _selectedFilePath;
   String? _selectedFileName;
+  bool _wasTyping = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _textCtrl.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    final hasText = _textCtrl.text.trim().isNotEmpty;
+    if (hasText != _wasTyping) {
+      _wasTyping = hasText;
+      widget.onTyping?.call(hasText);
+    }
+  }
 
   @override
   void dispose() {
+    _textCtrl.removeListener(_onTextChanged);
     _textCtrl.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -47,6 +65,9 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
   void _handleSend() {
     final text = _textCtrl.text.trim();
     if (text.isEmpty && _selectedFilePath == null) return;
+
+    widget.onTyping?.call(false);
+    _wasTyping = false;
 
     widget.onSend(
       text: text,
@@ -61,6 +82,7 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
     });
     _focusNode.requestFocus();
   }
+
 
   Future<void> _pickAttachment() async {
     try {

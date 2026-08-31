@@ -740,4 +740,260 @@ class PdfGenerator {
     await file.writeAsBytes(bytes);
     return file.path;
   }
+
+  /// Generates a sanitized, work-only Requirement PDF for Employees
+  /// Explicitly EXCLUDES: client phone, email, client company name, our company contact info, budget, and commercial data.
+  static Future<String> generateEmployeeRequirementPdf(InquiryModel inquiry) async {
+    final pdf = pw.Document();
+
+    final font = pw.Font.helvetica();
+    final fontBold = pw.Font.helveticaBold();
+    final fontOblique = pw.Font.helveticaOblique();
+
+    const brandColor = PdfColor.fromInt(0xFF2563EB); // Royal Blue
+    const darkText = PdfColor.fromInt(0xFF0F172A); // Slate 900
+    const bodyText = PdfColor.fromInt(0xFF334155); // Slate 700
+    const mutedText = PdfColor.fromInt(0xFF64748B); // Slate 500
+    const borderColor = PdfColor.fromInt(0xFFE2E8F0); // Slate 200
+    const cardBg = PdfColor.fromInt(0xFFF8FAFC); // Slate 50
+
+    final now = DateTime.now();
+    final dateFormat = DateFormat('dd MMMM yyyy');
+    final formattedDate = dateFormat.format(now);
+
+    final leadRef = inquiry.id.startsWith('LD')
+        ? inquiry.id
+        : 'LD-${inquiry.id.padLeft(4, '0')}';
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 32),
+        footer: (pw.Context context) {
+          return pw.Container(
+            padding: const pw.EdgeInsets.only(top: 8),
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(top: pw.BorderSide(color: borderColor, width: 0.8)),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'CONFIDENTIAL · Internal Work Order Document · $leadRef',
+                  style: pw.TextStyle(font: font, fontSize: 8, color: mutedText),
+                ),
+                pw.Text(
+                  'Page ${context.pageNumber} of ${context.pagesCount}',
+                  style: pw.TextStyle(font: fontBold, fontSize: 8, color: mutedText),
+                ),
+              ],
+            ),
+          );
+        },
+        build: (pw.Context context) {
+          return [
+            // ─── Header ───
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              decoration: pw.BoxDecoration(
+                color: brandColor,
+                borderRadius: pw.BorderRadius.circular(8),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'LEAD REQUIREMENT WORK ORDER',
+                        style: pw.TextStyle(
+                          font: fontBold,
+                          fontSize: 14,
+                          color: const PdfColor(1, 1, 1),
+                        ),
+                      ),
+                      pw.SizedBox(height: 3),
+                      pw.Text(
+                        'Project: ${inquiry.projectName.isNotEmpty ? inquiry.projectName : "Scope Summary"}',
+                        style: pw.TextStyle(
+                          font: font,
+                          fontSize: 9.5,
+                          color: const PdfColor(0.9, 0.9, 1),
+                        ),
+                      ),
+                    ],
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text(
+                        leadRef,
+                        style: pw.TextStyle(
+                          font: fontBold,
+                          fontSize: 13,
+                          color: const PdfColor(1, 1, 1),
+                        ),
+                      ),
+                      pw.SizedBox(height: 3),
+                      pw.Text(
+                        'Date: $formattedDate',
+                        style: pw.TextStyle(
+                          font: font,
+                          fontSize: 8.5,
+                          color: const PdfColor(0.9, 0.9, 1),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 16),
+
+            // ─── Section 1: Work Order Metadata ───
+            pw.Text(
+              'WORK ORDER OVERVIEW',
+              style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(12),
+              decoration: pw.BoxDecoration(
+                color: cardBg,
+                borderRadius: pw.BorderRadius.circular(6),
+                border: pw.Border.all(color: borderColor, width: 0.8),
+              ),
+              child: pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('Priority', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.SizedBox(height: 2),
+                        pw.Text(inquiry.priority, style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText)),
+                      ],
+                    ),
+                  ),
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('Status', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.SizedBox(height: 2),
+                        pw.Text(inquiry.status, style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText)),
+                      ],
+                    ),
+                  ),
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text('Target Delivery', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          inquiry.expectedDelivery != null
+                              ? DateFormat('dd MMM yyyy').format(inquiry.expectedDelivery!)
+                              : 'Not specified',
+                          style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 16),
+
+            // ─── Section 2: Technical Requirements ───
+            pw.Text(
+              'TECHNICAL REQUIREMENTS & SCOPE',
+              style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(14),
+              decoration: pw.BoxDecoration(
+                color: cardBg,
+                borderRadius: pw.BorderRadius.circular(6),
+                border: pw.Border.all(color: borderColor, width: 0.8),
+              ),
+              child: pw.Text(
+                (inquiry.requirements != null && inquiry.requirements!.trim().isNotEmpty)
+                    ? inquiry.requirements!.trim()
+                    : (inquiry.details.trim().isNotEmpty ? inquiry.details.trim() : 'Detailed requirement specification pending.'),
+                style: pw.TextStyle(font: font, fontSize: 9.5, color: bodyText, lineSpacing: 3),
+              ),
+            ),
+
+            if (inquiry.assignmentNote != null && inquiry.assignmentNote!.isNotEmpty) ...[
+              pw.SizedBox(height: 14),
+              pw.Text(
+                'ASSIGNMENT INSTRUCTIONS',
+                style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+              ),
+              pw.SizedBox(height: 6),
+              pw.Container(
+                width: double.infinity,
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  color: const PdfColor(0.96, 0.98, 1),
+                  borderRadius: pw.BorderRadius.circular(6),
+                  border: pw.Border.all(color: const PdfColor(0.8, 0.88, 1), width: 0.8),
+                ),
+                child: pw.Text(
+                  inquiry.assignmentNote!,
+                  style: pw.TextStyle(font: fontOblique, fontSize: 9, color: bodyText),
+                ),
+              ),
+            ],
+
+            pw.SizedBox(height: 24),
+            pw.Container(
+              alignment: pw.Alignment.center,
+              child: pw.Text(
+                'Strictly for internal task execution. Do not distribute externally.',
+                style: pw.TextStyle(font: fontOblique, fontSize: 8, color: mutedText),
+              ),
+            ),
+          ];
+        },
+      ),
+    );
+
+    final bytes = await pdf.save();
+    return await _saveEmployeePdfToStorage(inquiry, bytes);
+  }
+
+  static Future<String> _saveEmployeePdfToStorage(InquiryModel inquiry, Uint8List bytes) async {
+    final leadIdClean = inquiry.id.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    final leadPart = leadIdClean.isNotEmpty
+        ? (leadIdClean.startsWith('LD') ? leadIdClean : 'LD$leadIdClean')
+        : 'LD0001';
+
+    final fileName = 'Lead_${leadPart}_Requirement.pdf';
+
+    if (kIsWeb) {
+      await Printing.sharePdf(bytes: bytes, filename: fileName);
+      return fileName;
+    }
+
+    Directory baseDir;
+    try {
+      baseDir = (await getDownloadsDirectory()) ?? (await getApplicationDocumentsDirectory());
+    } catch (_) {
+      baseDir = await getApplicationDocumentsDirectory();
+    }
+
+    final targetFolder = Directory('${baseDir.path}${Platform.pathSeparator}Lead PDFs');
+    if (!await targetFolder.exists()) {
+      await targetFolder.create(recursive: true);
+    }
+
+    final file = File('${targetFolder.path}${Platform.pathSeparator}$fileName');
+    await file.writeAsBytes(bytes);
+    return file.path;
+  }
 }

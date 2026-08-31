@@ -182,10 +182,15 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
                         ),
                         if (!widget.isCollapsed)
                           Expanded(
-                            child: ClipRect(
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 14),
-                                child: Column(
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                if (constraints.maxWidth < 40) {
+                                  return const SizedBox.shrink();
+                                }
+                                return ClipRect(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 14),
+                                    child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -270,9 +275,11 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                     ),
                   ),
                 ),

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../providers/app_information_provider.dart';
 import '../../../theme/app_colors.dart';
+import '../../../widgets/common/custom_overlay_dropdown.dart';
 
 class FeedbackDialog extends ConsumerStatefulWidget {
   final bool isAdmin;
@@ -180,21 +181,16 @@ class _FeedbackDialogState extends ConsumerState<FeedbackDialog> {
                             ),
                             const SizedBox(height: 14),
                           ],
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedCategory,
-                            decoration: const InputDecoration(
-                              labelText: "Feedback Category",
-                            ),
-                            items: cats
-                                .map(
-                                  (c) => DropdownMenuItem(
-                                    value: c,
-                                    child: Text(c),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setState(() => _selectedCategory = val!),
+                          CustomOverlayDropdown<String>(
+                            label: 'Feedback Category',
+                            value: _selectedCategory,
+                            items: cats,
+                            itemLabel: (c) => c,
+                            isDark: Theme.of(context).brightness ==
+                                Brightness.dark,
+                            onChanged: (val) {
+                              setState(() => _selectedCategory = val);
+                            },
                           ),
                           const SizedBox(height: 14),
                           if (fbSettings.enableComments) ...[

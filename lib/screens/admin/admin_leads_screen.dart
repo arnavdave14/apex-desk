@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:project_office/providers/settings_provider.dart';
@@ -17,6 +18,7 @@ import '../../utils/pdf_generator.dart';
 import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../providers/profile_provider.dart';
+import '../../providers/auth_provider.dart';
 import '../../widgets/common/app_compact_dropdown.dart';
 
 // ─── Avatar palette  ───────────────────────────
@@ -1003,6 +1005,10 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   bool _isConfirming = false;
   bool _isDeleting = false;
   bool _isGeneratingPdf = false;
+  bool _isEditingRequirement = false;
+  bool _isSavingRequirement = false;
+  bool _isFollowUpAccordionOpen = false;
+  final TextEditingController _reqEditController = TextEditingController();
 
   late AnimationController _entranceController;
   late Animation<double> _entranceFade;
@@ -1011,9 +1017,19 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   // Detail state (loaded on expand)
   bool _detailsLoaded = false;
 
+  String _getLeadRequirement(InquiryModel lead) {
+    final d = lead.details.trim();
+    final r = (lead.requirements ?? '').trim();
+    final p = lead.projectName.trim();
+    if (d.isNotEmpty && d != p && d != 'Project Inquiry' && !d.toLowerCase().startsWith('cloud erp')) return d;
+    if (r.isNotEmpty && r != p && r != 'Project Inquiry' && !r.toLowerCase().startsWith('cloud erp')) return r;
+    return '';
+  }
+
   @override
   void initState() {
     super.initState();
+    _reqEditController.text = _getLeadRequirement(widget.lead);
     if (widget.initialExpanded) {
       _isExpanded = true;
       _loadDetails();
@@ -1032,7 +1048,19 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   }
 
   @override
+  void didUpdateWidget(covariant _AnimatedLeadCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isEditingRequirement) {
+      final newText = _getLeadRequirement(widget.lead);
+      if (_reqEditController.text != newText) {
+        _reqEditController.text = newText;
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    _reqEditController.dispose();
     _entranceController.dispose();
     super.dispose();
   }
@@ -1080,19 +1108,21 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 color: widget.isSelected
                     ? AppColors.primary.withValues(alpha: 0.6)
                     : _isExpanded
-                        ? AppColors.primary.withValues(alpha: 0.4)
+                        ? AppColors.primary.withValues(alpha: 0.45)
                         : _isHovered
-                            ? AppColors.primary.withValues(alpha: 0.15)
-                            : Colors.transparent,
+                            ? AppColors.primary.withValues(alpha: 0.35)
+                            : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200),
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(
-                    alpha: _isExpanded ? 0.12 : _isHovered ? 0.08 : 0.04,
+                    alpha: isDark
+                        ? (_isExpanded ? 0.35 : _isHovered ? 0.28 : 0.18)
+                        : (_isExpanded ? 0.10 : _isHovered ? 0.08 : 0.04),
                   ),
-                  blurRadius: _isExpanded ? 20 : _isHovered ? 12 : 8,
-                  offset: const Offset(0, 4),
+                  blurRadius: _isExpanded ? 18 : _isHovered ? 12 : 8,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -1170,57 +1200,33 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                             ),
                           ),
                           const SizedBox(width: 8),
-                          if (lead.isFollowUpOverdue)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.error.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(LucideIcons.clockAlert, size: 11, color: AppColors.error),
-                                  SizedBox(width: 3),
-                                  Text(
-                                    'Overdue',
-                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.error),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: lead.isHot
-                                  ? Colors.red.withValues(alpha: 0.12)
-                                  : (lead.isCold ? Colors.blue.withValues(alpha: 0.12) : Colors.amber.withValues(alpha: 0.12)),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(lead.temperatureEmoji, style: const TextStyle(fontSize: 11)),
-                                const SizedBox(width: 3),
-                                Text(
-                                  lead.temperature,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: lead.isHot
-                                        ? Colors.red
-                                        : (lead.isCold ? Colors.blue : Colors.amber.shade800),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
                           _PriorityBadge(priority: lead.priority),
                           const SizedBox(width: 8),
                           _StatusBadge(status: lead.status),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message: 'Edit Full Lead',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _showEditModal(context, lead),
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200,
+                                  ),
+                                ),
+                                child: Icon(
+                                  LucideIcons.edit2,
+                                  size: 13,
+                                  color: isDark ? Colors.white70 : Colors.grey.shade700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
                           AnimatedRotation(
                             turns: _isExpanded ? 0.5 : 0,
                             duration: const Duration(milliseconds: 300),
@@ -1254,11 +1260,11 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   Widget _buildAvatar(InquiryModel lead, bool isDark) {
     final colors = _gradientForId(lead.avatarId, lead.clientName);
     return AnimatedScale(
-      scale: _isHovered ? 1.05 : 1.0,
+      scale: _isHovered ? 1.04 : 1.0,
       duration: const Duration(milliseconds: 180),
       child: Container(
-        width: 44,
-        height: 44,
+        width: 34,
+        height: 34,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -1269,9 +1275,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           ),
           boxShadow: [
             BoxShadow(
-              color: colors.first.withValues(alpha: 0.35),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+              color: colors.first.withValues(alpha: 0.25),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -1279,9 +1285,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           lead.initials,
           style: const TextStyle(
             color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-            letterSpacing: 1.0,
+            fontWeight: FontWeight.bold,
+            fontSize: 12.5,
+            letterSpacing: 0.5,
           ),
         ),
       ),
@@ -1357,76 +1363,14 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
             const SizedBox(height: 14),
           ],
 
-          // Assignment Note
-          if (lead.assignmentNote != null && lead.assignmentNote!.isNotEmpty) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(LucideIcons.stickyNote, color: AppColors.primary, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Assignment Note (from ${lead.assignedBy ?? "Admin"}):',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          lead.assignmentNote!,
-                          style: const TextStyle(fontSize: 13, height: 1.4),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
+          // Single Unified Inquiry / Requirement Details (with Inline Edit)
+          _buildInquiryRequirementsSection(lead, isDark),
 
-          // Single Unified Inquiry / Requirement Details
-          if (lead.details.isNotEmpty || (lead.requirements != null && lead.requirements!.isNotEmpty)) ...[
-            _sectionTitle('Inquiry & Requirements', isDark),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200,
-                ),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 180),
-                child: SingleChildScrollView(
-                  child: Text(
-                    lead.details.isNotEmpty
-                        ? lead.details
-                        : (lead.requirements ?? ''),
-                    style: const TextStyle(fontSize: 13.5, height: 1.5),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          // Action buttons (Context-Aware)
+          // Action buttons & Assigned/Visibility Row
           Wrap(
-            spacing: 12,
-            runSpacing: 10,
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (lead.status != 'Lost' && lead.clientPhone.isNotEmpty)
                 _ActionButton(
@@ -1436,22 +1380,20 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                   isPrimary: true,
                   onTap: () => _onWhatsApp(context, lead),
                 ),
-              if (lead.status != 'Confirmed' && lead.status != 'Lost')
-                _ActionButton(
-                  icon: LucideIcons.messageCircle,
-                  label: 'Follow Up',
-                  color: const Color(0xFF3B82F6),
-                  onTap: () => _showFollowUpModal(context, lead),
-                ),
-              if (lead.status != 'Confirmed' && lead.status != 'Lost')
-                _ActionButton(
-                  icon: LucideIcons.checkCircle,
-                  label: 'Confirm',
-                  color: const Color(0xFF10B981),
-                  isLoading: _isConfirming,
-                  onTap: () => _confirmLead(context, lead),
-                ),
-              if (lead.status == 'Confirmed')
+              _ActionButton(
+                icon: LucideIcons.messageCircle,
+                label: 'Follow Up',
+                color: const Color(0xFF3B82F6),
+                onTap: () => _showFollowUpModal(context, lead),
+              ),
+              _ActionButton(
+                icon: LucideIcons.fileDown,
+                label: 'PDF',
+                color: const Color(0xFF8B5CF6),
+                isLoading: _isGeneratingPdf,
+                onTap: _isGeneratingPdf ? null : () => _downloadPdf(context, lead),
+              ),
+              if (lead.status == 'Confirmed' || lead.projectId != null)
                 _ActionButton(
                   icon: LucideIcons.folderOpen,
                   label: 'Open Project',
@@ -1464,75 +1406,159 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     }
                   },
                 ),
-              _ActionButton(
-                icon: LucideIcons.edit2,
-                label: 'Edit',
-                color: AppColors.primary,
-                onTap: () => _showEditModal(context, lead),
-              ),
-              _ActionButton(
-                icon: LucideIcons.fileDown,
-                label: 'PDF',
-                color: const Color(0xFF8B5CF6),
-                isLoading: _isGeneratingPdf,
-                onTap: _isGeneratingPdf ? null : () => _downloadPdf(context, lead),
-              ),
-              _ActionButton(
-                icon: LucideIcons.trash2,
-                label: 'Delete',
-                color: const Color(0xFFEF4444),
-                isDestructive: true,
-                isLoading: _isDeleting,
-                onTap: () => _deleteLead(context, lead),
-              ),
-            ],
-          ),
-
-          // Assigned employee
-          if (lead.assignedEmployeeName != null && lead.assignedEmployeeName!.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.success.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(LucideIcons.userCheck, color: AppColors.success, size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Task Assigned To',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              _MoreActionButton(
+                isDark: isDark,
+                onSelected: (value) {
+                  if (value == 'visibility') {
+                    ref.read(leadsProvider.notifier).toggleVisibility(lead.id, !lead.isVisibleToEmployee);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(lead.isVisibleToEmployee ? 'Lead hidden from employee.' : 'Lead is now visible to employee.'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  } else if (value == 'convert') {
+                    _confirmLead(context, lead);
+                  } else if (value == 'delete') {
+                    _deleteLead(context, lead);
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  if (lead.assignedEmployeeId != null && lead.assignedEmployeeId!.isNotEmpty)
+                    PopupMenuItem(
+                      value: 'visibility',
+                      height: 40,
+                      child: Row(
+                        children: [
+                          Icon(lead.isVisibleToEmployee ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.primary),
+                          const SizedBox(width: 10),
+                          Text(
+                            lead.isVisibleToEmployee ? 'Hide from Employee' : 'Show to Employee',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                           ),
-                        ),
-                        const SizedBox(height: 2),
+                        ],
+                      ),
+                    ),
+                  if (lead.projectId == null && lead.status != 'Converted')
+                    const PopupMenuItem(
+                      value: 'convert',
+                      height: 40,
+                      child: Row(
+                        children: [
+                          Icon(LucideIcons.arrowRightCircle, size: 16, color: AppColors.success),
+                          SizedBox(width: 10),
+                          Text(
+                            'Convert to Project',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    height: 40,
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.trash2, size: 16, color: AppColors.error),
+                        SizedBox(width: 10),
                         Text(
-                          lead.assignedEmployeeName!,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.success),
+                          'Delete Lead',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.error),
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
+              // Assigned employee & 1-Click Visibility Toggle (Inline)
+              if (lead.assignedEmployeeName != null && lead.assignedEmployeeName!.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        lead.handlerType == 'ADMIN' ? LucideIcons.shieldCheck : LucideIcons.userCheck,
+                        color: AppColors.primary,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        lead.handlerType == 'ADMIN' ? 'Handled by: ' : 'Assigned To: ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                      Text(
+                        lead.assignedEmployeeName!,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (lead.handlerType == 'EMPLOYEE')
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      ref.read(leadsProvider.notifier).toggleVisibility(lead.id, !lead.isVisibleToEmployee);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(lead.isVisibleToEmployee ? 'Lead hidden from employee portal.' : 'Lead is now visible to employee.'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: lead.isVisibleToEmployee
+                            ? AppColors.success.withValues(alpha: 0.08)
+                            : AppColors.warning.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: lead.isVisibleToEmployee
+                              ? AppColors.success.withValues(alpha: 0.3)
+                              : AppColors.warning.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            lead.isVisibleToEmployee ? LucideIcons.eye : LucideIcons.eyeOff,
+                            size: 13,
+                            color: lead.isVisibleToEmployee ? AppColors.success : AppColors.warning,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            lead.isVisibleToEmployee ? 'Visible to Employee' : 'Hidden from Employee',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: lead.isVisibleToEmployee ? AppColors.success : AppColors.warning,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
 
           // Follow-ups and Notifications
           const SizedBox(height: 16),
           _buildFollowUpHistory(lead, isDark),
-
-          // WhatsApp message section
-          const SizedBox(height: 16),
-          _WhatsAppMessageSection(lead: lead),
 
           // Payment history
           if (lead.payments.isNotEmpty) ...[
@@ -1578,87 +1604,225 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     return Wrap(
       spacing: 10,
       runSpacing: 8,
-      children: phones.map((p) {
-        final phone = p['number'] as String;
-        final label = p['label'] as String;
-        final isPrimary = p['isPrimary'] as bool;
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        ...phones.map((p) {
+          final phone = p['number'] as String;
+          final label = p['label'] as String;
+          final isPrimary = p['isPrimary'] as bool;
 
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.04)
-                : Colors.grey.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isPrimary
-                  ? AppColors.primary.withValues(alpha: 0.35)
-                  : (isDark ? Colors.white10 : Colors.black12),
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : Colors.grey.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isPrimary
+                    ? AppColors.primary.withValues(alpha: 0.35)
+                    : (isDark ? Colors.white10 : Colors.black12),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isPrimary ? LucideIcons.phoneCall : LucideIcons.phone,
+                  size: 14,
+                  color: isPrimary ? AppColors.primary : Colors.grey,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  phone,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: isPrimary
+                        ? AppColors.primary.withValues(alpha: 0.12)
+                        : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
+                      color: isPrimary ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // Call action
+                InkWell(
+                  onTap: () => _makePhoneCall(phone),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Icon(LucideIcons.phoneOutgoing, size: 13, color: Colors.blue),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // WhatsApp action
+                InkWell(
+                  onTap: () => _openWhatsAppDirect(phone, lead.clientName),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF25D366).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const FaIcon(FontAwesomeIcons.whatsapp, size: 13, color: Color(0xFF25D366)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+        // Add number button
+        InkWell(
+          onTap: () => _showAddPhoneNumberDialog(context, lead),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.3),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(LucideIcons.plus, size: 13, color: AppColors.primary),
+                const SizedBox(width: 5),
+                Text(
+                  'Add Number',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isPrimary ? LucideIcons.phoneCall : LucideIcons.phone,
-                size: 14,
-                color: isPrimary ? AppColors.primary : Colors.grey,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                phone,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: isPrimary
-                      ? AppColors.primary.withValues(alpha: 0.12)
-                      : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05)),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
-                    color: isPrimary ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Call action
-              InkWell(
-                onTap: () => _makePhoneCall(phone),
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.all(5),
+        ),
+      ],
+    );
+  }
+
+  void _showAddPhoneNumberDialog(BuildContext context, InquiryModel lead) {
+    final phoneCtrl = TextEditingController();
+    String contactType = 'Secondary';
+    String? errorText;
+    bool isSaving = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.blue.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(LucideIcons.phoneOutgoing, size: 13, color: Colors.blue),
+                  child: const Icon(LucideIcons.phoneCall, color: AppColors.primary, size: 18),
                 ),
+                const SizedBox(width: 10),
+                const Text('Add Phone Number', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Phone Number *',
+                      hintText: 'e.g. 9876543210',
+                      prefixIcon: const Icon(LucideIcons.phone, size: 16),
+                      errorText: errorText,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  CustomOverlayDropdown<String>(
+                    label: 'Number Type',
+                    value: contactType,
+                    items: const ['Secondary', 'WhatsApp', 'Office', 'Home', 'Alternate'],
+                    itemLabel: (v) => v,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
+                    onChanged: (v) {
+                      setDialogState(() => contactType = v);
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              // WhatsApp action
-              InkWell(
-                onTap: () => _openWhatsAppDirect(phone, lead.clientName),
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF25D366).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const FaIcon(FontAwesomeIcons.whatsapp, size: 13, color: Color(0xFF25D366)),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final raw = phoneCtrl.text.trim().replaceAll(RegExp(r'[^\d+]'), '');
+                        if (raw.length < 10) {
+                          setDialogState(() => errorText = 'Enter a valid 10-digit number');
+                          return;
+                        }
+                        setDialogState(() => isSaving = true);
+                        try {
+                          await ref.read(leadsProvider.notifier).addContact(lead.id, raw, contactType: contactType);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Phone number added successfully!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            isSaving = false;
+                            errorText = 'Failed to add: $e';
+                          });
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
+                child: isSaving
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Save Number'),
               ),
             ],
-          ),
-        );
-      }).toList(),
+          );
+        },
+      ),
     );
   }
 
@@ -1680,77 +1844,420 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     }
   }
 
-  Widget _buildFollowUpHistory(InquiryModel lead, bool isDark) {
-    final followups = lead.followUps;
-    if (followups.isEmpty) {
-      return Container(
-        margin: const EdgeInsets.only(top: 4),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.02) : Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade200,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(LucideIcons.calendarCheck2, size: 18, color: Colors.grey.shade400),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'No follow-up history recorded yet. Click "Follow Up" above to schedule a reminder or note.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+  Widget _buildInquiryRequirementsSection(InquiryModel lead, bool isDark) {
+    final currentReq = _getLeadRequirement(lead);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('Follow-up History', isDark),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _sectionTitle('Inquiry & Requirements', isDark),
+            if (!_isEditingRequirement)
+              Tooltip(
+                message: 'Edit Requirements',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    setState(() {
+                      _reqEditController.text = currentReq;
+                      _isEditingRequirement = true;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.pencil, size: 13, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Edit',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
         const SizedBox(height: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 200),
-          child: SingleChildScrollView(
-            child: Column(
-              children: followups.map((f) {
-                final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(f.createdAt.toLocal());
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          decoration: BoxDecoration(
+            color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              width: 1,
+            ),
+          ),
+          child: _isEditingRequirement
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Theme(
+                      data: Theme.of(context).copyWith(
+                        inputDecorationTheme: const InputDecorationTheme(
+                          filled: false,
+                          fillColor: Colors.transparent,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      child: TextField(
+                        controller: _reqEditController,
+                        minLines: 3,
+                        maxLines: 10,
+                        keyboardType: TextInputType.multiline,
+                        autofocus: true,
+                        style: const TextStyle(fontSize: 13.5, height: 1.5),
+                        decoration: InputDecoration(
+                          hintText: 'e.g. Cloud ERP with real-time tracking, custom workflow...',
+                          hintStyle: TextStyle(
+                            fontSize: 13.5,
+                            color: isDark ? Colors.white38 : Colors.grey.shade400,
+                          ),
+                          filled: false,
+                          fillColor: Colors.transparent,
+                          hoverColor: Colors.transparent,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: _isSavingRequirement
+                              ? null
+                              : () {
+                                  setState(() => _isEditingRequirement = false);
+                                },
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          child: const Text('Cancel', style: TextStyle(fontSize: 12.5)),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          onPressed: _isSavingRequirement
+                              ? null
+                              : () async {
+                                  final newText = _reqEditController.text.trim();
+                                  setState(() => _isSavingRequirement = true);
+                                  try {
+                                    await ref.read(leadsProvider.notifier).updateLead(lead.id, {
+                                      'requirements': newText,
+                                      'details': newText,
+                                    });
+                                    if (mounted) {
+                                      setState(() {
+                                        _isEditingRequirement = false;
+                                        _isSavingRequirement = false;
+                                      });
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Requirements updated successfully.'),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (mounted) {
+                                      setState(() => _isSavingRequirement = false);
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Failed to update requirement: $e'),
+                                          backgroundColor: AppColors.error,
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                          icon: _isSavingRequirement
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(LucideIcons.check, size: 13),
+                          label: Text(
+                            _isSavingRequirement ? 'Saving...' : 'Save',
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              : InkWell(
+                  onTap: () {
+                    setState(() {
+                      _reqEditController.text = currentReq;
+                      _isEditingRequirement = true;
+                    });
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 250),
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: currentReq.isNotEmpty
+                          ? Text(
+                              currentReq,
+                              style: const TextStyle(fontSize: 13.5, height: 1.5),
+                            )
+                          : Text(
+                              'No requirements added yet. Click ✏️ to add.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: isDark ? Colors.white38 : Colors.grey.shade400,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
+  Widget _buildFollowUpHistory(InquiryModel lead, bool isDark) {
+    final followups = lead.followUps;
+    if (followups.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final latestFollowUp = followups.first;
+    final latestDateStr = DateFormat('dd MMM, h:mm a').format(latestFollowUp.createdAt.toLocal());
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ─── Accordion Header (1-Click Open / Close) ───
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              setState(() => _isFollowUpAccordionOpen = !_isFollowUpAccordionOpen);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Icon(LucideIcons.history, size: 14, color: AppColors.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Follow-up History',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${followups.length}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (!_isFollowUpAccordionOpen)
+                    Flexible(
+                      child: Text(
+                        'Latest: $latestDateStr',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDark ? Colors.white38 : Colors.grey.shade500,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  AnimatedRotation(
+                    turns: _isFollowUpAccordionOpen ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Icon(
+                      LucideIcons.chevronDown,
+                      size: 16,
+                      color: isDark ? Colors.white54 : Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // ─── Accordion Body (Expanded Content) ───
+          AnimatedSize(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeInOut,
+            child: _isFollowUpAccordionOpen
+                ? Column(
                     children: [
-                      Icon(LucideIcons.cornerDownRight, size: 16,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(f.note, style: const TextStyle(fontSize: 13)),
-                            const SizedBox(height: 2),
-                            Text(dateStr, style: TextStyle(
-                              fontSize: 11,
-                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                            )),
-                          ],
+                      Divider(height: 1, color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            child: Column(
+                              children: followups.asMap().entries.map((entry) {
+                                final f = entry.value;
+                                final isLast = entry.key == followups.length - 1;
+                                final dateStr = DateFormat('dd MMM yyyy, h:mm a').format(f.createdAt.toLocal());
+
+                                // Extract type tag if present like [Call] or [WhatsApp]
+                                String noteText = f.note;
+                                String typeTag = 'Note';
+                                Color typeColor = AppColors.primary;
+                                dynamic typeIcon = LucideIcons.messageSquare;
+
+                                if (noteText.startsWith('[') && noteText.contains(']')) {
+                                  final closingIdx = noteText.indexOf(']');
+                                  typeTag = noteText.substring(1, closingIdx);
+                                  noteText = noteText.substring(closingIdx + 1).trim();
+
+                                  switch (typeTag.toLowerCase()) {
+                                    case 'call':
+                                      typeColor = const Color(0xFF3B82F6);
+                                      typeIcon = LucideIcons.phoneCall;
+                                      break;
+                                    case 'whatsapp':
+                                      typeColor = const Color(0xFF25D366);
+                                      typeIcon = FontAwesomeIcons.whatsapp;
+                                      break;
+                                    case 'meeting':
+                                      typeColor = const Color(0xFF8B5CF6);
+                                      typeIcon = LucideIcons.users;
+                                      break;
+                                    case 'email':
+                                      typeColor = const Color(0xFFF59E0B);
+                                      typeIcon = LucideIcons.mail;
+                                      break;
+                                  }
+                                }
+
+                                return Padding(
+                                  padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: typeColor.withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: typeIcon is IconData
+                                            ? Icon(typeIcon as IconData, size: 12, color: typeColor)
+                                            : FaIcon(typeIcon, size: 12, color: typeColor),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text(
+                                                  typeTag,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 11.5,
+                                                    color: typeColor,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  '· $dateStr',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              noteText.isNotEmpty ? noteText : f.note,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                height: 1.4,
+                                                color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
                         ),
                       ),
                     ],
-                  ),
-                );
-              }).toList(),
-            ),
+                  )
+                : const SizedBox.shrink(),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1868,81 +2375,46 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   void _onWhatsApp(BuildContext context, InquiryModel lead) async {
     final service = InquiryService();
     final msg = lead.whatsAppMessage ?? await service.getWhatsAppMessage(lead.id);
-    final template = msg?.messageTemplate ??
-        'Hello ${lead.clientName}, thank you for contacting us regarding ${lead.requirements ?? lead.details}.';
-    final resolved = service.resolveTemplate(template, lead);
 
-    final contacts = lead.contacts;
-    if (contacts.isEmpty || contacts.length == 1) {
-      final phoneNum = contacts.isNotEmpty ? contacts.first.phoneNumber : lead.clientPhone;
-      final phone = phoneNum.replaceAll(RegExp(r'[^\d+]'), '');
-      final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(resolved)}');
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+    // Auto-fetch: Hello {ClientName}, ...
+    String defaultText = msg?.messageTemplate ?? '';
+    if (defaultText.isEmpty) {
+      final name = lead.clientName.trim();
+      final project = lead.projectName.isNotEmpty ? lead.projectName : (lead.requirements ?? lead.details);
+      if (project.isNotEmpty && project != name && project != 'Project Inquiry') {
+        defaultText = 'Hello $name, thank you for reaching out to us regarding $project.';
       } else {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not launch WhatsApp'), backgroundColor: AppColors.error),
-          );
-        }
+        defaultText = 'Hello $name, thank you for reaching out to us. How can we help you today?';
       }
     } else {
-      showWorkspaceDialog(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setS) {
-            final selectedPhones = <String>{};
-            return AlertDialog(
-              title: const Text('Select WhatsApp Contacts'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: contacts.map((c) {
-                    final isSel = selectedPhones.contains(c.phoneNumber);
-                    return CheckboxListTile(
-                      value: isSel,
-                      title: Text('${c.phoneNumber}${c.isPrimary ? " (Primary)" : ""}'),
-                      subtitle: c.contactName != null ? Text(c.contactName!) : null,
-                      onChanged: (val) {
-                        setS(() {
-                          if (val == true) selectedPhones.add(c.phoneNumber);
-                          else selectedPhones.remove(c.phoneNumber);
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: resolved));
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Message copied to clipboard!')),
-                    );
-                  },
-                  child: const Text('Copy Message'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    for (var p in selectedPhones) {
-                      final phone = p.replaceAll(RegExp(r'[^\d+]'), '');
-                      final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(resolved)}');
-                      if (await canLaunchUrl(uri)) {
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
-                      }
-                    }
-                  },
-                  child: const Text('Send WhatsApp Message'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
+      defaultText = service.resolveTemplate(defaultText, lead);
     }
+
+    if (!context.mounted) return;
+
+    showWorkspaceDialog(
+      context: context,
+      builder: (ctx) => _WhatsAppMessageDialog(
+        lead: lead,
+        initialMessage: defaultText,
+        onSend: (selectedPhones, messageText) async {
+          // 1. Save template for this lead
+          try {
+            await ref.read(leadsProvider.notifier).saveWhatsAppMessage(lead.id, messageText);
+          } catch (_) {}
+
+          // 2. Launch WhatsApp for selected numbers
+          for (var p in selectedPhones) {
+            final clean = p.replaceAll(RegExp(r'[^\d]'), '');
+            final fullNumber = clean.length == 10 ? '91$clean' : clean;
+            final uri = Uri.parse('https://wa.me/$fullNumber?text=${Uri.encodeComponent(messageText)}');
+            if (await canLaunchUrl(uri)) {
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+          }
+        },
+      ),
+    );
   }
 
   void _showFollowUpModal(BuildContext context, InquiryModel lead) {
@@ -2287,7 +2759,24 @@ class _FollowUpDialog extends StatefulWidget {
 class _FollowUpDialogState extends State<_FollowUpDialog> {
   final _noteController = TextEditingController();
   DateTime? _selectedDate;
+  String _followupType = 'Call';
   bool _isSaving = false;
+  String? _noteError;
+
+  final _typeOptions = const [
+    {'label': 'Call', 'icon': LucideIcons.phone},
+    {'label': 'WhatsApp', 'icon': LucideIcons.messageSquare},
+    {'label': 'Meeting', 'icon': LucideIcons.users},
+    {'label': 'Email', 'icon': LucideIcons.mail},
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    // Default to tomorrow 11:00 AM
+    final now = DateTime.now();
+    _selectedDate = DateTime(now.year, now.month, now.day + 1, 11, 0);
+  }
 
   @override
   void dispose() {
@@ -2295,132 +2784,378 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
     super.dispose();
   }
 
+  void _setDatePreset(int days) {
+    final now = DateTime.now();
+    setState(() {
+      _selectedDate = DateTime(now.year, now.month, now.day + days, 11, 0);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Dialog(
       backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       child: Container(
-        width: 400,
-        padding: const EdgeInsets.all(28),
+        width: 480,
+        padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E2D) : Colors.white,
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 20, offset: const Offset(0, 10))],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.18),
+              blurRadius: 30,
+              offset: const Offset(0, 12),
+            ),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ── Header ──
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.15),
+                    color: AppColors.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(LucideIcons.messageCircle, color: AppColors.info, size: 22),
+                  child: const Icon(LucideIcons.calendarClock, color: AppColors.primary, size: 22),
                 ),
                 const SizedBox(width: 14),
-                const Text('Schedule Follow-up', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Schedule Follow-up',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${widget.lead.clientName} • ${widget.lead.projectName.isNotEmpty ? widget.lead.projectName : "Inquiry"}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white54 : Colors.grey.shade600,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(LucideIcons.x, size: 18),
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: isDark ? Colors.white54 : Colors.grey,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _noteController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Follow-up Notes',
-                hintText: 'Describe the follow-up action...',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                contentPadding: const EdgeInsets.all(14),
+            const SizedBox(height: 20),
+
+            // ── Follow-up Type Selector ──
+            Text(
+              'FOLLOW-UP TYPE',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.6,
+                color: isDark ? Colors.white60 : Colors.grey.shade700,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            Row(
+              children: _typeOptions.map((opt) {
+                final isSelected = _followupType == opt['label'];
+                final icon = opt['icon'] as IconData;
+                final label = opt['label'] as String;
+
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InkWell(
+                      onTap: () => setState(() => _followupType = label),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? AppColors.primary.withValues(alpha: 0.12)
+                              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06)),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected
+                                ? AppColors.primary
+                                : (isDark ? Colors.white10 : Colors.black12),
+                            width: isSelected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              icon,
+                              size: 14,
+                              color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade800),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+
+            // ── Date & Time Section ──
+            Text(
+              'DATE & TIME',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.6,
+                color: isDark ? Colors.white60 : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Quick preset chips
+            Row(
+              children: [
+                _presetChip('Tomorrow', 1, isDark),
+                const SizedBox(width: 6),
+                _presetChip('In 3 Days', 3, isDark),
+                const SizedBox(width: 6),
+                _presetChip('In 1 Week', 7, isDark),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Date Picker Box
             InkWell(
               onTap: () async {
                 final date = await showDatePicker(
                   context: context,
-                  initialDate: DateTime.now().add(const Duration(days: 1)),
+                  initialDate: _selectedDate ?? DateTime.now().add(const Duration(days: 1)),
                   firstDate: DateTime.now(),
                   lastDate: DateTime.now().add(const Duration(days: 365)),
                 );
-                if (date != null) setState(() => _selectedDate = date);
+                if (date != null && context.mounted) {
+                  final time = await showTimePicker(
+                    context: context,
+                    initialTime: _selectedDate != null
+                        ? TimeOfDay.fromDateTime(_selectedDate!)
+                        : const TimeOfDay(hour: 11, minute: 0),
+                  );
+                  final fullDate = DateTime(
+                    date.year,
+                    date.month,
+                    date.day,
+                    time?.hour ?? 11,
+                    time?.minute ?? 0,
+                  );
+                  setState(() => _selectedDate = fullDate);
+                }
               },
               borderRadius: BorderRadius.circular(12),
               child: Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
+                  color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.05),
+                  border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.calendar, size: 18, color: AppColors.primary),
+                    const Icon(LucideIcons.calendar, size: 16, color: AppColors.primary),
                     const SizedBox(width: 10),
-                    Text(
-                      _selectedDate != null
-                          ? DateFormat('dd MMM yyyy').format(_selectedDate!)
-                          : 'Select date (optional)',
-                      style: TextStyle(
-                        color: _selectedDate != null
-                            ? null
-                            : Colors.grey,
+                    Expanded(
+                      child: Text(
+                        _selectedDate != null
+                            ? DateFormat('EEEE, dd MMM yyyy • h:mm a').format(_selectedDate!)
+                            : 'Select date and time',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _selectedDate != null
+                              ? (isDark ? Colors.white : Colors.black87)
+                              : Colors.grey,
+                        ),
                       ),
                     ),
+                    const Icon(LucideIcons.chevronDown, size: 14, color: Colors.grey),
                   ],
                 ),
               ),
             ),
+            const SizedBox(height: 18),
+
+            // ── Notes ──
+            Text(
+              'FOLLOW-UP NOTE',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.6,
+                color: isDark ? Colors.white60 : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _noteController,
+              maxLines: 3,
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                hintText: 'e.g. Call client to discuss proposal & pricing quotation...',
+                hintStyle: TextStyle(fontSize: 13, color: isDark ? Colors.white38 : Colors.grey.shade400),
+                errorText: _noteError,
+                filled: true,
+                fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.04),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                ),
+                contentPadding: const EdgeInsets.all(14),
+              ),
+            ),
             const SizedBox(height: 24),
+
+            // ── Actions ──
             Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                    child: const Text('Cancel'),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    side: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                  ),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white70 : Colors.grey.shade700,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isSaving ? null : () async {
-                      final note = _noteController.text.trim();
-                      if (note.isEmpty) return;
-                      setState(() => _isSaving = true);
-                      final navigator = Navigator.of(context);
-                      final messenger = ScaffoldMessenger.of(context);
-                      try {
-                        await widget.onSave(note, _selectedDate);
-                        navigator.pop();
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('Follow-up saved!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
-                        );
-                      } catch (e) {
-                        messenger.showSnackBar(
-                          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
-                        );
-                      } finally {
-                        if (mounted) setState(() => _isSaving = false);
-                      }
-                    },
-                    icon: _isSaving
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(LucideIcons.send, size: 16),
-                    label: const Text('Save Follow-up'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.info,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+                const SizedBox(width: 12),
+                ElevatedButton.icon(
+                  onPressed: _isSaving ? null : () async {
+                    final rawNote = _noteController.text.trim();
+                    if (rawNote.isEmpty) {
+                      setState(() => _noteError = 'Please enter a note for the follow-up');
+                      return;
+                    }
+                    setState(() {
+                      _noteError = null;
+                      _isSaving = true;
+                    });
+                    final formattedNote = '[$_followupType] $rawNote';
+                    final navigator = Navigator.of(context);
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await widget.onSave(formattedNote, _selectedDate);
+                      navigator.pop();
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Follow-up scheduled successfully!'),
+                          backgroundColor: AppColors.success,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    } catch (e) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Error: $e'),
+                          backgroundColor: AppColors.error,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    } finally {
+                      if (mounted) setState(() => _isSaving = false);
+                    }
+                  },
+                  icon: _isSaving
+                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(LucideIcons.send, size: 15),
+                  label: Text(
+                    _isSaving ? 'Scheduling...' : 'Save Follow-up',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    elevation: 2,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _presetChip(String label, int days, bool isDark) {
+    final now = DateTime.now();
+    final target = DateTime(now.year, now.month, now.day + days);
+    final isSelected = _selectedDate != null &&
+        _selectedDate!.year == target.year &&
+        _selectedDate!.month == target.month &&
+        _selectedDate!.day == target.day;
+
+    return InkWell(
+      onTap: () => _setDatePreset(days),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.primary.withValues(alpha: 0.12)
+              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06)),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected
+                ? AppColors.primary
+                : (isDark ? Colors.white10 : Colors.black12),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+          ),
         ),
       ),
     );
@@ -2452,15 +3187,14 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   int _primaryPhoneIndex = 0;
 
   // Lead attributes
-  String _status = 'New';
-  String _priority = 'Medium';
-  String _temperature = 'Warm';
+  final String _status = 'New';
+  final String _priority = 'Medium';
+  final String _temperature = 'Warm';
   String? _source = 'Website';
   String? _requirementType;
-  String? _preferredContactMethod;
+  String? _preferredContactMethod = 'WhatsApp';
   String? _lostReason;
-  DateTime? _nextFollowupDate;
-  DateTime? _expectedDecisionDate;
+  DateTime? _expectedCompletionDate;
 
   // Assignment mode: 'myself' or 'employee'
   String _assignmentMode = 'myself';
@@ -2475,15 +3209,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   String? _projectError;
   String? _phoneError;
   String? _emailError;
-  String? _lostReasonError;
   String? _contactRequirementError;
-
-  final _allStatuses = const ['New', 'Contacted', 'Follow Up', 'Confirmed', 'Lost'];
-  final _allPriorities = const ['Low', 'Medium', 'High', 'Urgent'];
-  final _temperatures = const ['Hot', 'Warm', 'Cold'];
   final _sources = const ['Website', 'WhatsApp', 'Instagram', 'Facebook', 'Referral', 'Phone Call', 'Walk-in', 'Other'];
   final _requirementTypes = const ['New Project', 'Existing Project', 'Maintenance / Support', 'Upgrade / Modification', 'Consultation', 'Other'];
-  final _lostReasons = const ['Budget too high', 'Not interested', 'Went with competitor', 'Project cancelled', 'No response', 'Wrong / incomplete lead', 'Other'];
   final _preferredContactMethods = const ['WhatsApp', 'Phone', 'Email'];
 
   @override
@@ -2589,21 +3317,6 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       } else {
         _contactRequirementError = null;
       }
-
-      // 6. Lost Reason Validation
-      if (_status == 'Lost') {
-        if (_lostReason == null || _lostReason!.isEmpty) {
-          _lostReasonError = 'Lost reason is required when status is Lost.';
-          isValid = false;
-        } else if (_lostReason == 'Other' && _customLostReasonC.text.trim().isEmpty) {
-          _lostReasonError = 'Please specify the custom lost reason.';
-          isValid = false;
-        } else {
-          _lostReasonError = null;
-        }
-      } else {
-        _lostReasonError = null;
-      }
     });
 
     return isValid;
@@ -2628,9 +3341,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
         ? (_lostReason == 'Other' ? 'Other: ${_customLostReasonC.text.trim()}' : _lostReason)
         : null;
 
-    final userProfile = ref.read(profileProvider);
-    final currentUserName = userProfile.name.isNotEmpty ? userProfile.name : 'Admin';
-    final currentUserEmpId = userProfile.employeeId.isNotEmpty ? userProfile.employeeId : userProfile.email;
+    final currentUser = ref.read(currentUserProvider).asData?.value;
+    final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
+        ? currentUser.name
+        : 'Pratham';
+    final currentUserEmpId = (currentUser?.employeeId != null && currentUser!.employeeId!.isNotEmpty)
+        ? currentUser.employeeId!
+        : (currentUser?.email ?? 'admin');
 
     final isAssignToMyself = _assignmentMode == 'myself';
 
@@ -2641,7 +3358,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       clientPhone: primaryCleaned,
       clientEmail: _emailC.text.trim(),
       projectName: _projectNameC.text.trim(),
-      details: _detailsC.text.trim(),
+      details: '',
       status: _status,
       priority: _priority,
       temperature: _temperature,
@@ -2654,8 +3371,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       assignmentNote: isAssignToMyself ? null : _assignmentNoteC.text.trim(),
       preferredContactMethod: _preferredContactMethod,
       requirementType: _requirementType,
-      expectedDecisionDate: _expectedDecisionDate,
-      nextFollowup: _nextFollowupDate,
+      expectedDecisionDate: _expectedCompletionDate,
+      nextFollowup: null,
       lostReason: effectiveLostReason,
       createdBy: currentUserName,
       createdAt: DateTime.now(),
@@ -2692,8 +3409,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
-    final userProfile = ref.watch(profileProvider);
-    final currentUserName = userProfile.name.isNotEmpty ? userProfile.name : 'Admin';
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
+    final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
+        ? currentUser.name
+        : 'Pratham';
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -2925,7 +3644,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                         child: TextButton.icon(
                           onPressed: _addPhoneField,
                           icon: const Icon(LucideIcons.plus, size: 14),
-                          label: const Text('+ Add another number', style: TextStyle(fontSize: 12.5)),
+                          label: const Text('Add another number', style: TextStyle(fontSize: 12.5)),
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.primary,
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
@@ -2984,137 +3703,21 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                       ),
                     const SizedBox(height: 16),
 
-                    // ── 3. Inquiry & Requirement Notes ──
-                    _sectionHeader('INQUIRY & REQUIREMENT'),
+                    // ── 3. Source ──
+                    _sectionHeader('SOURCE'),
                     const SizedBox(height: 8),
-                    _compactField(
-                      controller: _detailsC,
-                      label: 'Inquiry / Requirement Notes',
-                      icon: LucideIcons.fileText,
-                      hint: 'Describe the client\'s requirement or inquiry...',
+                    AppCompactDropdown<String>(
+                      label: 'Lead Source',
+                      value: _source,
+                      items: _sources,
+                      itemLabel: (v) => v,
+                      onChanged: (v) => setState(() => _source = v),
                       isDark: isDark,
-                      maxLines: 2,
+                      prefixIcon: LucideIcons.globe,
                     ),
                     const SizedBox(height: 16),
 
-                    // ── 4. Lead Status & Temperature ──
-                    _sectionHeader('LEAD STATUS & QUALITY'),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Status',
-                            value: _status,
-                            items: _allStatuses,
-                            itemLabel: (v) => v,
-                            onChanged: (v) => setState(() {
-                              _status = v;
-                              if (_status != 'Lost') _lostReasonError = null;
-                            }),
-                            isDark: isDark,
-                            prefixIcon: LucideIcons.activity,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Priority',
-                            value: _priority,
-                            items: _allPriorities,
-                            itemLabel: (v) => v,
-                            onChanged: (v) => setState(() => _priority = v),
-                            isDark: isDark,
-                            prefixIcon: LucideIcons.flame,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Source',
-                            value: _source,
-                            items: _sources,
-                            itemLabel: (v) => v,
-                            onChanged: (v) => setState(() => _source = v),
-                            isDark: isDark,
-                            prefixIcon: LucideIcons.globe,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Lead Temperature',
-                            value: _temperature,
-                            items: _temperatures,
-                            itemLabel: (v) {
-                              if (v == 'Hot') return '🔥 Hot';
-                              if (v == 'Cold') return '❄ Cold';
-                              return '🌤 Warm';
-                            },
-                            onChanged: (v) => setState(() => _temperature = v),
-                            isDark: isDark,
-                            prefixIcon: LucideIcons.thermometer,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Conditional: Lost Reason when Status = Lost
-                    if (_status == 'Lost') ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                AppCompactDropdown<String>(
-                                  label: 'Lost Reason *',
-                                  value: _lostReason,
-                                  items: _lostReasons,
-                                  itemLabel: (v) => v,
-                                  onChanged: (v) => setState(() {
-                                    _lostReason = v;
-                                    _lostReasonError = null;
-                                  }),
-                                  isDark: isDark,
-                                  prefixIcon: LucideIcons.alertTriangle,
-                                  hint: 'Select reason...',
-                                ),
-                                if (_lostReasonError != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4, left: 2),
-                                    child: Text(
-                                      _lostReasonError!,
-                                      style: const TextStyle(fontSize: 11, color: AppColors.error),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (_lostReason == 'Other') ...[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _compactField(
-                                controller: _customLostReasonC,
-                                label: 'Specify Reason *',
-                                icon: LucideIcons.helpCircle,
-                                hint: 'Enter specific reason...',
-                                isDark: isDark,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-
-                    // ── 5. Assignment ──
+                    // ── 4. Assignment ──
                     _sectionHeader('ASSIGNMENT'),
                     const SizedBox(height: 8),
                     Container(
@@ -3183,7 +3786,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                               icon: LucideIcons.stickyNote,
                               hint: 'e.g. Please contact client on WhatsApp and share proposal.',
                               isDark: isDark,
-                              maxLines: 2,
+                              maxLines: 1,
                             ),
                           ],
                         ],
@@ -3191,73 +3794,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                     ),
                     const SizedBox(height: 16),
 
-                    // ── 6. Follow-up ──
-                    _sectionHeader('FOLLOW-UP'),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () async {
-                        final date = await showDatePicker(
-                          context: context,
-                          initialDate: _nextFollowupDate ?? DateTime.now().add(const Duration(days: 1)),
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
-                        );
-                        if (date != null) {
-                          if (context.mounted) {
-                            final time = await showTimePicker(
-                              context: context,
-                              initialTime: TimeOfDay.now(),
-                            );
-                            final fullDate = DateTime(
-                              date.year,
-                              date.month,
-                              date.day,
-                              time?.hour ?? 11,
-                              time?.minute ?? 0,
-                            );
-                            setState(() => _nextFollowupDate = fullDate);
-                          }
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(LucideIcons.calendarClock, size: 16, color: AppColors.primary),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _nextFollowupDate != null
-                                    ? 'Next Follow-up: ${DateFormat('dd MMM yyyy, h:mm a').format(_nextFollowupDate!)}'
-                                    : 'Set Next Follow-up Date & Time (Optional)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: _nextFollowupDate != null ? FontWeight.w600 : FontWeight.normal,
-                                  color: _nextFollowupDate != null
-                                      ? (isDark ? Colors.white : Colors.black87)
-                                      : (isDark ? Colors.white38 : Colors.grey.shade500),
-                                ),
-                              ),
-                            ),
-                            if (_nextFollowupDate != null)
-                              GestureDetector(
-                                onTap: () => setState(() => _nextFollowupDate = null),
-                                child: const Icon(LucideIcons.x, size: 15, color: Colors.grey),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── 7. More Details (Expandable) ──
+                    // ── 5. More Details (Expandable) ──
                     InkWell(
                       onTap: () => setState(() => _showMoreDetails = !_showMoreDetails),
                       borderRadius: BorderRadius.circular(8),
@@ -3307,7 +3844,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Expected Decision Date',
+                                  'Expected Completion Date',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -3319,11 +3856,11 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                   onTap: () async {
                                     final date = await showDatePicker(
                                       context: context,
-                                      initialDate: _expectedDecisionDate ?? DateTime.now().add(const Duration(days: 7)),
+                                      initialDate: _expectedCompletionDate ?? DateTime.now().add(const Duration(days: 7)),
                                       firstDate: DateTime.now(),
                                       lastDate: DateTime.now().add(const Duration(days: 365)),
                                     );
-                                    if (date != null) setState(() => _expectedDecisionDate = date);
+                                    if (date != null) setState(() => _expectedCompletionDate = date);
                                   },
                                   borderRadius: BorderRadius.circular(10),
                                   child: Container(
@@ -3340,20 +3877,20 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            _expectedDecisionDate != null
-                                                ? DateFormat('dd MMM yyyy').format(_expectedDecisionDate!)
+                                            _expectedCompletionDate != null
+                                                ? DateFormat('dd MMM yyyy').format(_expectedCompletionDate!)
                                                 : 'Select date',
                                             style: TextStyle(
                                               fontSize: 13,
-                                              color: _expectedDecisionDate != null
+                                              color: _expectedCompletionDate != null
                                                   ? (isDark ? Colors.white : Colors.black87)
                                                   : (isDark ? Colors.white38 : Colors.grey.shade500),
                                             ),
                                           ),
                                         ),
-                                        if (_expectedDecisionDate != null)
+                                        if (_expectedCompletionDate != null)
                                           GestureDetector(
-                                            onTap: () => setState(() => _expectedDecisionDate = null),
+                                            onTap: () => setState(() => _expectedCompletionDate = null),
                                             child: const Icon(LucideIcons.x, size: 15, color: Colors.grey),
                                           ),
                                       ],
@@ -3455,6 +3992,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
           maxLines: maxLines,
           keyboardType: keyboardType,
           onChanged: onChanged,
+          textAlignVertical: TextAlignVertical.center,
           style: const TextStyle(fontSize: 13.5),
           decoration: InputDecoration(
             hintText: hint,
@@ -3463,12 +4001,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
               color: isDark ? Colors.white24 : Colors.grey.shade400,
             ),
             prefixIcon: Icon(icon, size: 16, color: AppColors.primary),
+            prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             filled: true,
             fillColor: isDark
                 ? Colors.white.withValues(alpha: 0.04)
                 : Colors.grey.withValues(alpha: 0.06),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(
@@ -3865,24 +4404,9 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Row 5: Temperature & Source
+                    // Row 5: Source & Preferred Contact Method
                     Row(
                       children: [
-                        Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Lead Temperature',
-                            value: _temperature,
-                            items: _temperatures,
-                            isDark: isDark,
-                            itemLabel: (t) {
-                              if (t == 'Hot') return '🔥 Hot';
-                              if (t == 'Warm') return '🌤 Warm';
-                              return '❄ Cold';
-                            },
-                            onChanged: (val) => setState(() => _temperature = val),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
                         Expanded(
                           child: AppCompactDropdown<String?>(
                             label: 'Source',
@@ -3891,6 +4415,17 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             isDark: isDark,
                             itemLabel: (s) => s ?? 'Select Source',
                             onChanged: (val) => setState(() => _source = val),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: AppCompactDropdown<String?>(
+                            label: 'Preferred Contact Method',
+                            value: _preferredContactMethod,
+                            items: _preferredContactMethods,
+                            isDark: isDark,
+                            itemLabel: (m) => m ?? 'Select Method',
+                            onChanged: (val) => setState(() => _preferredContactMethod = val),
                           ),
                         ),
                       ],
@@ -3973,7 +4508,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                               controller: _assignmentNoteC,
                               icon: LucideIcons.fileText,
                               isDark: isDark,
-                              maxLines: 2,
+                              maxLines: 1,
                             ),
                           ],
                         ],
@@ -4115,11 +4650,13 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
           controller: controller,
           keyboardType: keyboardType,
           maxLines: maxLines,
+          textAlignVertical: TextAlignVertical.center,
           style: const TextStyle(fontSize: 13.5),
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(fontSize: 12.5, color: isDark ? Colors.white30 : Colors.grey.shade400),
-            prefixIcon: maxLines == 1 ? Icon(icon, size: 16, color: AppColors.primary) : null,
+            prefixIcon: Icon(icon, size: 16, color: AppColors.primary),
+            prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             filled: true,
             fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -4252,3 +4789,342 @@ class _ActionButtonState extends State<_ActionButton> {
     );
   }
 }
+
+class _MoreActionButton extends StatefulWidget {
+  final List<PopupMenuEntry<String>> Function(BuildContext) itemBuilder;
+  final void Function(String) onSelected;
+  final bool isDark;
+
+  const _MoreActionButton({
+    required this.itemBuilder,
+    required this.onSelected,
+    required this.isDark,
+  });
+
+  @override
+  State<_MoreActionButton> createState() => _MoreActionButtonState();
+}
+
+class _MoreActionButtonState extends State<_MoreActionButton> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.isDark ? Colors.white70 : const Color(0xFF64748B);
+
+    return PopupMenuButton<String>(
+      onSelected: widget.onSelected,
+      itemBuilder: widget.itemBuilder,
+      offset: const Offset(0, 44),
+      elevation: 6,
+      color: widget.isDark ? const Color(0xFF1E293B) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: widget.isDark ? Colors.white12 : Colors.grey.shade200,
+        ),
+      ),
+      tooltip: 'More actions',
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: _isHovered
+                ? color.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _isHovered
+                  ? color.withValues(alpha: 0.3)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.ellipsis, size: 18, color: color),
+              const SizedBox(width: 8),
+              Text(
+                'More',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WhatsAppMessageDialog extends StatefulWidget {
+  final InquiryModel lead;
+  final String initialMessage;
+  final Function(List<String> selectedPhones, String message) onSend;
+
+  const _WhatsAppMessageDialog({
+    required this.lead,
+    required this.initialMessage,
+    required this.onSend,
+  });
+
+  @override
+  State<_WhatsAppMessageDialog> createState() => _WhatsAppMessageDialogState();
+}
+
+class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
+  late TextEditingController _msgCtrl;
+  late Set<String> _selectedPhones;
+
+  @override
+  void initState() {
+    super.initState();
+    _msgCtrl = TextEditingController(text: widget.initialMessage);
+    final contacts = widget.lead.contacts;
+    if (contacts.isNotEmpty) {
+      _selectedPhones = {
+        contacts.firstWhere((c) => c.isPrimary, orElse: () => contacts.first).phoneNumber,
+      };
+    } else if (widget.lead.clientPhone.isNotEmpty) {
+      _selectedPhones = {widget.lead.clientPhone};
+    } else {
+      _selectedPhones = {};
+    }
+  }
+
+  @override
+  void dispose() {
+    _msgCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final contacts = widget.lead.contacts;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      child: Container(
+        width: 480,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF25D366).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Send WhatsApp Message',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Client: ${widget.lead.clientName}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white60 : Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(LucideIcons.x, size: 18),
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            // Contacts selection (if multiple contacts exist)
+            if (contacts.length > 1) ...[
+              Text(
+                'SELECT RECIPIENT NUMBER(S)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                  color: isDark ? Colors.white54 : Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Material(
+                color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  constraints: const BoxConstraints(maxHeight: 140),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: contacts.map((c) {
+                      final isSel = _selectedPhones.contains(c.phoneNumber);
+                      return CheckboxListTile(
+                        value: isSel,
+                        activeColor: const Color(0xFF25D366),
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                        title: Text(
+                          '${c.phoneNumber}${c.isPrimary ? " (Primary)" : ""}',
+                          style: TextStyle(
+                            fontWeight: c.isPrimary ? FontWeight.bold : FontWeight.normal,
+                            fontSize: 13,
+                          ),
+                        ),
+                        subtitle: c.contactName != null ? Text(c.contactName!, style: const TextStyle(fontSize: 11.5)) : null,
+                        onChanged: (val) {
+                          setState(() {
+                            if (val == true) {
+                              _selectedPhones.add(c.phoneNumber);
+                            } else {
+                              _selectedPhones.remove(c.phoneNumber);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+            ] else if (_selectedPhones.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF25D366).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.phone, size: 14, color: Color(0xFF25D366)),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Recipient: ${_selectedPhones.first}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF25D366),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            // Message Editor
+            Text(
+              'MESSAGE TEXT',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+                color: isDark ? Colors.white54 : Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+              ),
+              child: TextField(
+                controller: _msgCtrl,
+                minLines: 3,
+                maxLines: 6,
+                keyboardType: TextInputType.multiline,
+                style: const TextStyle(fontSize: 13.5, height: 1.45),
+                decoration: InputDecoration(
+                  hintText: 'Type your message...',
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white30 : Colors.grey.shade400,
+                  ),
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Action Buttons
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 10),
+                ElevatedButton.icon(
+                  onPressed: _selectedPhones.isEmpty || _msgCtrl.text.trim().isEmpty
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                          widget.onSend(_selectedPhones.toList(), _msgCtrl.text.trim());
+                        },
+                  icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 15),
+                  label: const Text('Send WhatsApp Message'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF25D366),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+

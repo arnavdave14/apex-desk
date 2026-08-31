@@ -21,6 +21,7 @@ from dataclasses import dataclass, field as dc_field
 from typing import List, Optional, Tuple, Dict, Any
 
 from PIL import Image, ImageEnhance, ImageFilter
+# pyrefly: ignore [missing-import]
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 HAS_TESSERACT = False
 try:
+    # pyrefly: ignore [missing-import]
     import pytesseract
+    # pyrefly: ignore [missing-import]
     from pytesseract import Output
     HAS_TESSERACT = True
     # Common Windows install paths
@@ -49,6 +52,7 @@ except ImportError:
     logger.info("pytesseract not installed. Will fall back to winocr.")
 
 try:
+    # pyrefly: ignore [missing-import]
     import cv2
     HAS_OPENCV = True
 except ImportError:
@@ -56,10 +60,12 @@ except ImportError:
     logger.info("OpenCV not installed. Preprocessing will use Pillow only.")
 
 try:
+    # pyrefly: ignore [missing-import]
     import pymupdf as fitz  # PyMuPDF
     HAS_PYMUPDF = True
 except ImportError:
     try:
+        # pyrefly: ignore [missing-import]
         import fitz
         HAS_PYMUPDF = True
     except ImportError:
@@ -289,6 +295,7 @@ class TesseractRunner:
         global HAS_TESSERACT
         if not HAS_TESSERACT:
             try:
+                # pyrefly: ignore [missing-import]
                 import pytesseract
                 HAS_TESSERACT = True
             except ImportError:
@@ -319,7 +326,9 @@ class TesseractRunner:
             return OcrResult(words=[], page=page, preprocessing_variant=preprocessing_variant)
 
         try:
+            # pyrefly: ignore [missing-import]
             import pytesseract
+            # pyrefly: ignore [missing-import]
             from pytesseract import Output
             img_rgb = img.convert("RGB")
             iw, ih = img_rgb.size
@@ -377,6 +386,7 @@ class WinOcrRunner:
         preprocessing_variant: str = "winocr"
     ) -> OcrResult:
         try:
+            # pyrefly: ignore [missing-import]
             import winocr
             img_rgb = img.convert("RGB")
             iw, ih = img_rgb.size
@@ -495,6 +505,7 @@ class PdfRasterizer:
     @classmethod
     def rasterize_page(cls, pdf_path: str, page_index: int = 0, dpi: int = DEFAULT_DPI) -> Optional[Image.Image]:
         try:
+            # pyrefly: ignore [missing-import]
             import fitz
             doc = fitz.open(pdf_path)
             if page_index >= len(doc):
@@ -515,6 +526,7 @@ class PdfRasterizer:
     @classmethod
     def get_page_count(cls, pdf_path: str) -> int:
         try:
+            # pyrefly: ignore [missing-import]
             import fitz
             doc = fitz.open(pdf_path)
             count = len(doc)
@@ -526,6 +538,7 @@ class PdfRasterizer:
     @classmethod
     def page_has_text(cls, pdf_path: str, page_index: int, min_chars: int = 80) -> bool:
         try:
+            # pyrefly: ignore [missing-import]
             import fitz
             doc = fitz.open(pdf_path)
             if page_index >= len(doc):
@@ -607,38 +620,6 @@ class OcrEngine:
             return win_res
             
         return OcrResult(words=[], page=page, preprocessing_variant="unavailable")
-
-        # Fast path: good quality
-        if avg_conf >= 0.75 and not missing_fields and required_field_count == 0:
-            return result_a
-
-        # Moderate: add contrast + adaptive threshold
-        results = [result_a]
-        results.append(TesseractRunner.run(
-            ImagePreprocessor.variant_b_contrast(img), page=page,
-            preprocessing_variant="contrast"
-        ))
-        results.append(TesseractRunner.run(
-            ImagePreprocessor.variant_d_adaptive_threshold(img), page=page,
-            preprocessing_variant="adaptive_threshold"
-        ))
-
-        # Poor: run all
-        if avg_conf < 0.55 or word_count < 5:
-            results.append(TesseractRunner.run(
-                ImagePreprocessor.variant_c_denoise(img), page=page,
-                preprocessing_variant="denoise"
-            ))
-            results.append(TesseractRunner.run(
-                ImagePreprocessor.variant_e_upscaled(img), page=page,
-                preprocessing_variant="upscaled"
-            ))
-            results.append(TesseractRunner.run(
-                ImagePreprocessor.variant_f_deskewed(img), page=page,
-                preprocessing_variant="deskewed"
-            ))
-
-        return OcrConsensus.merge_results(results)
 
     @classmethod
     def ocr_image_path(cls, image_path: str, page: int = 1, adaptive: bool = True) -> OcrResult:

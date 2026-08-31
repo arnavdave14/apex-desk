@@ -7,6 +7,20 @@ import 'sidebar_header.dart';
 import 'sidebar_menu_item.dart';
 import '../../providers/notification_provider.dart';
 
+class SidebarNavigationItem {
+  final String title;
+  final IconData icon;
+  final String route;
+  final int? badgeCount;
+
+  SidebarNavigationItem({
+    required this.title,
+    required this.icon,
+    required this.route,
+    this.badgeCount,
+  });
+}
+
 class SidebarContainer extends ConsumerWidget {
   final bool isCollapsed;
   final bool isDark;
@@ -15,6 +29,9 @@ class SidebarContainer extends ConsumerWidget {
   final String companyTagline;
   final String logoUrl;
   final VoidCallback onToggle;
+  final List<SidebarNavigationItem>? items;
+  final int? activeIndex;
+  final VoidCallback? onLogoutTap;
 
   const SidebarContainer({
     super.key,
@@ -25,6 +42,9 @@ class SidebarContainer extends ConsumerWidget {
     required this.companyTagline,
     required this.logoUrl,
     required this.onToggle,
+    this.items,
+    this.activeIndex,
+    this.onLogoutTap,
   });
 
   static const _kAccent = Color(0xFF6366F1);
@@ -36,60 +56,6 @@ class SidebarContainer extends ConsumerWidget {
     final isLightModeSidebar = !isDark;
     
     final unreadCount = ref.watch(notificationProvider).where((n) => !n.isRead).length;
-
-    final navItems = [
-      {
-        'title': 'Dashboard',
-        'route': '/admin',
-        'icon': LucideIcons.layoutDashboard,
-      },
-      {
-        'title': 'Employees',
-        'route': '/admin/employees',
-        'icon': LucideIcons.users,
-      },
-      {'title': 'Leads', 'route': '/admin/leads', 'icon': LucideIcons.userPlus},
-      {
-        'title': 'Projects',
-        'route': '/admin/projects',
-        'icon': LucideIcons.folder,
-      },
-      {
-        'title': 'Attendance',
-        'route': '/admin/attendance',
-        'icon': LucideIcons.clock,
-      },
-      {
-        'title': 'Leave Requests',
-        'route': '/admin/leave-requests',
-        'icon': LucideIcons.calendarDays,
-      },
-      {
-        'title': 'Payments',
-        'route': '/admin/payments',
-        'icon': LucideIcons.banknote,
-      },
-      {
-        'title': 'Reports',
-        'route': '/admin/reports',
-        'icon': LucideIcons.barChart2,
-      },
-      {
-        'title': 'Notifications',
-        'route': '/admin/notifications',
-        'icon': LucideIcons.bell,
-      },
-      {
-        'title': 'Settings',
-        'route': '/admin/settings',
-        'icon': LucideIcons.settings,
-      },
-      {
-        'title': 'Documents',
-        'route': '/admin/documents',
-        'icon': LucideIcons.fileStack,
-      },
-    ];
 
     final sidebarTextColor = isLightModeSidebar ? const Color(0xFF0F172A) : Colors.white;
     final sidebarSubtleColor = isLightModeSidebar ? const Color(0xFF64748B) : Colors.white70;
@@ -126,8 +92,24 @@ class SidebarContainer extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           (() {
-            final activeIndex = navItems.indexWhere((item) {
-              final route = item['route'] as String;
+            final adminNavItems = [
+              SidebarNavigationItem(title: 'Dashboard', route: '/admin', icon: LucideIcons.layoutDashboard),
+              SidebarNavigationItem(title: 'Employees', route: '/admin/employees', icon: LucideIcons.users),
+              SidebarNavigationItem(title: 'Leads', route: '/admin/leads', icon: LucideIcons.userPlus),
+              SidebarNavigationItem(title: 'Projects', route: '/admin/projects', icon: LucideIcons.folder),
+              SidebarNavigationItem(title: 'Attendance', route: '/admin/attendance', icon: LucideIcons.clock),
+              SidebarNavigationItem(title: 'Leave Requests', route: '/admin/leave-requests', icon: LucideIcons.calendarDays),
+              SidebarNavigationItem(title: 'Payments', route: '/admin/payments', icon: LucideIcons.banknote),
+              SidebarNavigationItem(title: 'Reports', route: '/admin/reports', icon: LucideIcons.barChart2),
+              SidebarNavigationItem(title: 'Notifications', route: '/admin/notifications', icon: LucideIcons.bell, badgeCount: unreadCount),
+              SidebarNavigationItem(title: 'Settings', route: '/admin/settings', icon: LucideIcons.settings),
+              SidebarNavigationItem(title: 'Documents', route: '/admin/documents', icon: LucideIcons.fileStack),
+            ];
+
+            final currentItems = items ?? adminNavItems;
+
+            final calculatedActiveIndex = activeIndex ?? currentItems.indexWhere((item) {
+              final route = item.route;
               if (route == '/admin') {
                 return currentPath == '/admin' || currentPath == '/admin/';
               }
@@ -145,11 +127,11 @@ class SidebarContainer extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Stack(
                   children: [
-                    if (activeIndex >= 0)
+                    if (calculatedActiveIndex >= 0)
                       AnimatedPositioned(
                         duration: const Duration(milliseconds: 250),
                         curve: Curves.easeOutCubic,
-                        top: activeIndex * 41.0 + 1.5,
+                        top: calculatedActiveIndex * 41.0 + 1.5,
                         left: 0,
                         right: 0,
                         height: 38,
@@ -165,13 +147,13 @@ class SidebarContainer extends ConsumerWidget {
                         ),
                       ),
                     Column(
-                      children: List.generate(navItems.length, (index) {
-                        final item = navItems[index];
-                        final route = item['route'] as String;
-                        final title = item['title'] as String;
-                        final icon = item['icon'] as IconData;
+                      children: List.generate(currentItems.length, (index) {
+                        final item = currentItems[index];
+                        final route = item.route;
+                        final title = item.title;
+                        final icon = item.icon;
 
-                        final bool isActive = index == activeIndex;
+                        final bool isActive = index == calculatedActiveIndex;
 
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 1.5),
@@ -183,7 +165,7 @@ class SidebarContainer extends ConsumerWidget {
                             accent: _kAccent,
                             onTap: () => context.go(route),
                             isLightMode: isLightModeSidebar,
-                            badgeCount: title == 'Notifications' ? unreadCount : null,
+                            badgeCount: item.badgeCount,
                           ),
                         );
                       }),
@@ -202,7 +184,7 @@ class SidebarContainer extends ConsumerWidget {
               isActive: false,
               isCollapsed: isCollapsed,
               accent: const Color(0xFFEF4444),
-              onTap: () => showAdminLogoutDialog(context),
+              onTap: onLogoutTap ?? () => showAdminLogoutDialog(context),
               titleColor: const Color(0xFFEF4444),
               isLightMode: isLightModeSidebar,
             ),

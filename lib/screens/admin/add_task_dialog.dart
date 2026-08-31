@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 
 import '../../theme/app_colors.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../providers/project_task_provider.dart';
 import 'admin_employees_screen.dart' show employeesProvider;
 
@@ -143,57 +144,29 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: activeEmployee,
-                        decoration: InputDecoration(
-                          labelText: 'Assign To',
-                          prefixIcon: const Icon(
-                            LucideIcons.userPlus,
-                            size: 18,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 14,
-                          ),
-                        ),
-                        items: employeeNames
-                            .map(
-                              (e) => DropdownMenuItem(
-                                value: e,
-                                child: Text(e, overflow: TextOverflow.ellipsis),
-                              ),
-                            )
-                            .toList(),
+                      child: CustomOverlayDropdown<String>(
+                        label: 'Assign To',
+                        value: activeEmployee,
+                        items: employeeNames,
+                        itemLabel: (e) => e,
+                        prefixIcon: LucideIcons.userPlus,
+                        isDark: Theme.of(context).brightness == Brightness.dark,
                         onChanged: (v) {
-                          if (v != null) setState(() => _selectedEmployee = v);
+                          setState(() => _selectedEmployee = v);
                         },
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _selectedPriority,
-                        decoration: InputDecoration(
-                          labelText: 'Priority',
-                          prefixIcon: const Icon(LucideIcons.flag, size: 18),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 14,
-                          ),
-                        ),
-                        items: ['Low', 'Medium', 'High']
-                            .map(
-                              (p) => DropdownMenuItem(value: p, child: Text(p)),
-                            )
-                            .toList(),
+                      child: CustomOverlayDropdown<String>(
+                        label: 'Priority',
+                        value: _selectedPriority,
+                        items: const ['Low', 'Medium', 'High'],
+                        itemLabel: (p) => p,
+                        prefixIcon: LucideIcons.flag,
+                        isDark: Theme.of(context).brightness == Brightness.dark,
                         onChanged: (v) {
-                          if (v != null) setState(() => _selectedPriority = v);
+                          setState(() => _selectedPriority = v);
                         },
                       ),
                     ),

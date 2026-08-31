@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../../providers/employees_provider.dart';
 import '../../../providers/activity_log_provider.dart';
 import '../../../providers/notification_provider.dart';
+import '../../common/custom_overlay_dropdown.dart';
 
 Future<void> showAddEmployeeDialog(BuildContext context) async {
   return showGeneralDialog<void>(
@@ -189,30 +190,21 @@ class _AddEmployeeDialogContentState
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _department,
-                        decoration: const InputDecoration(
-                          labelText: 'Department',
-                          border: OutlineInputBorder(),
-                        ),
-                        items:
-                            [
-                                  'Engineering',
-                                  'Design',
-                                  'Sales',
-                                  'HR',
-                                  'Marketing',
-                                  'Finance',
-                                ]
-                                .map(
-                                  (d) => DropdownMenuItem(
-                                    value: d,
-                                    child: Text(d),
-                                  ),
-                                )
-                                .toList(),
+                      child: CustomOverlayDropdown<String>(
+                        label: 'Department',
+                        value: _department,
+                        isDark: Theme.of(context).brightness == Brightness.dark,
+                        items: const [
+                          'Engineering',
+                          'Design',
+                          'Sales',
+                          'HR',
+                          'Marketing',
+                          'Finance',
+                        ],
+                        itemLabel: (d) => d,
                         onChanged: (val) {
-                          if (val != null) setState(() => _department = val);
+                          setState(() => _department = val);
                         },
                       ),
                     ),

@@ -26,6 +26,7 @@ from .ocr_engine import OcrWord, OcrResult
 logger = logging.getLogger(__name__)
 
 try:
+    # pyrefly: ignore [missing-import]
     from rapidfuzz import fuzz
     HAS_RAPIDFUZZ = True
 except ImportError:

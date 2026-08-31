@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../widgets/premium/premium_filter_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/premium/premium_search_field.dart';
-import '../../widgets/premium/premium_filter_dropdown.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/premium/premium_data_table.dart';
 
 import '../../utils/workspace_utils.dart';
@@ -1212,20 +1213,13 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     void Function(String?) onChanged,
     IconData icon,
   ) {
-    return DropdownButtonFormField<String>(
-      initialValue: value,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, size: 18),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-      ),
-      items: items
-          .map((i) => DropdownMenuItem(value: i, child: Text(i)))
-          .toList(),
+    return CustomOverlayDropdown<String>(
+      label: label,
+      value: value,
+      items: items,
+      itemLabel: (i) => i,
+      prefixIcon: icon,
+      isDark: Theme.of(context).brightness == Brightness.dark,
       onChanged: onChanged,
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/salary_breakdown.dart';
 import '../theme/app_colors.dart';
+import 'common/custom_overlay_dropdown.dart';
 import '../theme/glass_styles.dart';
 
 import '../screens/admin/admin_employees_screen.dart';
@@ -398,15 +399,15 @@ class _SalaryListDialogState extends ConsumerState<SalaryListDialog> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedStatus,
-                    items: statuses
-                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                        .toList(),
+                  CustomOverlayDropdown<String>(
+                    label: 'Status',
+                    value: selectedStatus,
+                    items: statuses,
+                    itemLabel: (s) => s,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
                     onChanged: (val) {
-                      if (val != null) setState(() => selectedStatus = val);
+                      setState(() => selectedStatus = val);
                     },
-                    decoration: const InputDecoration(labelText: 'Status'),
                   ),
                 ],
               ),

@@ -42,6 +42,32 @@ class AdminLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
 }
 
 final adminLeavesProvider =
-    AsyncNotifierProvider<AdminLeavesNotifier, List<LeaveRequestModel>>(() {
+    AsyncNotifierProvider.autoDispose<AdminLeavesNotifier, List<LeaveRequestModel>>(() {
   return AdminLeavesNotifier();
+});
+
+class EmployeeLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
+  @override
+  Future<List<LeaveRequestModel>> build() async {
+    return _fetch();
+  }
+
+  Future<List<LeaveRequestModel>> _fetch() async {
+    final service = ref.read(leaveServiceProvider);
+    return service.getEmployeeLeaveRequests();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() => _fetch());
+  }
+
+  void addLeave(LeaveRequestModel leave) {
+    state = state.whenData((leaves) => [leave, ...leaves]);
+  }
+}
+
+final employeeLeavesProvider =
+    AsyncNotifierProvider.autoDispose<EmployeeLeavesNotifier, List<LeaveRequestModel>>(() {
+  return EmployeeLeavesNotifier();
 });

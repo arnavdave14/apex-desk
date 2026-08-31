@@ -124,6 +124,26 @@ class InquiryService {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // Toggle Employee Visibility (Admin Only)
+  // ─────────────────────────────────────────────────────────────
+  Future<bool> toggleVisibility(String id, bool isVisible) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.patch(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id/visibility'),
+        headers: _authHeaders(token),
+        body: jsonEncode({'is_visible_to_employee': isVisible}),
+      );
+      ApiConfig.checkRevokedSession(response);
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('InquiryService.toggleVisibility error: $e');
+      return false;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // Confirm inquiry (shortcut for status = Confirmed)
   // ─────────────────────────────────────────────────────────────
   Future<InquiryModel?> confirmInquiry(String id) async {

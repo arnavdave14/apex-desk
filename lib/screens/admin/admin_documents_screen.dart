@@ -1934,10 +1934,8 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
       if (mounted && data != null) {
         setState(() {
           _ocrWords = (data['words'] as List?)?.map((w) => Map<String, dynamic>.from(w)).toList() ?? [];
-          _ocrImgWidth = ((data['image_width'] ?? data['width']) as num?)?.toInt() ?? 1200;
-          _ocrImgHeight = ((data['image_height'] ?? data['height']) as num?)?.toInt() ?? 1600;
-          if (_ocrImgWidth == 0) _ocrImgWidth = 1200;
-          if (_ocrImgHeight == 0) _ocrImgHeight = 1600;
+          _ocrImgWidth = data['width'] ?? 0;
+          _ocrImgHeight = data['height'] ?? 0;
         });
       }
     } catch (e) {
@@ -2310,6 +2308,75 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     return highlightBars;
   }
 
+  void _copySelectedText() {
+    if (_selectedWordIndices.isEmpty) return;
+    final sortedIndices = _selectedWordIndices.toList()
+      ..sort((a, b) {
+        final wa = _ocrWords[a];
+        final wb = _ocrWords[b];
+        final la = (wa['line_id'] as num?)?.toInt() ?? 0;
+        final lb = (wb['line_id'] as num?)?.toInt() ?? 0;
+        if (la != lb) return la.compareTo(lb);
+        final xa = (wa['x'] as num).toDouble();
+        final xb = (wb['x'] as num).toDouble();
+        return xa.compareTo(xb);
+      });
+    final fullText = sortedIndices
+        .map((i) => (_ocrWords[i]['text'] as String? ?? '').trim())
+        .where((s) => s.isNotEmpty)
+        .join(' ');
+    if (fullText.isNotEmpty) {
+      Clipboard.setData(ClipboardData(text: fullText));
+      _showCopyToast(fullText);
+      setState(() {
+        _selectedWordIndices.clear();
+      });
+    }
+  }
+
+  String _getFormattedOcrText() {
+    if (_ocrWords.isNotEmpty) {
+      final Map<int, List<Map<String, dynamic>>> lineGroups = {};
+      for (final w in _ocrWords) {
+        final lineId = (w['line_id'] as num?)?.toInt() ?? 0;
+        lineGroups.putIfAbsent(lineId, () => []).add(w);
+      }
+
+      final sortedLineIds = lineGroups.keys.toList()..sort();
+      final List<String> formattedLines = [];
+      double? prevY;
+      double? prevH;
+
+      for (final lid in sortedLineIds) {
+        final words = lineGroups[lid]!;
+        words.sort((a, b) => ((a['x'] as num).toDouble()).compareTo((b['x'] as num).toDouble()));
+
+        final lineStr = words.map((w) => (w['text'] as String? ?? '').trim()).where((s) => s.isNotEmpty).join(' ');
+        if (lineStr.isEmpty) continue;
+
+        final currentY = (words.first['y'] as num).toDouble();
+        final currentH = (words.first['h'] as num).toDouble();
+
+        if (prevY != null && prevH != null) {
+          final gap = currentY - (prevY + prevH);
+          if (gap > prevH * 0.70) {
+            formattedLines.add('');
+          }
+        }
+
+        formattedLines.add(lineStr);
+        prevY = currentY;
+        prevH = currentH;
+      }
+      return formattedLines.join('\n');
+    }
+
+    if (_currentDoc.rawOcrText.isNotEmpty) {
+      return _currentDoc.rawOcrText;
+    }
+    return '(No OCR text extracted)';
+  }
+
   Widget _buildDocumentPreview(bool isDark) {
     if (_loadingBytes) {
       return Center(
@@ -2367,97 +2434,80 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
         ? (_ocrImgWidth / _ocrImgHeight)
         : (1241.0 / 1754.0);
 
-    return ClipRect(
-      child: Container(
-        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              transformationController: _transformCtrl,
-              minScale: 0.5,
-              maxScale: 5.0,
-              panEnabled: !_enableSelectableOverlay,
-              scaleEnabled: true,
-              boundaryMargin: const EdgeInsets.all(100),
-              onInteractionUpdate: (_) {
-                final currentScale = _transformCtrl.value.getMaxScaleOnAxis();
-                if ((currentScale - _zoom).abs() > 0.05) {
-                  setState(() => _zoom = currentScale);
-                }
-              },
-              child: Center(
-                child: Container(
-                  margin: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15),
-                        blurRadius: 20,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: AspectRatio(
-                      aspectRatio: docAspectRatio,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.memory(
-                            _docBytes!,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.high,
-                            errorBuilder: (ctx, _, __) => _buildPdfFallback(isDark),
-                          ),
-                          if (_enableSelectableOverlay && _ocrWords.isNotEmpty && hasDimensions)
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final renderW = constraints.maxWidth;
-                                final renderH = constraints.maxHeight;
-                                final scaleX = renderW / _ocrImgWidth;
-                                final scaleY = renderH / _ocrImgHeight;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            HardwareKeyboard.instance.isControlPressed &&
+            event.logicalKey == LogicalKeyboardKey.keyC) {
+          if (_selectedWordIndices.isNotEmpty) {
+            _copySelectedText();
+            return KeyEventResult.handled;
+          }
+        }
+        return KeyEventResult.ignored;
+      },
+      child: ClipRect(
+        child: Container(
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                transformationController: _transformCtrl,
+                minScale: 0.5,
+                maxScale: 5.0,
+                panEnabled: !_enableSelectableOverlay,
+                scaleEnabled: true,
+                boundaryMargin: const EdgeInsets.all(100),
+                onInteractionUpdate: (_) {
+                  final currentScale = _transformCtrl.value.getMaxScaleOnAxis();
+                  if ((currentScale - _zoom).abs() > 0.05) {
+                    setState(() => _zoom = currentScale);
+                  }
+                },
+                child: Center(
+                  child: Container(
+                    margin: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15),
+                          blurRadius: 20,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: AspectRatio(
+                        aspectRatio: docAspectRatio,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.memory(
+                              _docBytes!,
+                              fit: BoxFit.fill,
+                              filterQuality: FilterQuality.high,
+                              errorBuilder: (ctx, _, __) => _buildPdfFallback(isDark),
+                            ),
+                            if (_enableSelectableOverlay && _ocrWords.isNotEmpty && hasDimensions)
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final renderW = constraints.maxWidth;
+                                  final renderH = constraints.maxHeight;
+                                  final scaleX = renderW / _ocrImgWidth;
+                                  final scaleY = renderH / _ocrImgHeight;
 
-                                return MouseRegion(
-                                  cursor: SystemMouseCursors.text,
-                                  child: Listener(
-                                    behavior: HitTestBehavior.opaque,
-                                    onPointerDown: (event) {
-                                      _dragStartPos = event.localPosition;
-                                      _startWordIndex = null;
-                                      final pos = event.localPosition;
+                                  return MouseRegion(
+                                    cursor: SystemMouseCursors.text,
+                                    child: Listener(
+                                      behavior: HitTestBehavior.opaque,
+                                      onPointerDown: (event) {
+                                        _dragStartPos = event.localPosition;
+                                        _startWordIndex = null;
+                                        final pos = event.localPosition;
 
-                                      for (int i = 0; i < _ocrWords.length; i++) {
-                                        final w = _ocrWords[i];
-                                        final wx = (w['x'] as num).toDouble() * scaleX;
-                                        final wy = (w['y'] as num).toDouble() * scaleY;
-                                        final ww = (w['w'] as num).toDouble() * scaleX;
-                                        final wh = (w['h'] as num).toDouble() * scaleY;
-                                        final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
-                                        if (rect.contains(pos)) {
-                                          _startWordIndex = i;
-                                          setState(() {
-                                            _selectedWordIndices
-                                              ..clear()
-                                              ..add(i);
-                                          });
-                                          return;
-                                        }
-                                      }
-                                      if (_selectedWordIndices.isNotEmpty) {
-                                        setState(() => _selectedWordIndices.clear());
-                                      }
-                                    },
-                                    onPointerMove: (event) {
-                                      if (_dragStartPos == null) return;
-                                      final currentPos = event.localPosition;
-                                      final dist = (currentPos - _dragStartPos!).distance;
-                                      if (dist > 3) {
-                                        final dragRect = Rect.fromPoints(_dragStartPos!, currentPos);
-                                        final newSelected = <int>{};
-
-                                        int? currentHoverIndex;
                                         for (int i = 0; i < _ocrWords.length; i++) {
                                           final w = _ocrWords[i];
                                           final wx = (w['x'] as num).toDouble() * scaleX;
@@ -2465,101 +2515,144 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                           final ww = (w['w'] as num).toDouble() * scaleX;
                                           final wh = (w['h'] as num).toDouble() * scaleY;
                                           final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
-                                          if (rect.contains(currentPos)) {
-                                            currentHoverIndex = i;
-                                          }
-                                          if (dragRect.overlaps(rect)) {
-                                            newSelected.add(i);
+                                          if (rect.contains(pos)) {
+                                            _startWordIndex = i;
+                                            setState(() {
+                                              _selectedWordIndices
+                                                ..clear()
+                                                ..add(i);
+                                            });
+                                            return;
                                           }
                                         }
+                                        if (_selectedWordIndices.isNotEmpty) {
+                                          setState(() => _selectedWordIndices.clear());
+                                        }
+                                      },
+                                      onPointerMove: (event) {
+                                        if (_dragStartPos == null) return;
+                                        final currentPos = event.localPosition;
+                                        final dist = (currentPos - _dragStartPos!).distance;
+                                        if (dist > 3) {
+                                          final dragRect = Rect.fromPoints(_dragStartPos!, currentPos);
+                                          final newSelected = <int>{};
 
-                                        if (_startWordIndex != null && currentHoverIndex != null) {
-                                          final minIdx = _startWordIndex! < currentHoverIndex ? _startWordIndex! : currentHoverIndex;
-                                          final maxIdx = _startWordIndex! > currentHoverIndex ? _startWordIndex! : currentHoverIndex;
-                                          for (int i = minIdx; i <= maxIdx; i++) {
-                                            newSelected.add(i);
+                                          int? currentHoverIndex;
+                                          for (int i = 0; i < _ocrWords.length; i++) {
+                                            final w = _ocrWords[i];
+                                            final wx = (w['x'] as num).toDouble() * scaleX;
+                                            final wy = (w['y'] as num).toDouble() * scaleY;
+                                            final ww = (w['w'] as num).toDouble() * scaleX;
+                                            final wh = (w['h'] as num).toDouble() * scaleY;
+                                            final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
+                                            if (rect.contains(currentPos)) {
+                                              currentHoverIndex = i;
+                                            }
+                                            if (dragRect.overlaps(rect)) {
+                                              newSelected.add(i);
+                                            }
+                                          }
+
+                                          if (_startWordIndex != null && currentHoverIndex != null) {
+                                            final minIdx = _startWordIndex! < currentHoverIndex ? _startWordIndex! : currentHoverIndex;
+                                            final maxIdx = _startWordIndex! > currentHoverIndex ? _startWordIndex! : currentHoverIndex;
+                                            for (int i = minIdx; i <= maxIdx; i++) {
+                                              newSelected.add(i);
+                                            }
+                                          }
+
+                                          if (newSelected.isNotEmpty && !setEquals(newSelected, _selectedWordIndices)) {
+                                            setState(() {
+                                              _selectedWordIndices
+                                                ..clear()
+                                                ..addAll(newSelected);
+                                            });
                                           }
                                         }
-
-                                        if (newSelected.isNotEmpty && !setEquals(newSelected, _selectedWordIndices)) {
-                                          setState(() {
-                                            _selectedWordIndices
-                                              ..clear()
-                                              ..addAll(newSelected);
-                                          });
-                                        }
-                                      }
-                                    },
-                                    onPointerUp: (event) {
-                                      if (_selectedWordIndices.isNotEmpty) {
-                                        final sortedIndices = _selectedWordIndices.toList()
-                                          ..sort((a, b) {
-                                            final wa = _ocrWords[a];
-                                            final wb = _ocrWords[b];
-                                            final la = (wa['line_id'] as num?)?.toInt() ?? 0;
-                                            final lb = (wb['line_id'] as num?)?.toInt() ?? 0;
-                                            if (la != lb) return la.compareTo(lb);
-                                            final xa = (wa['x'] as num).toDouble();
-                                            final xb = (wb['x'] as num).toDouble();
-                                            return xa.compareTo(xb);
-                                          });
-                                        final fullText = sortedIndices
-                                            .map((i) => (_ocrWords[i]['text'] as String? ?? '').trim())
-                                            .where((s) => s.isNotEmpty)
-                                            .join(' ');
-                                        if (fullText.isNotEmpty) {
-                                          Clipboard.setData(ClipboardData(text: fullText));
-                                          _showCopyToast(fullText);
-                                        }
-                                      }
-                                      setState(() {
-                                        _dragStartPos = null;
-                                        _startWordIndex = null;
-                                      });
-                                    },
-                                    child: Stack(
-                                      children: _buildContinuousLineHighlights(scaleX, scaleY),
+                                      },
+                                      onPointerUp: (event) {
+                                        // Text remains selected & highlighted. Only copies when Ctrl+C or Copy button is pressed.
+                                        setState(() {
+                                          _dragStartPos = null;
+                                          _startWordIndex = null;
+                                        });
+                                      },
+                                      child: Stack(
+                                        children: _buildContinuousLineHighlights(scaleX, scaleY),
+                                      ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (_currentDoc.isPdf)
-              Positioned(
-                bottom: 12,
-                left: 16,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(LucideIcons.fileText, size: 12, color: Color(0xFFEF4444)),
-                      const SizedBox(width: 6),
-                      Text(
-                        'PDF Preview (Page 1)${_enableSelectableOverlay ? ' · Double-Tap/Drag to Copy Text' : ''}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white70 : Colors.black87,
+              if (_selectedWordIndices.isNotEmpty)
+                Positioned(
+                  bottom: 12,
+                  right: 16,
+                  child: Material(
+                    elevation: 6,
+                    borderRadius: BorderRadius.circular(20),
+                    color: const Color(0xFF2563EB),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _copySelectedText,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(LucideIcons.copy, size: 12, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${_selectedWordIndices.length} words · Press Ctrl+C to Copy',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-          ],
+              if (_currentDoc.isPdf)
+                Positioned(
+                  bottom: 12,
+                  left: 16,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.fileText, size: 12, color: Color(0xFFEF4444)),
+                        const SizedBox(width: 6),
+                        Text(
+                          'PDF Preview (Page 1)${_enableSelectableOverlay ? ' · Drag to Select Text (Ctrl+C to Copy)' : ''}',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2654,6 +2747,16 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
           const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
             if (hasUnsaved && !_isSaving) {
               _saveChanges();
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.keyC, control: true): () {
+            if (_selectedWordIndices.isNotEmpty) {
+              _copySelectedText();
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
+            if (_selectedWordIndices.isNotEmpty) {
+              _copySelectedText();
             }
           },
         },
@@ -2891,17 +2994,72 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                       ),
                                     ]),
                                   ),
-                                Expanded(child: SingleChildScrollView(
-                                  padding: const EdgeInsets.all(16),
-                                  child: SelectableText(
-                                    doc.rawOcrText.isEmpty ? '(No OCR text extracted)' : doc.rawOcrText,
-                                    style: TextStyle(
-                                      fontSize: 11 * _zoom,
-                                      fontFamily: 'monospace',
-                                      color: isDark ? AppColors.textSecondaryDark : AppColors.textPrimaryLight,
-                                    ),
+                                Expanded(
+                                  child: Builder(
+                                    builder: (context) {
+                                      final ocrText = _getFormattedOcrText();
+                                      return Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+                                              border: Border(
+                                                bottom: BorderSide(
+                                                  color: isDark ? Colors.white10 : Colors.black12,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                const Icon(LucideIcons.fileText, size: 13, color: AppColors.primary),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  _ocrWords.isNotEmpty
+                                                      ? '${_ocrWords.length} Words Extracted · Formatted Layout'
+                                                      : 'Raw OCR Content',
+                                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                                ),
+                                                const Spacer(),
+                                                FilledButton.icon(
+                                                  onPressed: ocrText.isNotEmpty && ocrText != '(No OCR text extracted)'
+                                                      ? () {
+                                                          Clipboard.setData(ClipboardData(text: ocrText));
+                                                          _showCopyToast('Full Document Text');
+                                                        }
+                                                      : null,
+                                                  icon: const Icon(LucideIcons.copy, size: 12),
+                                                  label: const Text('Copy Full Text', style: TextStyle(fontSize: 11)),
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor: AppColors.primary,
+                                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                    visualDensity: VisualDensity.compact,
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: SingleChildScrollView(
+                                              padding: const EdgeInsets.all(18),
+                                              child: SelectableText(
+                                                ocrText,
+                                                style: TextStyle(
+                                                  fontSize: (11.5 * _zoom).clamp(9.0, 24.0),
+                                                  height: 1.55,
+                                                  fontFamily: 'Consolas, monospace',
+                                                  color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
                                   ),
-                                )),
+                                ),
                               ])
                             : _buildDocumentPreview(isDark),
                       )),

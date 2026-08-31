@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/glass_styles.dart';
 import '../../animations/fade_slide_transition.dart';
-import '../../utils/firebase_stub.dart';
 import 'package:intl/intl.dart';
-import '../../providers/auth_provider.dart';
-
+import '../../providers/leave_provider.dart';
+import '../../models/leave_request_model.dart';
+import '../../services/leave_service.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 class LeaveScreen extends ConsumerStatefulWidget {
   const LeaveScreen({super.key});
 
@@ -59,20 +59,10 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('leave_requests')
-                          .where(
-                            'employeeId',
-                            isEqualTo: ref
-                                    .watch(currentUserProvider)
-                                    .value
-                                    ?.uid ??
-                                'EMP001',
-                          )
-                          .where('status', isEqualTo: 'Approved')
-                          .snapshots(),
-                      builder: (context, snapshot) {
+                    Consumer(
+                      builder: (context, ref, child) {
+                        final leavesAsync = ref.watch(employeeLeavesProvider);
+
                         // Define total allowances per type
                         const totalAllowances = {
                           'Casual Leave': 12,
@@ -87,20 +77,24 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                           'Earned Leave': 3,
                           'Unpaid Leave': 0,
                         };
-                        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+
+                        if (leavesAsync is AsyncData) {
+                          final docs = leavesAsync.value!;
                           usedCounts['Casual Leave'] = 0;
                           usedCounts['Sick Leave'] = 0;
                           usedCounts['Earned Leave'] = 0;
                           usedCounts['Unpaid Leave'] = 0;
-                          for (var doc in snapshot.data!.docs) {
-                            final data = doc.data();
-                            final type = data['leaveType'] as String? ?? '';
-                            final count = (data['numberOfDays'] ?? data['days'] ?? 1) as int;
-                            if (usedCounts.containsKey(type)) {
-                              usedCounts[type] = (usedCounts[type] ?? 0) + count;
+                          for (var leave in docs) {
+                            if (leave.status == 'Approved') {
+                              final type = leave.leaveType;
+                              final count = leave.totalDays.toInt();
+                              if (usedCounts.containsKey(type)) {
+                                usedCounts[type] = (usedCounts[type] ?? 0) + count;
+                              }
                             }
                           }
                         }
+
                         return Expanded(
                           child: Row(
                             children: [
@@ -149,16 +143,21 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
               ),
             ),
             const SizedBox(height: 32),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Apply Form
-                Expanded(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Apply Form
+                  Expanded(
                   child: FadeSlideTransition(
                     delay: const Duration(milliseconds: 200),
                     child: Container(
                       padding: const EdgeInsets.all(28),
-                      decoration: GlassStyles.containerDecoration(context),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.surfaceDark : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -182,27 +181,14 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedLeaveType,
-                            decoration: InputDecoration(
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                            ),
-                            items: _leaveTypes
-                                .map(
-                                  (t) => DropdownMenuItem(
-                                    value: t,
-                                    child: Text(t),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) =>
-                                setState(() => _selectedLeaveType = v!),
+                          CustomOverlayDropdown<String>(
+                            label: "",
+                            value: _selectedLeaveType,
+                            hint: "Select Leave Type",
+                            isDark: isDark,
+                            items: _leaveTypes,
+                            itemLabel: (t) => t,
+                            onChanged: (v) => setState(() => _selectedLeaveType = v),
                           ),
                           const SizedBox(height: 20),
                           Row(
@@ -299,7 +285,11 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                     delay: const Duration(milliseconds: 300),
                     child: Container(
                       padding: const EdgeInsets.all(28),
-                      decoration: GlassStyles.containerDecoration(context),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.surfaceDark : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -315,71 +305,40 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                                 ),
                           ),
                           const SizedBox(height: 20),
-                          StreamBuilder<QuerySnapshot>(
-                            stream: FirebaseFirestore.instance
-                                .collection('leave_requests')
-                                .where(
-                                  'employeeId',
-                                  isEqualTo: ref
-                                          .watch(currentUserProvider)
-                                          .value
-                                          ?.uid ??
-                                      'EMP001',
-                                )
-                                .snapshots(),
-                            builder: (context, snapshot) {
-                              if (snapshot.hasError) {
-                                return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 24),
-                                  child: Center(
-                                    child: Text("Error loading leave history"),
-                                  ),
-                                );
-                              }
-                              if (snapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return const Padding(
+                          Consumer(
+                            builder: (context, ref, child) {
+                              final leavesAsync = ref.watch(employeeLeavesProvider);
+                              return leavesAsync.when(
+                                data: (docs) {
+                                  if (docs.isEmpty) {
+                                    return const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 32),
+                                      child: Center(
+                                        child: Text("No leave history found"),
+                                      ),
+                                    );
+                                  }
+
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: docs.map((leave) => _historyItemFromModel(
+                                      context,
+                                      leave,
+                                      isDark,
+                                    )).toList(),
+                                  );
+                                },
+                                loading: () => const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 24),
                                   child: Center(
                                     child: CircularProgressIndicator(),
                                   ),
-                                );
-                              }
-
-                              final docs = snapshot.data?.docs.toList() ?? [];
-                              docs.sort((a, b) {
-                                final aData = a.data();
-                                final bData = b.data();
-                                final aTime = aData['createdAt'] as Timestamp?;
-                                final bTime = bData['createdAt'] as Timestamp?;
-                                if (aTime == null && bTime == null) return 0;
-                                if (aTime == null) return 1;
-                                if (bTime == null) return -1;
-                                return bTime.compareTo(aTime);
-                              });
-
-                              if (docs.isEmpty) {
-                                return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 32),
+                                ),
+                                error: (e, st) => Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 24),
                                   child: Center(
-                                    child: Text("No leave history found"),
+                                    child: Text("Error loading leave history: $e"),
                                   ),
-                                );
-                              }
-
-                              return SizedBox(
-                                height: 420, // Approx height for 4 cards
-                                child: ListView.builder(
-                                  shrinkWrap: true,
-                                  itemCount: docs.length,
-                                  itemBuilder: (context, index) {
-                                    final data = docs[index].data();
-                                    return _historyItemFromData(
-                                      context,
-                                      data,
-                                      isDark,
-                                    );
-                                  },
                                 ),
                               );
                             },
@@ -391,6 +350,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                 ),
               ],
             ),
+          ), // Closes SizedBox
           ],
         ),
       ),
@@ -407,20 +367,24 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   ) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: GlassStyles.containerDecoration(context),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(LucideIcons.calendarDays, color: color, size: 20),
+              child: Icon(LucideIcons.calendarDays, color: color, size: 16),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Text(
               type,
               style: TextStyle(
@@ -432,7 +396,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
             Text(
               "$balance",
               style: TextStyle(
-                fontSize: 28,
+                fontSize: 24,
                 fontWeight: FontWeight.bold,
                 color: color,
               ),
@@ -520,12 +484,12 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
     );
   }
 
-  Widget _historyItemFromData(
+  Widget _historyItemFromModel(
     BuildContext context,
-    Map<String, dynamic> data,
+    LeaveRequestModel leave,
     bool isDark,
   ) {
-    final status = data['status'] ?? 'Pending';
+    final status = leave.status;
     Color statusColor;
     if (status == 'Approved') {
       statusColor = AppColors.success;
@@ -535,31 +499,12 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
       statusColor = Colors.orange;
     }
 
-    DateTime? fromDate;
-    if (data['fromDate'] is Timestamp) {
-      fromDate = (data['fromDate'] as Timestamp).toDate();
-    } else if (data['fromDate'] is String) {
-      fromDate = DateTime.tryParse(data['fromDate']);
-    } else if (data['startDate'] is Timestamp) {
-      fromDate = (data['startDate'] as Timestamp).toDate();
-    } else if (data['startDate'] is String) {
-      fromDate = DateTime.tryParse(data['startDate']);
-    }
+    final fromDate = leave.fromDate;
+    final toDate = leave.toDate;
 
-    DateTime? toDate;
-    if (data['toDate'] is Timestamp) {
-      toDate = (data['toDate'] as Timestamp).toDate();
-    } else if (data['toDate'] is String) {
-      toDate = DateTime.tryParse(data['toDate']);
-    } else if (data['endDate'] is Timestamp) {
-      toDate = (data['endDate'] as Timestamp).toDate();
-    } else if (data['endDate'] is String) {
-      toDate = DateTime.tryParse(data['endDate']);
-    }
-
-    final fromStr = fromDate != null ? DateFormat('dd MMM').format(fromDate) : '';
-    final toStr = toDate != null ? DateFormat('dd MMM').format(toDate) : '';
-    final int days = (data['numberOfDays'] ?? data['days'] ?? (fromDate != null && toDate != null ? toDate.difference(fromDate).inDays + 1 : 1)) as int;
+    final fromStr = DateFormat('dd MMM').format(fromDate);
+    final toStr = DateFormat('dd MMM').format(toDate);
+    final int days = leave.totalDays.toInt();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -578,7 +523,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                data['leaveType'] ?? 'Leave',
+                leave.leaveType,
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
@@ -625,12 +570,23 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            "Reason: ${data['reason'] ?? ''}",
+            "Reason: ${leave.reason}",
             style: TextStyle(
               fontSize: 12,
               color: isDark ? Colors.white38 : Colors.black45,
             ),
           ),
+          if (status == 'Rejected' && leave.rejectionReason != null && leave.rejectionReason!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              "Rejection Note: ${leave.rejectionReason}",
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.error,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ]
         ],
       ),
     );
@@ -650,44 +606,18 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
     }
     setState(() => _isSubmitting = true);
 
-    final currentUserAsync = ref.read(currentUserProvider);
-    final user = currentUserAsync.value;
-    if (user == null) {
-      setState(() => _isSubmitting = false);
-      return;
-    }
-
     try {
-      final docRef = FirebaseFirestore.instance
-          .collection('leave_requests')
-          .doc();
-      await docRef.set({
-        'leaveId': docRef.id,
-        'employeeId': user.uid,
-        'employeeName': user.name,
-        'leaveType': _selectedLeaveType,
-        'fromDate': Timestamp.fromDate(_fromDate!),
-        'toDate': Timestamp.fromDate(_toDate!),
+      final days = _toDate!.difference(_fromDate!).inDays + 1;
+      
+      final payload = {
+        'leave_type': _selectedLeaveType,
+        'from_date': _fromDate!.toIso8601String(),
+        'to_date': _toDate!.toIso8601String(),
+        'total_days': days.toDouble(),
         'reason': _reasonCtrl.text.trim(),
-        'status': 'Pending',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      };
 
-      final notifRef = FirebaseFirestore.instance
-          .collection('notifications')
-          .doc();
-      await notifRef.set({
-        'notificationId': notifRef.id,
-        'type': 'leave',
-        'title': 'New Leave Request',
-        'message': '${user.name} applied for $_selectedLeaveType',
-        'employeeId': user.uid,
-        'employeeName': user.name,
-        'leaveId': docRef.id,
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      await LeaveService().createEmployeeLeaveRequest(payload);
 
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -702,6 +632,9 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           _fromDate = null;
           _toDate = null;
         });
+        
+        // Refresh the provider to update history and balance
+        ref.read(employeeLeavesProvider.notifier).refresh();
       }
     } catch (e) {
       if (mounted) {

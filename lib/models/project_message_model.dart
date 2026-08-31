@@ -17,6 +17,7 @@ class ProjectMessageModel {
   final String? replyToSender;
   final bool isEdited;
   final bool isDeleted;
+  final bool isRead;
   final DateTime createdAt;
   final DateTime? updatedAt;
   final bool isSending;
@@ -39,6 +40,7 @@ class ProjectMessageModel {
     this.replyToSender,
     this.isEdited = false,
     this.isDeleted = false,
+    this.isRead = false,
     required this.createdAt,
     this.updatedAt,
     this.isSending = false,
@@ -86,6 +88,7 @@ class ProjectMessageModel {
     String? replyToSender,
     bool? isEdited,
     bool? isDeleted,
+    bool? isRead,
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isSending,
@@ -108,6 +111,7 @@ class ProjectMessageModel {
       replyToSender: replyToSender ?? this.replyToSender,
       isEdited: isEdited ?? this.isEdited,
       isDeleted: isDeleted ?? this.isDeleted,
+      isRead: isRead ?? this.isRead,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isSending: isSending ?? this.isSending,
@@ -133,6 +137,7 @@ class ProjectMessageModel {
       replyToSender: json['reply_to_sender']?.toString(),
       isEdited: json['is_edited'] as bool? ?? false,
       isDeleted: json['is_deleted'] as bool? ?? false,
+      isRead: json['is_read'] as bool? ?? false,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.now(),
       updatedAt: json['updated_at'] != null
@@ -140,6 +145,7 @@ class ProjectMessageModel {
           : null,
     );
   }
+
 
   Map<String, dynamic> toJson() {
     return {

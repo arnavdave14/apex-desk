@@ -191,6 +191,36 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
               ),
             ),
 
+            // ─── Live Typing Indicator Banner ───
+            if (chatState.typingUsers.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+                color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 10,
+                      height: 10,
+                      child: CircularProgressIndicator(strokeWidth: 1.5, color: AppColors.primary),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${chatState.typingUsers.join(', ')} is typing...',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontStyle: FontStyle.italic,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
             // ─── Footer Composer ───
             ProjectChatComposer(
               isDark: isDark,
@@ -198,6 +228,7 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
               isSending: chatState.isSending,
               replyingTo: chatState.replyingTo,
               onCancelReply: () => chatNotifier.setReplyingTo(null),
+              onTyping: (isTyping) => chatNotifier.sendTyping(isTyping),
               onSend: ({
                 required String text,
                 String? attachmentPath,
@@ -231,6 +262,7 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
                 _scrollToBottom();
               },
             ),
+
           ],
         ),
       ),

@@ -3,18 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_colors.dart';
 import '../../models/project_task_model.dart';
+import '../../models/project_model.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/project_task_provider.dart';
-import '../../widgets/project_chat_panel.dart';
 import '../../widgets/project/project_chat_drawer.dart';
 import '../../providers/profile_provider.dart';
-import '../../theme/glass_styles.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../shared/project_documents_screen.dart';
 import '../../utils/workspace_utils.dart';
+import '../../widgets/project/project_kanban_board.dart';
 
 class EmployeeProjectDetailScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -26,12 +25,26 @@ class EmployeeProjectDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _EmployeeProjectDetailScreenState
-    extends ConsumerState<EmployeeProjectDetailScreen> {
+    extends ConsumerState<EmployeeProjectDetailScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();  
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Use the current logged in employee name from the profile provider
     final userProfile = ref.watch(profileProvider);
     final employeeName = userProfile.name.isNotEmpty
         ? userProfile.name
@@ -41,7 +54,28 @@ class _EmployeeProjectDetailScreenState
     final project = projects.where((p) => p.id == widget.projectId).firstOrNull;
 
     if (project == null) {
-      return const Center(child: Text('Project not found'));
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.folderX, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              const Text(
+                'Project not found or access restricted',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () => context.pop(),
+                icon: const Icon(LucideIcons.arrowLeft, size: 16),
+                label: const Text('Back to Projects'),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     final myTasks = ref.watch(
@@ -59,215 +93,29 @@ class _EmployeeProjectDetailScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Back + Header
-              Row(
-                children: [
-                  InkWell(
-                    onTap: () => context.pop(),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.white10
-                            : Colors.black.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        LucideIcons.arrowLeft,
-                        size: 20,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.textPrimaryLight,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          project.projectName,
-                          style: Theme.of(context).textTheme.headlineMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${project.clientName} · ${project.companyName}',
-                          style: TextStyle(
-                            color: isDark
-                                ? AppColors.textSecondaryDark
-                                : AppColors.textSecondaryLight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Project Chat button (top-right)
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    onPressed: () => showProjectChatDrawer(context, project),
-                    icon: const Icon(LucideIcons.messageSquare, size: 15),
-                    label: const Text(
-                      'Project Chat',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      elevation: 0,
-                    ),
-                  ),
-                  // Documents button (top-right)
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ProjectDocumentsScreen(
-                          projectId: project.id,
-                          projectName: project.projectName,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(LucideIcons.fileText, size: 15),
-                    label: const Text(
-                      'Documents',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+              // ── Header (Back + Title + Actions) ──
+              _buildHeader(context, isDark, project),
+              const SizedBox(height: 20),
 
-              // Project Info Cards (No Budget)
-              Row(
-                children: [
-                  _infoCard(
-                    'Status',
-                    project.status,
-                    _statusColor(project.status),
-                    LucideIcons.activity,
-                    isDark,
-                  ),
-                  const SizedBox(width: 12),
-                  _infoCard(
-                    'Deadline',
-                    DateFormat('d MMM yyyy').format(project.deadline),
-                    AppColors.warning,
-                    LucideIcons.calendar,
-                    isDark,
-                  ),
-                  const SizedBox(width: 12),
-                  _infoCard(
-                    'My Tasks',
-                    '${myTasks.length}',
-                    AppColors.info,
-                    LucideIcons.listChecks,
-                    isDark,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              ProjectChatPanel(
-                projectId: project.id,
-                projectName: project.projectName,
-              ),
-              const SizedBox(height: 24),
+              // ── Compact Summary Bar (4 Balanced Cards) ──
+              _buildSummaryBar(isDark, project, myTasks.length),
+              const SizedBox(height: 12),
 
-              if (myTasks.isEmpty)
-                _buildEmptyState()
-              else
-                SizedBox(
-                  height: 600,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildKanbanColumn(
-                          context,
-                          "Pending",
-                          myTasks
-                              .where(
-                                (t) =>
-                                    t.status == 'Pending' ||
-                                    t.status == 'OnHold',
-                              )
-                              .toList(),
-                          AppColors.warning,
-                          isDark,
-                        ),
-                        _buildKanbanColumn(
-                          context,
-                          "In Progress",
-                          myTasks
-                              .where(
-                                (t) =>
-                                    t.status == 'In Progress' ||
-                                    t.status == 'Running',
-                              )
-                              .toList(),
-                          AppColors.info,
-                          isDark,
-                        ),
-                        _buildKanbanColumn(
-                          context,
-                          "Review",
-                          myTasks
-                              .where(
-                                (t) =>
-                                    t.status == 'Review' ||
-                                    t.status == 'Ready for Review',
-                              )
-                              .toList(),
-                          AppColors.primary,
-                          isDark,
-                        ),
-                        _buildKanbanColumn(
-                          context,
-                          "Rework",
-                          myTasks.where((t) => t.status == 'Rework').toList(),
-                          const Color(0xFFF59E0B),
-                          isDark,
-                          isReworkColumn: true,
-                        ),
-                        _buildKanbanColumn(
-                          context,
-                          "Completed",
-                          myTasks
-                              .where(
-                                (t) =>
-                                    t.status == 'Completed' ||
-                                    t.status == 'Done' ||
-                                    t.status == 'Approved' ||
-                                    t.status == 'Rejected',
-                              )
-                              .toList(),
-                          AppColors.success,
-                          isDark,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              // ── Navigation Tabs ──
+              _buildTabBar(isDark, myTasks.length),
+              const SizedBox(height: 12),
+
+              // ── Tab Views ──
+              AnimatedBuilder(
+                animation: _tabController,
+                builder: (context, _) {
+                  if (_tabController.index == 0) {
+                    return _buildOverviewTab(context, isDark, project);
+                  } else {
+                    return _buildMyTasksTab(context, isDark, myTasks, employeeName);
+                  }
+                },
+              ),
             ],
           ),
         ),
@@ -275,201 +123,453 @@ class _EmployeeProjectDetailScreenState
     );
   }
 
-  Widget _buildKanbanColumn(
-    BuildContext context,
-    String title,
-    List<ProjectTask> tasks,
-    Color accentColor,
-    bool isDark, {
-    bool isReworkColumn = false,
-  }) {
-    return SizedBox(
-      width: 320,
-      child: FadeSlideTransition(
-        delay: const Duration(milliseconds: 200),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 6),
-          padding: const EdgeInsets.all(16),
-          decoration: GlassStyles.containerDecoration(context).copyWith(
-            color: isDark
-                ? AppColors.surfaceDark.withValues(alpha: 0.5)
-                : AppColors.backgroundLight.withValues(alpha: 0.5),
+  // ─── Header Widget ──────────────────────────────────────────
+  Widget _buildHeader(BuildContext context, bool isDark, ProjectModel project) {
+    return Row(
+      children: [
+        InkWell(
+          onTap: () => context.pop(),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white10
+                  : Colors.black.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              LucideIcons.arrowLeft,
+              size: 20,
+              color: isDark ? Colors.white : AppColors.textPrimaryLight,
+            ),
           ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: accentColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: isDark
-                              ? Colors.white
-                              : AppColors.textPrimaryLight,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      "${tasks.length}",
-                      style: TextStyle(
-                        color: accentColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                project.projectName,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 16),
-              Expanded(
-                child: ListView.separated(
-                  itemCount: tasks.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final task = tasks[index];
-                    if (isReworkColumn) {
-                      return GestureDetector(
-                        onTap: () => _showReworkConfirmDialog(context, task),
-                        child: _buildTaskCard(
-                          task,
-                          isDark,
-                          overrideColor: const Color(0xFFF59E0B),
-                        ),
-                      );
-                    }
-                    return _buildTaskCard(task, isDark);
-                  },
+              const SizedBox(height: 4),
+              Text(
+                '${project.clientName} · ${project.companyName}',
+                style: TextStyle(
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight,
                 ),
               ),
             ],
           ),
         ),
-      ),
+        // Project Chat button
+        TextButton.icon(
+          onPressed: () => showProjectChatDrawer(context, project),
+          icon: const Icon(LucideIcons.messageSquare, size: 15),
+          label: const Text(
+            'Project Chat',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            shape: const StadiumBorder(),
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Documents button
+        OutlinedButton.icon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ProjectDocumentsScreen(
+                projectId: project.id,
+                projectName: project.projectName,
+              ),
+            ),
+          ),
+          icon: const Icon(LucideIcons.fileText, size: 15),
+          label: const Text(
+            'Documents',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            shape: const StadiumBorder(),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _infoCard(
-    String label,
-    String value,
-    Color color,
-    IconData icon,
-    bool isDark,
-  ) {
+  // ─── Summary Bar (4 Balanced Cards) ─────────────────────────
+  Widget _buildSummaryBar(bool isDark, ProjectModel project, int myTaskCount) {
+    final statusColor = _statusColor(project.status);
+    final progress = project.calculatedProgress;
+
+    return Row(
+      children: [
+        _statCard(
+          label: 'Status',
+          value: project.status,
+          color: statusColor,
+          icon: LucideIcons.activity,
+          isDark: isDark,
+        ),
+        const SizedBox(width: 12),
+        _statCard(
+          label: 'Deadline',
+          value: DateFormat('d MMM yyyy').format(project.deadline),
+          color: AppColors.warning,
+          icon: LucideIcons.calendar,
+          isDark: isDark,
+        ),
+        const SizedBox(width: 12),
+        _statCard(
+          label: 'Overall Progress',
+          value: '${progress.toStringAsFixed(0)}%',
+          color: AppColors.success,
+          icon: LucideIcons.trendingUp,
+          isDark: isDark,
+          subWidget: Container(
+            margin: const EdgeInsets.only(top: 4),
+            height: 4,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: (progress / 100).clamp(0.0, 1.0),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.success,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        _statCard(
+          label: 'My Tasks',
+          value: '$myTaskCount',
+          color: AppColors.info,
+          icon: LucideIcons.listChecks,
+          isDark: isDark,
+        ),
+      ],
+    );
+  }
+
+  Widget _statCard({
+    required String label,
+    required String value,
+    required Color color,
+    required IconData icon,
+    required bool isDark,
+    Widget? subWidget,
+  }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
         decoration: BoxDecoration(
           color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withValues(alpha: 0.2)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+          ),
           boxShadow: [
             BoxShadow(
-              color: color.withValues(alpha: 0.07),
+              color: color.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
           ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: color, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: color,
-                    ),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  Text(
+                  child: Icon(icon, color: color, size: 14),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
                     label,
                     style: TextStyle(
                       fontSize: 11,
+                      fontWeight: FontWeight.w500,
                       color: isDark
                           ? AppColors.textSecondaryDark
                           : AppColors.textSecondaryLight,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (subWidget != null) subWidget,
           ],
         ),
       ),
     );
   }
 
-  void _showReworkConfirmDialog(BuildContext context, ProjectTask task) {
-    showWorkspaceDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text('Rework Required'),
-          content: const Text(
-            'Do you want to move this task back to progress?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+  // ─── Tab Bar Widget ─────────────────────────────────────────
+  Widget _buildTabBar(bool isDark, int myTaskCount) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.all(4),
+            constraints: BoxConstraints(
+              minWidth: (constraints.maxWidth - 48).clamp(0.0, double.infinity),
             ),
-            ElevatedButton(
-              onPressed: () {
-                ref
-                    .read(projectTasksProvider.notifier)
-                    .updateTaskStatus(task.id, 'In Progress');
-                Navigator.of(context).pop();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.info,
-                foregroundColor: Colors.white,
+            decoration: BoxDecoration(
+              color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
+              borderRadius: BorderRadius.circular(30),
+              border: isDark ? null : Border.all(color: Colors.grey.shade200),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.max,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _AnimatedTabButton(
+                  title: 'Overview',
+                  icon: LucideIcons.layoutDashboard,
+                  isActive: _tabController.index == 0,
+                  onTap: () => setState(() => _tabController.index = 0),
+                ),
+                _AnimatedTabButton(
+                  title: 'My Tasks ($myTaskCount)',
+                  icon: LucideIcons.checkSquare,
+                  isActive: _tabController.index == 1,
+                  onTap: () => setState(() => _tabController.index = 1),
+                ),
+                _AnimatedTabButton(
+                  title: 'Team Members',
+                  icon: LucideIcons.users,
+                  isActive: _tabController.index == 2,
+                  onTap: () => setState(() => _tabController.index = 2),
+                ),
+              ],
+            ),
+          );
+        }
+      ),
+    );
+  }
+
+  // ─── TAB 1: Overview Tab ────────────────────────────────────
+  Widget _buildOverviewTab(BuildContext context, bool isDark, ProjectModel project) {
+    final membersList = project.members.isNotEmpty
+        ? project.members.map((m) => {'name': m.employeeName, 'role': m.role}).toList()
+        : project.teamMembers.map((name) => {'name': name, 'role': 'Member'}).toList();
+
+    return FadeSlideTransition(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Project Description Card
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.cardDark : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
               ),
-              child: const Text('Yes'),
             ),
-          ],
-        );
-      },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(LucideIcons.fileText, size: 18, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Project Description & Goals',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  project.description.isNotEmpty
+                      ? project.description
+                      : 'No detailed description provided for this project.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Project Team Members Card
+          Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.cardDark : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(LucideIcons.users, size: 18, color: AppColors.primary),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Project Team (${membersList.length})',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      if (membersList.isEmpty)
+                        Text(
+                          'No team members registered yet.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontStyle: FontStyle.italic,
+                            color: isDark ? Colors.white38 : Colors.grey.shade500,
+                          ),
+                        )
+                      else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: membersList.map((m) {
+                            final name = m['name'] ?? '';
+                            final role = m['role'] ?? 'Member';
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.05)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                                    child: Text(
+                                      (name.isNotEmpty ? name[0] : '?').toUpperCase(),
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    name,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '• $role',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: isDark ? Colors.white38 : Colors.grey.shade500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                    ],
+                  ),
+                ),
+        ],
+      ),
+    );
+  }
+
+  // ─── TAB 2: My Tasks Tab ────────────────────────────────────
+  Widget _buildMyTasksTab(BuildContext context, bool isDark, List<ProjectTask> myTasks, String employeeName) {
+    return FadeSlideTransition(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: ProjectKanbanBoard(
+          projectId: widget.projectId,
+          tasks: myTasks,
+          isAdmin: false,
+          currentEmployeeName: employeeName,
+          onTaskStatusChanged: (taskId, newStatus, {notes}) async {
+            if (newStatus == 'Review' && notes != null && notes.isNotEmpty) {
+              await ref.read(projectTasksProvider.notifier).submitForReview(taskId, notes);
+            } else {
+              await ref.read(projectTasksProvider.notifier).updateTaskStatus(taskId, newStatus);
+            }
+          },
+        ),
+      ),
     );
   }
 
@@ -505,433 +605,103 @@ class _EmployeeProjectDetailScreenState
         return AppColors.info;
     }
   }
+}
 
-  Widget _buildTaskCard(ProjectTask task, bool isDark, {Color? overrideColor}) {
-    final statusColor = _statusColor(task.status);
+class _AnimatedTabButton extends StatefulWidget {
+  final String title;
+  final IconData? icon;
+  final bool isActive;
+  final VoidCallback onTap;
+  
+  const _AnimatedTabButton({required this.title, this.icon, required this.isActive, required this.onTap});
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: overrideColor != null
-              ? overrideColor.withValues(alpha: 0.3)
-              : statusColor.withValues(alpha: 0.15),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Title & Description
-          Text(
-            task.title,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
-              height: 1.2,
+  @override
+  State<_AnimatedTabButton> createState() => _AnimatedTabButtonState();
+}
+
+class _AnimatedTabButtonState extends State<_AnimatedTabButton> {
+  bool _isHovered = false;
+  
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = widget.isActive ? AppColors.primary : (isDark ? Colors.grey.shade400 : Colors.grey.shade600);
+    final bgColor = _isHovered 
+      ? AppColors.primary.withValues(alpha: 0.1) 
+      : Colors.transparent;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          decoration: BoxDecoration(
+            color: widget.isActive ? AppColors.primary.withValues(alpha: 0.05) : bgColor,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: widget.isActive || _isHovered 
+                  ? AppColors.primary.withValues(alpha: 0.2) 
+                  : Colors.transparent,
+              width: 1,
             ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 6),
-          Text(
-            task.description,
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark
-                  ? AppColors.textSecondaryDark
-                  : AppColors.textSecondaryLight,
-              height: 1.3,
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 16),
-
-          // Badges Row (Status, Priority, Date)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            clipBehavior: Clip.none,
             children: [
-              // Status Badge
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  task.status,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-
-              // Priority Badge
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(
-                  color: _priorityColor(task.priority).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 7),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      LucideIcons.flag,
-                      size: 12,
-                      color: _priorityColor(task.priority),
-                    ),
-                    const SizedBox(width: 4),
+                    if (widget.icon != null) ...[
+                      Icon(widget.icon, size: 15, color: color),
+                      const SizedBox(width: 8),
+                    ],
                     Text(
-                      task.priority,
+                      widget.title,
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: _priorityColor(task.priority),
+                        color: color,
+                        fontWeight: widget.isActive ? FontWeight.bold : FontWeight.w500,
+                        fontSize: 13,
                       ),
                     ),
                   ],
                 ),
               ),
-
-              // Due Date Badge
-              if (task.dueDate != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        LucideIcons.calendar,
-                        size: 12,
-                        color: Colors.grey.shade500,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        DateFormat('d MMM yyyy').format(task.dueDate!),
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-
-          // Rejection reason banner
-          if (task.status == 'Rejected' && task.rejectionReason != null) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.15),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    LucideIcons.alertCircle,
-                    size: 16,
-                    color: AppColors.error,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Feedback from Admin',
-                          style: TextStyle(
-                            color: AppColors.error,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: TweenAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 200),
+                  tween: Tween<double>(begin: 0.0, end: (widget.isActive || _isHovered) ? 1.0 : 0.0),
+                  builder: (context, value, child) {
+                    return Align(
+                      alignment: Alignment.center,
+                      child: FractionallySizedBox(
+                        widthFactor: value,
+                        child: Container(
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          task.rejectionReason!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark
-                                ? AppColors.textSecondaryDark
-                                : AppColors.textSecondaryLight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Approved message
-          if (task.status == 'Approved' || task.status == 'Completed') ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.success.withValues(alpha: 0.15),
-                ),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    LucideIcons.checkCircle,
-                    size: 16,
-                    color: AppColors.success,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Great job! This task has been completed.',
-                      style: TextStyle(
-                        color: AppColors.success,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
                       ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Actions
-          if (task.status != 'Approved' && task.status != 'Completed') ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                if (task.status == 'Pending')
-                  ElevatedButton.icon(
-                    onPressed: () => ref
-                        .read(projectTasksProvider.notifier)
-                        .updateTaskStatus(task.id, 'In Progress'),
-                    icon: const Icon(LucideIcons.play, size: 14),
-                    label: const Text(
-                      'Start Work',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                if (task.status == 'In Progress' || task.status == 'Rejected')
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () => _showSubmitDialog(context, task),
-                      icon: const Icon(LucideIcons.link, size: 14),
-                      label: const Text(
-                        'Submit for Review',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (task.status == 'Ready for Review' ||
-                    task.status == 'Review')
-                  const Expanded(
-                    child: Text(
-                      'Waiting for Admin approval...',
-                      style: TextStyle(
-                        fontStyle: FontStyle.italic,
-                        fontSize: 12,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                if (task.githubLink != null &&
-                    task.githubLink!.isNotEmpty &&
-                    task.status != 'Ready for Review' &&
-                    task.status != 'Review') ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _launchUrl(task.githubLink!),
-                    icon: const Icon(LucideIcons.externalLink, size: 14),
-                    label: const Text(
-                      'View Link',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Column(
-          children: [
-            Icon(
-              LucideIcons.checkSquare,
-              size: 64,
-              color: Colors.grey.shade300,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No tasks assigned yet',
-              style: TextStyle(
-                fontSize: 18,
-                color: Colors.grey.shade500,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Tasks assigned to you will appear here.',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade400),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showSubmitDialog(BuildContext context, ProjectTask task) {
-    final linkCtrl = TextEditingController(text: task.githubLink);
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(
-                LucideIcons.link,
-                color: AppColors.accent,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text('Submit for Review', style: TextStyle(fontSize: 18)),
-          ],
-        ),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Task: ${task.title}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: linkCtrl,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: 'Progress Notes (Optional)',
-                  hintText: 'Enter any notes for the reviewer...',
-                  prefixIcon: const Icon(LucideIcons.fileText, size: 18),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  contentPadding: const EdgeInsets.all(14),
+                    );
+                  },
                 ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              ref
-                  .read(projectTasksProvider.notifier)
-                  .submitForReview(task.id, linkCtrl.text.trim());
-              Navigator.pop(ctx);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: const Text('Submit'),
-          ),
-        ],
       ),
     );
-  }
-
-  Future<void> _launchUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
   }
 }

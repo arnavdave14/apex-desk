@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import 'admin_session_manager.dart';
 
 class ApiConfig {
-  static const String baseUrl = 'https://apexdesk-api.onrender.com';
+  static const String baseUrl = 'http://127.0.0.1:8000';
 
   static void checkRevokedSession(http.Response response) {
     if (response.statusCode == 401) {

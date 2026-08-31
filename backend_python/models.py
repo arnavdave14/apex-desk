@@ -233,10 +233,32 @@ class Inquiry(Base):
     expected_decision_date = Column(DateTime(timezone=True), nullable=True)
     preferred_contact_method = Column(String, nullable=True)  # WhatsApp, Phone, Email
     lost_reason = Column(String, nullable=True)
+    is_visible_to_employee = Column(Boolean, default=True)
     created_by = Column(String, nullable=True)
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class LeadAssignmentHistory(Base):
+    __tablename__ = "lead_assignment_history"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    lead_id = Column(Integer, ForeignKey("inquiries.id", ondelete="CASCADE"), index=True, nullable=False)
+    previous_employee_id = Column(String, nullable=True)
+    previous_employee_name = Column(String, nullable=True)
+    new_employee_id = Column(String, nullable=True)
+    new_employee_name = Column(String, nullable=True)
+    assigned_by = Column(String, nullable=True)
+    assignment_note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class LeadActivityLog(Base):
+    __tablename__ = "lead_activity_logs"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    lead_id = Column(Integer, ForeignKey("inquiries.id", ondelete="CASCADE"), index=True, nullable=False)
+    action = Column(String, nullable=False) # e.g. CREATED, STATUS_CHANGED, ASSIGNED, REASSIGNED, VISIBILITY_CHANGED, CONVERTED
+    performed_by = Column(String, nullable=True)
+    details = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class LeadFollowup(Base):
     __tablename__ = "lead_followups"

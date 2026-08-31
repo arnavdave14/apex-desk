@@ -17,8 +17,18 @@ final projectTasksProvider =
     });
 
 class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
+  Timer? _pollingTimer;
+
   ProjectTasksNotifier(Ref ref) : super([]) {
     _fetchTasksFromApi();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _fetchTasksFromApi(silent: true);
+    });
   }
 
   Future<String?> _getToken() async {
@@ -32,11 +42,11 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
     return token;
   }
 
-  Future<void> _fetchTasksFromApi() async {
+  Future<void> _fetchTasksFromApi({bool silent = false}) async {
     try {
       final token = await _getToken();
       if (token == null) {
-        state = [];
+        if (!silent) state = [];
         return;
       }
 
@@ -51,16 +61,20 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         if (data.isNotEmpty) {
-          state = data.map((json) => ProjectTask.fromMap(json, json['id'].toString())).toList();
+          final newTasks = data.map((json) => ProjectTask.fromMap(json, json['id'].toString())).toList();
+          // Only update state if data changed to avoid unnecessary rebuilds
+          if (newTasks.toString() != state.toString()) {
+            state = newTasks;
+          }
         } else {
-          state = [];
+          if (!silent || state.isNotEmpty) state = [];
         }
       } else {
-        state = [];
+        if (!silent) state = [];
       }
     } catch (e) {
       debugPrint("ProjectTasksNotifier API error: $e");
-      state = [];
+      if (!silent) state = [];
     }
   }
 
@@ -218,6 +232,12 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
     } catch (e) {
       debugPrint("Error deleting task from API: $e");
     }
+  }
+
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
   }
 }
 

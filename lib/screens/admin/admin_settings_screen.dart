@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import '../../utils/firebase_stub.dart';
 import '../../providers/settings_provider.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../widgets/universal_image.dart';
 import 'package:go_router/go_router.dart';
@@ -2154,12 +2155,13 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
         ),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          initialValue: value,
-          decoration: InputDecoration(prefixIcon: Icon(icon, size: 20)),
-          items: items
-              .map((item) => DropdownMenuItem(value: item, child: Text(item)))
-              .toList(),
+        CustomOverlayDropdown<String>(
+          label: label,
+          value: value,
+          items: items,
+          itemLabel: (item) => item,
+          prefixIcon: icon,
+          isDark: Theme.of(context).brightness == Brightness.dark,
           onChanged: (val) {
             onChanged(val);
             _markChanged();

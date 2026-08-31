@@ -539,7 +539,6 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                     // ── Table rows ────────────────────────────────────────
                     Flexible(
                       child: Scrollbar(
-                        thumbVisibility: true,
                         controller: scrollController,
                         child: ListView.separated(
                           controller: scrollController,

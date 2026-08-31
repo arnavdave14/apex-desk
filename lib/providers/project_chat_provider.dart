@@ -23,6 +23,7 @@ class ProjectChatState {
   final int unreadCount;
   final String? errorMessage;
   final ProjectMessageModel? replyingTo;
+  final Set<String> typingUsers;
 
   const ProjectChatState({
     this.messages = const [],
@@ -35,6 +36,7 @@ class ProjectChatState {
     this.unreadCount = 0,
     this.errorMessage,
     this.replyingTo,
+    this.typingUsers = const {},
   });
 
   ProjectChatState copyWith({
@@ -49,6 +51,7 @@ class ProjectChatState {
     String? errorMessage,
     ProjectMessageModel? replyingTo,
     bool clearReplyingTo = false,
+    Set<String>? typingUsers,
   }) {
     return ProjectChatState(
       messages: messages ?? this.messages,
@@ -61,6 +64,7 @@ class ProjectChatState {
       unreadCount: unreadCount ?? this.unreadCount,
       errorMessage: errorMessage,
       replyingTo: clearReplyingTo ? null : (replyingTo ?? this.replyingTo),
+      typingUsers: typingUsers ?? this.typingUsers,
     );
   }
 }
@@ -74,6 +78,7 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
   WebSocket? _socket;
   Timer? _pollingTimer;
   Timer? _pingTimer;
+  final Map<String, Timer> _typingTimers = {};
   bool _isDisposed = false;
 
   ProjectChatNotifier(this.projectId, this._service, this._ref)
@@ -161,11 +166,18 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
     if (type == 'new_message' && data['message'] != null) {
       final newMsg = ProjectMessageModel.fromJson(data['message']);
       if (newMsg.projectId == projectId) {
+        // Clear typing indicator for sender
+        if (newMsg.senderName.isNotEmpty) {
+          _removeTypingUser(newMsg.senderName);
+        }
+
         final exists = state.messages.any((m) => m.id == newMsg.id);
         if (!exists) {
           // Remove any temporary optimistic message if matching
           final filtered = state.messages.where((m) {
-            if (m.isSending && m.message == newMsg.message) return false;
+            if (m.isSending && (m.message == newMsg.message || m.attachmentName == newMsg.attachmentName)) {
+              return false;
+            }
             return true;
           }).toList();
 
@@ -183,6 +195,52 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       state = state.copyWith(
         messages: state.messages.map((m) => m.id == deletedMsg.id ? deletedMsg : m).toList(),
       );
+    } else if (type == 'messages_read') {
+      final lastId = (data['last_read_message_id'] as num?)?.toInt() ?? 0;
+      if (lastId > 0) {
+        state = state.copyWith(
+          messages: state.messages.map((m) {
+            if (m.id <= lastId && !m.isRead) {
+              return m.copyWith(isRead: true);
+            }
+            return m;
+          }).toList(),
+        );
+      }
+    } else if (type == 'typing_start') {
+
+      final userName = data['user_name']?.toString() ?? 'Someone';
+      _addTypingUser(userName);
+    } else if (type == 'typing_stop') {
+      final userName = data['user_name']?.toString() ?? 'Someone';
+      _removeTypingUser(userName);
+    }
+  }
+
+  void _addTypingUser(String userName) {
+    _typingTimers[userName]?.cancel();
+    final updated = Set<String>.from(state.typingUsers)..add(userName);
+    state = state.copyWith(typingUsers: updated);
+
+    // Auto-remove after 4 seconds if no stop signal arrived
+    _typingTimers[userName] = Timer(const Duration(seconds: 4), () {
+      _removeTypingUser(userName);
+    });
+  }
+
+  void _removeTypingUser(String userName) {
+    _typingTimers[userName]?.cancel();
+    _typingTimers.remove(userName);
+    final updated = Set<String>.from(state.typingUsers)..remove(userName);
+    state = state.copyWith(typingUsers: updated);
+  }
+
+  void sendTyping(bool isTyping) {
+    if (_socket != null && !_isDisposed && state.isConnected) {
+      try {
+        final action = isTyping ? 'typing_start' : 'typing_stop';
+        _socket!.add('{"type":"$action"}');
+      } catch (_) {}
     }
   }
 
@@ -248,6 +306,7 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       if (_isDisposed) return;
       state = state.copyWith(isLoadingMore: false);
     }
+
   }
 
   // ─── Send Message ───

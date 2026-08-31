@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../mock/demo_leaves.dart';
 import '../mock/demo_documents.dart';
 import '../mock/demo_employees.dart';
 import '../mock/demo_attendance.dart';
@@ -288,97 +287,7 @@ class _InMemoryFirestoreStore {
 
   void _seedInitialData() {
     // 1. Leave requests
-    final leaveMap = <String, Map<String, dynamic>>{};
-    for (final l in DemoLeavesData.leaves) {
-      leaveMap[l.id] = {
-        'id': l.id,
-        'employeeId': l.employeeId,
-        'userId': l.employeeId,
-        'name': l.employeeName,
-        'employeeName': l.employeeName,
-        'leaveType': l.leaveType,
-        'startDate': Timestamp.fromDate(l.fromDate),
-        'endDate': Timestamp.fromDate(l.toDate),
-        'fromDate': Timestamp.fromDate(l.fromDate),
-        'toDate': Timestamp.fromDate(l.toDate),
-        'numberOfDays': l.days,
-        'days': l.days,
-        'reason': l.reason,
-        'status': l.status,
-        'appliedDate': Timestamp.fromDate(l.appliedDate),
-        'createdAt': Timestamp.fromDate(l.appliedDate),
-      };
-    }
-
-    // Duplicate Aarav Sharma's specific leave history for all alias IDs
-    final aaravLeaves = [
-      {
-        'id': 'leave_aarav_1',
-        'leaveType': 'Casual Leave',
-        'fromDate': DateTime(2026, 8, 5),
-        'toDate': DateTime(2026, 8, 6),
-        'days': 2,
-        'reason': 'Personal outstation visit to Ujjain.',
-        'status': 'Approved',
-        'appliedDate': DateTime(2026, 8, 1),
-      },
-      {
-        'id': 'leave_aarav_2',
-        'leaveType': 'Sick Leave',
-        'fromDate': DateTime(2026, 7, 12),
-        'toDate': DateTime(2026, 7, 12),
-        'days': 1,
-        'reason': 'Viral fever and rest.',
-        'status': 'Approved',
-        'appliedDate': DateTime(2026, 7, 11),
-      },
-      {
-        'id': 'leave_aarav_3',
-        'leaveType': 'Earned Leave',
-        'fromDate': DateTime(2026, 5, 18),
-        'toDate': DateTime(2026, 5, 20),
-        'days': 3,
-        'reason': 'Annual family vacation trip.',
-        'status': 'Approved',
-        'appliedDate': DateTime(2026, 5, 5),
-      },
-      {
-        'id': 'leave_aarav_4',
-        'leaveType': 'Casual Leave',
-        'fromDate': DateTime(2026, 8, 20),
-        'toDate': DateTime(2026, 8, 21),
-        'days': 2,
-        'reason': 'Attending sibling graduation ceremony in Bhopal.',
-        'status': 'Pending',
-        'appliedDate': DateTime(2026, 8, 12),
-      },
-    ];
-
-    for (final uid in ['user_123', 'mock_user_123', 'EMP001', 'emp_001', 'mock_employee_uid']) {
-      for (final al in aaravLeaves) {
-        final docKey = "${al['id']}_$uid";
-        leaveMap[docKey] = {
-          'id': docKey,
-          'employeeId': uid,
-          'userId': uid,
-          'name': 'Aarav Sharma',
-          'employeeName': 'Aarav Sharma',
-          'leaveType': al['leaveType'],
-          'startDate': Timestamp.fromDate(al['fromDate'] as DateTime),
-          'endDate': Timestamp.fromDate(al['toDate'] as DateTime),
-          'fromDate': Timestamp.fromDate(al['fromDate'] as DateTime),
-          'toDate': Timestamp.fromDate(al['toDate'] as DateTime),
-          'numberOfDays': al['days'],
-          'days': al['days'],
-          'reason': al['reason'],
-          'status': al['status'],
-          'appliedDate': Timestamp.fromDate(al['appliedDate'] as DateTime),
-          'createdAt': Timestamp.fromDate(al['appliedDate'] as DateTime),
-        };
-      }
-    }
-    _data['leave_requests'] = leaveMap;
-
+    // Removed because leaves are now fetched directly from PostgreSQL.
     // 2. Documents
     final docMap = <String, Map<String, dynamic>>{};
     for (final d in DemoDocumentsData.documents) {

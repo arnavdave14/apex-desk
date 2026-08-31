@@ -168,6 +168,7 @@ class InquiryModel {
   final String? lostReason;
   final String? createdBy;
   final String? projectId;   // Linked Project ID if converted
+  final bool isVisibleToEmployee;
   final DateTime? archivedAt;
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -207,6 +208,7 @@ class InquiryModel {
     this.lostReason,
     this.createdBy,
     this.projectId,
+    this.isVisibleToEmployee = true,
     this.archivedAt,
     required this.createdAt,
     this.updatedAt,
@@ -229,7 +231,7 @@ class InquiryModel {
       clientPhone: data['phone']?.toString() ?? data['client_phone']?.toString() ?? '',
       clientEmail: data['email']?.toString() ?? data['client_email']?.toString() ?? '',
       projectName: data['subject']?.toString() ?? data['project_name']?.toString() ?? '',
-      details: data['message']?.toString() ?? data['subject']?.toString() ?? '',
+      details: data['message']?.toString() ?? '',
       status: data['status']?.toString() ?? 'New',
       priority: data['priority']?.toString() ?? 'Medium',
       handlerType: data['handler_type']?.toString() ?? (data['assigned_employee_id'] != null ? 'EMPLOYEE' : 'ADMIN'),
@@ -257,6 +259,7 @@ class InquiryModel {
       lostReason: data['lost_reason']?.toString(),
       createdBy: data['created_by']?.toString(),
       projectId: data['project_id']?.toString(),
+      isVisibleToEmployee: data['is_visible_to_employee'] is bool ? data['is_visible_to_employee'] as bool : true,
       archivedAt: data['archived_at'] != null
           ? DateTime.tryParse(data['archived_at'].toString())
           : null,
@@ -301,6 +304,7 @@ class InquiryModel {
     String? lostReason,
     String? createdBy,
     String? projectId,
+    bool? isVisibleToEmployee,
     DateTime? archivedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -338,6 +342,7 @@ class InquiryModel {
       lostReason: lostReason ?? this.lostReason,
       createdBy: createdBy ?? this.createdBy,
       projectId: projectId ?? this.projectId,
+      isVisibleToEmployee: isVisibleToEmployee ?? this.isVisibleToEmployee,
       archivedAt: archivedAt ?? this.archivedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -356,7 +361,7 @@ class InquiryModel {
       'email': clientEmail,
       'subject': projectName.isNotEmpty ? projectName : (details.isNotEmpty ? details : 'New Project'),
       'message': details,
-      'status': status,
+      'status': 'New', // Auto-default
       'priority': priority,
       'handler_type': handlerType,
       'requirements': requirements,
@@ -375,6 +380,7 @@ class InquiryModel {
       'expected_decision_date': expectedDecisionDate?.toIso8601String(),
       'preferred_contact_method': preferredContactMethod,
       'lost_reason': lostReason,
+      'is_visible_to_employee': isVisibleToEmployee,
       'created_by': createdBy,
       'project_id': projectId != null ? int.tryParse(projectId!) : null,
       if (extraPhones != null && extraPhones.isNotEmpty) 'extra_phones': extraPhones,

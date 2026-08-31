@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../common/custom_overlay_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -841,21 +842,20 @@ class _ApplicationInformationSettingsTabState
                 decoration: const InputDecoration(labelText: "Answer"),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: "Target Role"),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'Both',
-                    child: Text('Both (Admin & Employee)'),
-                  ),
-                  DropdownMenuItem(value: 'Admin', child: Text('Admin Only')),
-                  DropdownMenuItem(
-                    value: 'Employee',
-                    child: Text('Employee Only'),
-                  ),
-                ],
-                onChanged: (val) => setStateDialog(() => role = val!),
+              CustomOverlayDropdown<String>(
+                label: 'Target Role',
+                value: role,
+                items: const ['Both', 'Admin', 'Employee'],
+                itemLabel: (String val) {
+                  switch (val) {
+                    case 'Both': return 'Both (Admin & Employee)';
+                    case 'Admin': return 'Admin Only';
+                    case 'Employee': return 'Employee Only';
+                    default: return val;
+                  }
+                },
+                isDark: Theme.of(context).brightness == Brightness.dark,
+                onChanged: (val) => setStateDialog(() => role = val),
               ),
             ],
           ),
@@ -922,21 +922,20 @@ class _ApplicationInformationSettingsTabState
                 decoration: const InputDecoration(labelText: "Description"),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: "Target Role"),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'Both',
-                    child: Text('Both (Admin & Employee)'),
-                  ),
-                  DropdownMenuItem(value: 'Admin', child: Text('Admin Only')),
-                  DropdownMenuItem(
-                    value: 'Employee',
-                    child: Text('Employee Only'),
-                  ),
-                ],
-                onChanged: (val) => setStateDialog(() => role = val!),
+              CustomOverlayDropdown<String>(
+                label: 'Target Role',
+                value: role,
+                items: const ['Both', 'Admin', 'Employee'],
+                itemLabel: (String val) {
+                  switch (val) {
+                    case 'Both': return 'Both (Admin & Employee)';
+                    case 'Admin': return 'Admin Only';
+                    case 'Employee': return 'Employee Only';
+                    default: return val;
+                  }
+                },
+                isDark: Theme.of(context).brightness == Brightness.dark,
+                onChanged: (val) => setStateDialog(() => role = val),
               ),
             ],
           ),

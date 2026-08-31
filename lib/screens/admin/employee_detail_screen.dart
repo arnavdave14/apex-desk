@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/attendance_analytics_model.dart';
 import '../../providers/attendance_provider.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 
 // ─── THEME CONSTANTS ────────────────────────────────────────────────────────
 
@@ -987,36 +988,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     void Function(String?) onChanged,
     IconData icon,
   ) {
-    return DropdownButtonFormField<String>(
-      initialValue: value,
-      dropdownColor: _kCard,
-      style: TextStyle(color: _kTextPrimary, fontSize: 14),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(color: _kTextMuted, fontSize: 13),
-        prefixIcon: Icon(icon, size: 16, color: _kTextMuted),
-        filled: true,
-        fillColor: _kBg.withValues(alpha: 0.5),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _kCardBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _kCardBorder.withValues(alpha: 0.5)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _kAccent),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
-        ),
-      ),
-      items: items
-          .map((i) => DropdownMenuItem(value: i, child: Text(i)))
-          .toList(),
+    return CustomOverlayDropdown<String>(
+      label: label,
+      value: value,
+      items: items,
+      itemLabel: (i) => i,
+      prefixIcon: icon,
+      isDark: Theme.of(context).brightness == Brightness.dark,
       onChanged: onChanged,
     );
   }
@@ -2687,46 +2665,28 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     );
   }
 
-  Widget _statusDropdown() => Container(
-    height: 38,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: _controlDecoration,
-    child: DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: _statusFilter,
-        dropdownColor: _kCard,
-        iconEnabledColor: _kTextMuted,
-        isDense: true,
-        style: TextStyle(color: _kTextPrimary, fontSize: 13),
-        items: ['All', 'Present', 'Late', 'Absent'].map((s) {
-          Color? dot;
-          if (s == 'Present' || s == 'On Time') dot = _kSuccess;
-          if (s == 'Late') dot = _kWarning;
-          if (s == 'Absent') dot = _kError;
-          return DropdownMenuItem(
-            value: s,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (dot != null) ...[
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: dot,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Text(s),
-              ],
-            ),
-          );
-        }).toList(),
-        onChanged: (v) => setState(() => _statusFilter = v ?? 'All'),
-      ),
-    ),
+  Widget _statusDropdown() => CustomOverlayDropdown<String>(
+    label: 'Status',
+    value: _statusFilter,
+    items: const ['All', 'Present', 'Late', 'Absent'],
+    itemLabel: (s) => s,
+    showBorder: false,
+    isDark: Theme.of(context).brightness == Brightness.dark,
+    leadingBuilder: (s) {
+      Color? dot;
+      if (s == 'Present' || s == 'On Time') dot = _kSuccess;
+      if (s == 'Late') dot = _kWarning;
+      if (s == 'Absent') dot = _kError;
+      if (dot != null) {
+        return Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+        );
+      }
+      return const SizedBox.shrink();
+    },
+    onChanged: (v) => setState(() => _statusFilter = v),
   );
 
   Widget _searchBox() => Container(

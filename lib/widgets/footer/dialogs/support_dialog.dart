@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../providers/app_information_provider.dart';
 import '../../../theme/app_colors.dart';
+import '../../../widgets/common/custom_overlay_dropdown.dart';
 
 class SupportDialog extends ConsumerStatefulWidget {
   final bool isAdmin;
@@ -171,60 +172,45 @@ class _SupportDialogState extends ConsumerState<SupportDialog> {
                           Row(
                             children: [
                               Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  initialValue: _selectedDept,
-                                  decoration: const InputDecoration(
-                                    labelText: "Department",
-                                  ),
-                                  items: depts
-                                      .map(
-                                        (d) => DropdownMenuItem(
-                                          value: d,
-                                          child: Text(d),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (val) =>
-                                      setState(() => _selectedDept = val!),
+                                child: CustomOverlayDropdown<String>(
+                                  label: 'Department',
+                                  value: _selectedDept,
+                                  items: depts,
+                                  itemLabel: (d) => d,
+                                  isDark: Theme.of(context).brightness ==
+                                      Brightness.dark,
+                                  onChanged: (val) {
+                                    setState(() => _selectedDept = val);
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  initialValue: _selectedCategory,
-                                  decoration: const InputDecoration(
-                                    labelText: "Category",
-                                  ),
-                                  items: cats
-                                      .map(
-                                        (c) => DropdownMenuItem(
-                                          value: c,
-                                          child: Text(c),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (val) =>
-                                      setState(() => _selectedCategory = val!),
+                                child: CustomOverlayDropdown<String>(
+                                  label: 'Category',
+                                  value: _selectedCategory,
+                                  items: cats,
+                                  itemLabel: (c) => c,
+                                  isDark: Theme.of(context).brightness ==
+                                      Brightness.dark,
+                                  onChanged: (val) {
+                                    setState(() => _selectedCategory = val);
+                                  },
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                            initialValue: _selectedPriority,
-                            decoration: const InputDecoration(
-                              labelText: "Priority Level",
-                            ),
-                            items: prios
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(p),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setState(() => _selectedPriority = val!),
+                          CustomOverlayDropdown<String>(
+                            label: 'Priority Level',
+                            value: _selectedPriority,
+                            items: prios,
+                            itemLabel: (p) => p,
+                            isDark: Theme.of(context).brightness ==
+                                Brightness.dark,
+                            onChanged: (val) {
+                              setState(() => _selectedPriority = val);
+                            },
                           ),
                           const SizedBox(height: 12),
                           TextField(

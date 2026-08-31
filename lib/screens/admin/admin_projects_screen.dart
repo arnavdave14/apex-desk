@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
@@ -1651,74 +1652,45 @@ class _ProjectAddEditDialogState extends State<_ProjectAddEditDialog> {
                     for (final e in widget.employees) {
                       if (e.name.isNotEmpty) uniqueEmployees[e.name] = e;
                     }
-                    final managerItems = uniqueEmployees.values.map((e) {
-                      return DropdownMenuItem(
-                        value: e.name,
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 11,
-                              backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                              child: Text(e.name.isNotEmpty ? e.name[0] : '?', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primary)),
-                            ),
-                            const SizedBox(width: 8),
-                            Text('${e.name} (${e.designation.isNotEmpty ? e.designation : e.role})', style: const TextStyle(fontSize: 13)),
-                          ],
-                        ),
-                      );
-                    }).toList();
+                    final managerItems = uniqueEmployees.keys.toList();
 
                     if (_selectedManagerName != null &&
                         _selectedManagerName!.isNotEmpty &&
                         !uniqueEmployees.containsKey(_selectedManagerName)) {
-                      managerItems.insert(
-                        0,
-                        DropdownMenuItem(
-                          value: _selectedManagerName,
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 11,
-                                backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                                child: Text(_selectedManagerName!.isNotEmpty ? _selectedManagerName![0] : '?', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primary)),
-                              ),
-                              const SizedBox(width: 8),
-                              Text('$_selectedManagerName (Current)', style: const TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                      );
+                      managerItems.insert(0, _selectedManagerName!);
                     }
 
                     final effectiveValue = (_selectedManagerName != null &&
                             _selectedManagerName!.isNotEmpty &&
-                            managerItems.any((item) => item.value == _selectedManagerName))
+                            managerItems.contains(_selectedManagerName))
                         ? _selectedManagerName
-                        : (managerItems.isNotEmpty ? managerItems.first.value : null);
+                        : (managerItems.isNotEmpty ? managerItems.first : null);
 
-                    return DropdownButtonFormField<String>(
-                      initialValue: effectiveValue,
-                      decoration: InputDecoration(
-                        labelText: 'Project Manager *',
-                        prefixIcon: const Icon(LucideIcons.userCheck, color: AppColors.primary, size: 18),
-                        filled: true,
-                        fillColor: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade50,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                      ),
+                    return CustomOverlayDropdown<String>(
+                      label: 'Project Manager *',
+                      value: effectiveValue,
                       items: managerItems,
-                      onChanged: (v) {
-                        if (v != null) {
-                          final emp = uniqueEmployees[v];
-                          setState(() {
-                            _selectedManagerName = v;
-                            if (emp != null) {
-                              _selectedManagerId = emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
-                            }
-                          });
+                      itemLabel: (v) {
+                        if (v == _selectedManagerName && !uniqueEmployees.containsKey(v)) {
+                          return '$v (Current)';
                         }
+                        final e = uniqueEmployees[v];
+                        if (e != null) {
+                          return '${e.name} (${e.designation.isNotEmpty ? e.designation : e.role})';
+                        }
+                        return v;
                       },
-                      validator: (v) => (v == null || v.isEmpty) ? 'Please select a manager' : null,
+                      prefixIcon: LucideIcons.userCheck,
+                      isDark: isDark,
+                      onChanged: (v) {
+                        final emp = uniqueEmployees[v];
+                        setState(() {
+                          _selectedManagerName = v;
+                          if (emp != null) {
+                            _selectedManagerId = emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
+                          }
+                        });
+                      },
                     );
                   },
                 ),
@@ -1779,44 +1751,7 @@ class _ProjectAddEditDialogState extends State<_ProjectAddEditDialog> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
 
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: ['Pending', 'Running', 'Done'].contains(_status) ? _status : 'Pending',
-                        decoration: InputDecoration(
-                          labelText: 'Status',
-                          prefixIcon: const Icon(LucideIcons.activity, color: AppColors.primary, size: 18),
-                          filled: true,
-                          fillColor: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade50,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        ),
-                        items: ['Pending', 'Running', 'Done'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: (v) => setState(() => _status = v ?? _status),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: ['Low', 'Medium', 'High', 'Urgent'].contains(_priority) ? _priority : 'Medium',
-                        decoration: InputDecoration(
-                          labelText: 'Priority',
-                          prefixIcon: const Icon(LucideIcons.alertCircle, color: AppColors.primary, size: 18),
-                          filled: true,
-                          fillColor: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade50,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        ),
-                        items: ['Low', 'Medium', 'High', 'Urgent'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: (v) => setState(() => _priority = v ?? _priority),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
 
                 // ── Section 3: Description ──
                 _sectionTitle('Description'),

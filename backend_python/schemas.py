@@ -650,8 +650,12 @@ class InquiryBase(BaseModel):
     expected_decision_date: Optional[datetime] = None
     preferred_contact_method: Optional[str] = None
     lost_reason: Optional[str] = None
+    is_visible_to_employee: Optional[bool] = True
     created_by: Optional[str] = None
     archived_at: Optional[datetime] = None
+
+class InquiryCreate(InquiryBase):
+    extra_phones: Optional[List[str]] = None
 
     @field_validator('customer_name')
     @classmethod
@@ -676,9 +680,6 @@ class InquiryBase(BaseModel):
         if not re.match(r'^[6-9]\d{9}$', cleaned):
             raise ValueError('Enter a valid 10-digit Indian phone number starting with 6, 7, 8, or 9.')
         return cleaned
-
-class InquiryCreate(InquiryBase):
-    extra_phones: Optional[List[str]] = None
 
     @model_validator(mode='after')
     def validate_contact_and_lost(self):
@@ -715,7 +716,11 @@ class InquiryUpdateRequest(BaseModel):
     expected_decision_date: Optional[datetime] = None
     preferred_contact_method: Optional[str] = None
     lost_reason: Optional[str] = None
+    is_visible_to_employee: Optional[bool] = None
     created_by: Optional[str] = None
+
+class InquiryVisibilityUpdate(BaseModel):
+    is_visible_to_employee: bool
 
 class InquiryStatusUpdate(BaseModel):
     status: str  # New, Contacted, Requirement, Follow-up, Confirmed, Converted, Lost
@@ -726,6 +731,49 @@ class InquiryResponse(InquiryBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     contacts: List[LeadContactResponse] = []
+    model_config = {"from_attributes": True}
+
+# Privacy-safe response schema for Employees (Excludes client phone, client email, budget, admin notes)
+class EmployeeInquiryResponse(BaseModel):
+    id: int
+    customer_name: Optional[str] = "Client"  # Sanitized/Generic
+    company_name: Optional[str] = None
+    subject: str
+    message: Optional[str] = None
+    requirements: Optional[str] = None
+    status: Optional[str] = "New"
+    priority: Optional[str] = "Medium"
+    handler_type: Optional[str] = "EMPLOYEE"
+    requirement_type: Optional[str] = None
+    expected_delivery: Optional[datetime] = None
+    next_followup: Optional[datetime] = None
+    assigned_employee_id: Optional[str] = None
+    assigned_employee_name: Optional[str] = None
+    assignment_note: Optional[str] = None
+    avatar_id: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    model_config = {"from_attributes": True}
+
+class LeadAssignmentHistoryResponse(BaseModel):
+    id: int
+    lead_id: int
+    previous_employee_id: Optional[str] = None
+    previous_employee_name: Optional[str] = None
+    new_employee_id: Optional[str] = None
+    new_employee_name: Optional[str] = None
+    assigned_by: Optional[str] = None
+    assignment_note: Optional[str] = None
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class LeadActivityLogResponse(BaseModel):
+    id: int
+    lead_id: int
+    action: str
+    performed_by: Optional[str] = None
+    details: Optional[str] = None
+    created_at: datetime
     model_config = {"from_attributes": True}
 
 # Lead Follow-up Schemas
@@ -965,10 +1013,12 @@ class ProjectMessageResponse(BaseModel):
     reply_to_sender: Optional[str] = None
     is_edited: bool = False
     is_deleted: bool = False
+    is_read: Optional[bool] = False
     created_at: datetime
     updated_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
+
 
 class ProjectChatReadRequest(BaseModel):
     last_message_id: int

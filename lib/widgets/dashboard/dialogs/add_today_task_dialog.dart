@@ -7,6 +7,7 @@ import '../../../models/today_task_model.dart';
 import '../../../providers/today_tasks_provider.dart';
 import '../../../providers/employees_provider.dart';
 import 'package:project_office/utils/workspace_utils.dart';
+import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Public entry point — reused for both Add and Edit
@@ -628,58 +629,42 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
   }
 
   Widget _buildPriorityDropdown() {
-    return DropdownButtonFormField<String>(
-      initialValue: _priority,
-      decoration: _inputDecoration(
-        null,
-      ).copyWith(prefixIcon: Icon(LucideIcons.flag, size: 16)),
-      isExpanded: true,
-      items: TodayTask.priorities.map((p) {
+    return CustomOverlayDropdown<String>(
+      label: 'Priority',
+      value: _priority,
+      items: TodayTask.priorities,
+      itemLabel: (p) => p,
+      prefixIcon: LucideIcons.flag,
+      isDark: Theme.of(context).brightness == Brightness.dark,
+      leadingBuilder: (p) {
         final color = TodayTask.priorityColorFor(p);
-        return DropdownMenuItem(
-          value: p,
-          child: Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 8),
-              Text(p, style: const TextStyle(fontSize: 13)),
-            ],
-          ),
+        return Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         );
-      }).toList(),
-      onChanged: (v) => setState(() => _priority = v!),
+      },
+      onChanged: (v) => setState(() => _priority = v),
     );
   }
 
   Widget _buildStatusDropdown() {
-    return DropdownButtonFormField<String>(
-      initialValue: _status,
-      decoration: _inputDecoration(
-        null,
-      ).copyWith(prefixIcon: Icon(LucideIcons.activity, size: 16)),
-      isExpanded: true,
-      items: TodayTask.statuses.map((s) {
+    return CustomOverlayDropdown<String>(
+      label: 'Status',
+      value: _status,
+      items: TodayTask.statuses,
+      itemLabel: (s) => s,
+      prefixIcon: LucideIcons.activity,
+      isDark: Theme.of(context).brightness == Brightness.dark,
+      leadingBuilder: (s) {
         final color = TodayTask.statusColorFor(s);
-        return DropdownMenuItem(
-          value: s,
-          child: Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 8),
-              Text(s, style: const TextStyle(fontSize: 13)),
-            ],
-          ),
+        return Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         );
-      }).toList(),
-      onChanged: (v) => setState(() => _status = v!),
+      },
+      onChanged: (v) => setState(() => _status = v),
     );
   }
 
@@ -689,20 +674,13 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
     required ValueChanged<T?> onChanged,
     required IconData icon,
   }) {
-    return DropdownButtonFormField<T>(
-      initialValue: value,
-      decoration: _inputDecoration(
-        null,
-      ).copyWith(prefixIcon: Icon(icon, size: 16)),
-      isExpanded: true,
-      items: items
-          .map(
-            (i) => DropdownMenuItem(
-              value: i,
-              child: Text('$i', style: const TextStyle(fontSize: 13)),
-            ),
-          )
-          .toList(),
+    return CustomOverlayDropdown<T>(
+      label: 'Select',
+      value: value,
+      items: items,
+      itemLabel: (i) => '$i',
+      prefixIcon: icon,
+      isDark: Theme.of(context).brightness == Brightness.dark,
       onChanged: onChanged,
     );
   }

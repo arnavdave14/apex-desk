@@ -6,9 +6,8 @@ import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
-import io
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form, BackgroundTasks
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, desc, func, text, String, cast
@@ -632,90 +631,17 @@ def get_document_details(doc_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Document not found")
     return _format_document_response(doc, db)
 
-def _resolve_document_file_path(file_path: Optional[str]) -> Optional[str]:
-    if not file_path:
-        return None
-    if os.path.exists(file_path):
-        return file_path
-    fname = os.path.basename(file_path)
-    if os.path.exists(UPLOAD_BASE_DIR):
-        for root, _, files in os.walk(UPLOAD_BASE_DIR):
-            if fname in files:
-                return os.path.join(root, fname)
-    return None
-
 @router.get("/{doc_id}/download")
-def download_document(doc_id: int, db: Session = Depends(get_db)):
+def download_document_file(doc_id: int, db: Session = Depends(get_db)):
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    real_path = _resolve_document_file_path(doc.file_path)
-    if not real_path:
-        raise HTTPException(status_code=404, detail="Physical document file not found")
+    if not doc or not os.path.exists(doc.file_path):
+        raise HTTPException(status_code=404, detail="Document file not found on server")
+
     return FileResponse(
-        path=real_path,
+        path=doc.file_path,
         filename=doc.original_filename,
         media_type=doc.mime_type
     )
-
-def _generate_synthetic_document_preview(doc: models.ProjectDocument) -> io.BytesIO:
-    from PIL import Image, ImageDraw, ImageFont
-    
-    width, height = 1200, 1600
-    img = Image.new("RGB", (width, height), color=(255, 255, 255))
-    draw = ImageDraw.Draw(img)
-
-    # Header background bar
-    draw.rectangle([0, 0, width, 140], fill=(24, 32, 54))
-    
-    # Title & Metadata
-    draw.text((50, 35), doc.title or "Document Report", fill=(255, 255, 255))
-    meta_text = f"ID: {doc.doc_unique_id}  |  Status: {doc.status}  |  Uploaded: {doc.created_at.strftime('%d %b %Y') if doc.created_at else ''}"
-    draw.text((50, 85), meta_text, fill=(160, 175, 200))
-
-    # Decorative separator
-    draw.line([(50, 160), (width - 50, 160)], fill=(220, 226, 235), width=2)
-
-    # Extracted Fields Section
-    draw.text((50, 180), "EXTRACTED INFORMATION & FIELDS", fill=(79, 70, 229))
-    
-    y = 220
-    if doc.extracted_data and isinstance(doc.extracted_data, dict):
-        for k, v in list(doc.extracted_data.items())[:10]:
-            label = str(k).replace("_", " ").title()
-            val = str(v) if v is not None else "N/A"
-            draw.rectangle([50, y, width - 50, y + 45], fill=(245, 247, 252), outline=(225, 230, 242))
-            draw.text((70, y + 12), f"{label}:", fill=(70, 80, 100))
-            draw.text((320, y + 12), val[:65], fill=(20, 30, 50))
-            y += 55
-            if y > 750:
-                break
-
-    # Raw OCR Text section
-    y += 20
-    draw.line([(50, y), (width - 50, y)], fill=(220, 226, 235), width=2)
-    y += 20
-    draw.text((50, y), "OCR EXTRACTED DOCUMENT TEXT", fill=(79, 70, 229))
-    y += 40
-
-    if doc.raw_ocr_text:
-        words = doc.raw_ocr_text.split()
-        line = []
-        for word in words:
-            line.append(word)
-            if len(" ".join(line)) > 75:
-                draw.text((50, y), " ".join(line), fill=(40, 50, 70))
-                y += 28
-                line = []
-                if y > height - 60:
-                    break
-        if line and y <= height - 60:
-            draw.text((50, y), " ".join(line), fill=(40, 50, 70))
-
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=90)
-    buf.seek(0)
-    return buf
 
 @router.get("/{doc_id}/preview")
 def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
@@ -725,12 +651,8 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     For Image documents, returns the original image.
     """
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc:
+    if not doc or not os.path.exists(doc.file_path):
         raise HTTPException(status_code=404, detail="Document not found")
-
-    if not doc.file_path or not os.path.exists(doc.file_path):
-        buf = _generate_synthetic_document_preview(doc)
-        return Response(content=buf.getvalue(), media_type="image/jpeg")
 
     is_pdf = doc.mime_type == "application/pdf" or doc.file_path.lower().endswith(".pdf")
     if not is_pdf:
@@ -761,136 +683,11 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
 def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
     """
     Returns word-level OCR bounding boxes and coordinates for interactive Google-Lens style selection.
-    Uses PyMuPDF native words for digital PDFs and WinOCR/Tesseract for scanned PDFs and images.
+    Uses PyMuPDF native words for digital PDFs and WinOCR for scanned PDFs and images.
     """
     doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
-    if not doc:
+    if not doc or not os.path.exists(doc.file_path):
         raise HTTPException(status_code=404, detail="Document not found")
-
-    real_path = _resolve_document_file_path(doc.file_path)
-    if not real_path:
-        # Generate synthetic word boxes from raw_ocr_text
-        words_list = []
-        img_width, img_height = 1200, 1600
-        cur_x, cur_y = 50.0, 850.0
-        line_h = 28.0
-        char_w = 9.0
-        line_id = 0
-
-        raw_words = (doc.raw_ocr_text or doc.title or "").split()
-        for idx, w in enumerate(raw_words):
-            word_w = max(len(w) * char_w, 20.0)
-            if cur_x + word_w > img_width - 50:
-                cur_x = 50.0
-                cur_y += line_h
-                line_id += 1
-                if cur_y > img_height - 60:
-                    break
-            words_list.append({
-                "text": w,
-                "x": float(cur_x),
-                "y": float(cur_y),
-                "w": float(word_w),
-                "h": float(line_h),
-                "line_id": int(line_id),
-                "block_id": 1,
-            })
-            cur_x += word_w + 10.0
-
-        return {
-            "success": True,
-            "document_id": doc.id,
-            "doc_unique_id": doc.doc_unique_id,
-            "words_count": len(words_list),
-            "image_width": img_width,
-            "image_height": img_height,
-            "words": words_list,
-        }
-
-    try:
-        from services.ocr_engine import PdfRasterizer
-        from PIL import Image
-        import fitz
-
-        words_list = []
-        img_width = 0
-        img_height = 0
-
-        is_pdf = doc.mime_type == "application/pdf" or real_path.lower().endswith(".pdf")
-
-        # 1. Try PyMuPDF embedded digital words first if PDF
-        if is_pdf:
-            try:
-                pdf = fitz.open(real_path)
-                page = pdf[0]
-                rect = page.rect
-                pdf_words = page.get_text("words")
-                if pdf_words and len(pdf_words) > 5:
-                    img_width = int(rect.width)
-                    img_height = int(rect.height)
-                    for w in pdf_words:
-                        words_list.append({
-                            "text": str(w[4]),
-                            "x": float(w[0]),
-                            "y": float(w[1]),
-                            "w": float(w[2] - w[0]),
-                            "h": float(w[3] - w[1]),
-                            "line_id": int(w[6]),
-                            "block_id": int(w[5]),
-                        })
-            except Exception as e:
-                logger.info(f"PyMuPDF words extraction error: {e}")
-
-        # 2. If no words yet (scanned PDF or Image file), run OCR on rasterized image / image file
-        if not words_list:
-            if is_pdf:
-                img = PdfRasterizer.rasterize_page(real_path, page_index=0, dpi=150)
-            else:
-                img = Image.open(real_path)
-
-            if img:
-                img_width = img.width
-                img_height = img.height
-                try:
-                    import pytesseract
-                    from pytesseract import Output
-                    ocr_data = pytesseract.image_to_data(img, output_type=Output.DICT)
-                    n_boxes = len(ocr_data['text'])
-                    for i in range(n_boxes):
-                        txt = ocr_data['text'][i].strip()
-                        if txt:
-                            words_list.append({
-                                "text": txt,
-                                "x": float(ocr_data['left'][i]),
-                                "y": float(ocr_data['top'][i]),
-                                "w": float(ocr_data['width'][i]),
-                                "h": float(ocr_data['height'][i]),
-                                "line_id": int(ocr_data['line_num'][i]),
-                                "block_id": int(ocr_data['block_num'][i]),
-                            })
-                except Exception as e:
-                    logger.info(f"OCR words extraction error: {e}")
-
-        return {
-            "success": True,
-            "document_id": doc.id,
-            "doc_unique_id": doc.doc_unique_id,
-            "words_count": len(words_list),
-            "image_width": img_width if img_width > 0 else 1200,
-            "image_height": img_height if img_height > 0 else 1600,
-            "words": words_list,
-        }
-    except Exception as e:
-        logger.error(f"Error fetching OCR words for doc {doc_id}: {e}")
-        return {
-            "success": True,
-            "document_id": doc.id,
-            "doc_unique_id": doc.doc_unique_id,
-            "words_count": 0,
-            "image_width": 1200,
-            "image_height": 1600,
-            "words": [],
-        }
 
     try:
         from services.ocr_engine import PdfRasterizer

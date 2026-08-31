@@ -163,34 +163,35 @@ class ProjectChatBubble extends StatelessWidget {
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF0F172A));
 
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 340),
-      decoration: BoxDecoration(
-        color: bubbleColor,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
-          bottomLeft: isMe ? const Radius.circular(16) : const Radius.circular(4),
-          bottomRight: isMe ? const Radius.circular(4) : const Radius.circular(16),
-        ),
-        border: !isMe
-            ? Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-              )
-            : null,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+    return GestureDetector(
+      onSecondaryTapDown: (details) => _showContextMenu(context, details.globalPosition),
+      onDoubleTap: () => onReply(message),
+      onLongPress: () => _showContextMenu(context, null),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        decoration: BoxDecoration(
+          color: bubbleColor,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: isMe ? const Radius.circular(16) : const Radius.circular(4),
+            bottomRight: isMe ? const Radius.circular(4) : const Radius.circular(16),
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onLongPress: () => _showMessageActions(context),
+          border: !isMe
+              ? Border.all(
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                )
+              : null,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Column(
@@ -256,8 +257,10 @@ class ProjectChatBubble extends StatelessWidget {
                         )
                       else if (message.sendFailed)
                         const Icon(LucideIcons.alertCircle, size: 12, color: AppColors.error)
+                      else if (message.isRead)
+                        const Icon(LucideIcons.checkCheck, size: 13.5, color: Color(0xFF38BDF8))
                       else
-                        const Icon(LucideIcons.check, size: 12, color: Colors.white70),
+                        const Icon(LucideIcons.checkCheck, size: 13.5, color: Colors.white70),
                     ],
                   ],
                 ),
@@ -330,11 +333,11 @@ class ProjectChatBubble extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => launchUrl(Uri.parse(url)),
+          onTap: () => _showImageLightbox(context, url, name),
           child: Image.network(
             url,
             fit: BoxFit.cover,
-            height: 140,
+            height: 150,
             width: double.infinity,
             errorBuilder: (_, __, ___) => Padding(
               padding: const EdgeInsets.all(12),
@@ -437,65 +440,192 @@ class ProjectChatBubble extends StatelessWidget {
     );
   }
 
-  void _showMessageActions(BuildContext context) {
-    showModalBottomSheet(
+  // ─── Modern Right-Click Context Menu ────────────────────────
+  void _showContextMenu(BuildContext context, Offset? position) async {
+    if (message.isDeleted) return;
+
+    final RenderBox? overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    final targetPosition = position ??
+        Offset(
+          MediaQuery.of(context).size.width / 2,
+          MediaQuery.of(context).size.height / 2,
+        );
+
+    final canEdit = isMe && !message.isDeleted && message.attachmentUrl == null;
+    final canDelete = isMe || message.isAdmin;
+
+    final selected = await showMenu<String>(
       context: context,
-      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      position: RelativeRect.fromRect(
+        targetPosition & const Size(40, 40),
+        Offset.zero & overlay.size,
       ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      elevation: 8,
+      items: [
+        // Reply
+        PopupMenuItem<String>(
+          value: 'reply',
+          height: 38,
+          child: Row(
             children: [
-              ListTile(
-                leading: const Icon(LucideIcons.reply, size: 20),
-                title: const Text('Reply'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  onReply(message);
-                },
-              ),
-              ListTile(
-                leading: const Icon(LucideIcons.copy, size: 20),
-                title: const Text('Copy Text'),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: message.message));
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Copied to clipboard'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                },
-              ),
-              if (isMe) ...[
-                ListTile(
-                  leading: const Icon(LucideIcons.edit2, size: 20),
-                  title: const Text('Edit Message'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _showEditDialog(context);
-                  },
+              const Icon(LucideIcons.reply, size: 16, color: AppColors.primary),
+              const SizedBox(width: 10),
+              Text(
+                'Reply',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
                 ),
-                ListTile(
-                  leading: const Icon(LucideIcons.trash2, size: 20, color: AppColors.error),
-                  title: const Text('Delete Message', style: TextStyle(color: AppColors.error)),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    onDelete(message);
-                  },
-                ),
-              ],
+              ),
             ],
           ),
+        ),
+        // Copy
+        PopupMenuItem<String>(
+          value: 'copy',
+          height: 38,
+          child: Row(
+            children: [
+              Icon(LucideIcons.copy, size: 16, color: isDark ? Colors.white70 : Colors.black87),
+              const SizedBox(width: 10),
+              Text(
+                'Copy Text',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Edit (if owner)
+        if (canEdit)
+          PopupMenuItem<String>(
+            value: 'edit',
+            height: 38,
+            child: Row(
+              children: [
+                Icon(LucideIcons.pencil, size: 16, color: isDark ? Colors.white70 : Colors.black87),
+                const SizedBox(width: 10),
+                Text(
+                  'Edit Message',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? Colors.white : AppColors.textPrimaryLight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        // Delete (Red)
+        if (canDelete) ...[
+          const PopupMenuDivider(height: 1),
+          PopupMenuItem<String>(
+            value: 'delete',
+            height: 38,
+            child: const Row(
+              children: [
+                Icon(LucideIcons.trash2, size: 16, color: AppColors.error),
+                SizedBox(width: 10),
+                Text(
+                  'Delete Message',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.error,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+
+    if (selected == null) return;
+
+    if (selected == 'reply') {
+      onReply(message);
+    } else if (selected == 'copy') {
+      Clipboard.setData(ClipboardData(text: message.message));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(LucideIcons.check, size: 16, color: Colors.white),
+                SizedBox(width: 8),
+                Text('Message copied to clipboard'),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        );
+      }
+    } else if (selected == 'edit') {
+      if (context.mounted) _showEditDialog(context);
+    } else if (selected == 'delete') {
+      if (context.mounted) _showDeleteConfirmDialog(context);
+    }
+  }
+
+  // ─── Delete Confirmation Modal ──────────────────────────────
+  void _showDeleteConfirmDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(LucideIcons.trash2, size: 20, color: AppColors.error),
+              SizedBox(width: 10),
+              Text('Delete Message?'),
+            ],
+          ),
+          content: const Text(
+            'Are you sure you want to delete this message for everyone in this project room?',
+            style: TextStyle(fontSize: 13.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                onDelete(message);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('Delete for Everyone'),
+            ),
+          ],
         );
       },
     );
   }
 
+  // ─── Edit Dialog ────────────────────────────────────────────
   void _showEditDialog(BuildContext context) {
     final controller = TextEditingController(text: message.message);
     showDialog(
@@ -503,13 +633,24 @@ class ProjectChatBubble extends StatelessWidget {
       builder: (ctx) {
         return AlertDialog(
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          title: const Text('Edit Message'),
-          content: TextField(
-            controller: controller,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: 'Edit your message...',
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(LucideIcons.pencil, size: 20, color: AppColors.primary),
+              SizedBox(width: 10),
+              Text('Edit Message'),
+            ],
+          ),
+          content: SizedBox(
+            width: 380,
+            child: TextField(
+              controller: controller,
+              maxLines: 4,
+              autofocus: true,
+              decoration: InputDecoration(
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                hintText: 'Edit your message...',
+              ),
             ),
           ),
           actions: [
@@ -520,16 +661,85 @@ class ProjectChatBubble extends StatelessWidget {
             ElevatedButton(
               onPressed: () {
                 final newText = controller.text.trim();
-                if (newText.isNotEmpty) {
+                if (newText.isNotEmpty && newText != message.message) {
                   onEdit(message, newText);
-                  Navigator.pop(ctx);
                 }
+                Navigator.pop(ctx);
               },
-              child: const Text('Save'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('Save Changes'),
             ),
           ],
         );
       },
     );
   }
+
+  // ─── Full-Screen Image Lightbox Viewer ───────────────────────
+  void _showImageLightbox(BuildContext context, String url, String name) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          backgroundColor: Colors.black.withValues(alpha: 0.9),
+          insetPadding: EdgeInsets.zero,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Zoomable Image
+              Center(
+                child: InteractiveViewer(
+                  panEnabled: true,
+                  minScale: 0.8,
+                  maxScale: 4.0,
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+
+              // Top Bar (Name + Actions)
+              Positioned(
+                top: 24,
+                left: 20,
+                right: 20,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.externalLink, color: Colors.white),
+                      tooltip: 'Open original in browser',
+                      onPressed: () => launchUrl(Uri.parse(url)),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, color: Colors.white),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
+

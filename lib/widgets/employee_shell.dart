@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../theme/app_colors.dart';
-import 'universal_image.dart';
 import '../animations/hover_scale_wrapper.dart';
 import '../providers/profile_provider.dart';
 import '../providers/settings_provider.dart';
@@ -17,6 +16,7 @@ import '../providers/auth_provider.dart';
 import 'notifications/notification_drawer.dart';
 import 'dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import 'package:project_office/utils/workspace_utils.dart';
+import 'sidebar/sidebar_container.dart';
 
 class EmployeeShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -194,7 +194,6 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
             : (nameWords[0][0] + nameWords[1][0]).toUpperCase());
 
     final isSidebarExpanded = !uiPrefs.collapsedSidebar;
-    final sidebarWidth = isSidebarExpanded ? 250.0 : 72.0;
 
     return Scaffold(
       backgroundColor: isDark
@@ -206,397 +205,60 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
             children: [
               // ─── SIDEBAR ──────────────────────────────────────────
               if (isDesktop)
-                AnimatedContainer(
-                  duration: _animDuration(uiPrefs.animStyle),
-                  curve: Curves.easeOutCubic,
-                  width: sidebarWidth,
-                  margin: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceDark : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.08),
-                        blurRadius: 24,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.hardEdge,
-                  child: OverflowBox(
-                    alignment: Alignment.topLeft,
-                    minWidth: sidebarWidth,
-                    maxWidth: sidebarWidth,
-                    child: Column(
-                      children: [
-                        // Logo + branding + collapse toggle
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            isSidebarExpanded ? 14 : 8,
-                            isSidebarExpanded ? 16 : 12,
-                            isSidebarExpanded ? 10 : 8,
-                            isSidebarExpanded ? 14 : 12,
-                          ),
-                          child: !isSidebarExpanded
-                              ? Center(
-                                  child: Tooltip(
-                                    message: 'Expand Sidebar (Ctrl + B)',
-                                    child: InkWell(
-                                      onTap: () => ref
-                                          .read(employeeUiProvider.notifier)
-                                          .toggleCollapsedSidebar(),
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(4.0),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (companySettings.companyLogoUrl.isNotEmpty)
-                                              ClipRRect(
-                                                borderRadius: BorderRadius.circular(10),
-                                                child: UniversalImage(
-                                                  companySettings.companyLogoUrl,
-                                                  width: 36,
-                                                  height: 36,
-                                                  fit: BoxFit.cover,
-                                                  errorBuilder: (ctx, err, stack) => Icon(
-                                                    LucideIcons.boxes,
-                                                    color: AppColors.primary,
-                                                    size: 24,
-                                                  ),
-                                                ),
-                                              )
-                                            else
-                                              Icon(
-                                                LucideIcons.boxes,
-                                                color: AppColors.primary,
-                                                size: 24,
-                                              ),
-                                            const SizedBox(height: 6),
-                                            AnimatedRotation(
-                                              turns: 0.0,
-                                              duration: const Duration(milliseconds: 250),
-                                              curve: Curves.easeInOutCubic,
-                                              child: Icon(
-                                                LucideIcons.chevronRight,
-                                                size: 18,
-                                                color: isDark
-                                                    ? AppColors.textSecondaryDark
-                                                    : AppColors.textSecondaryLight,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : Stack(
-                                  children: [
-                                    // Top Right Rotate Toggle Button
-                                    Positioned(
-                                      top: 0,
-                                      right: 0,
-                                      child: Tooltip(
-                                        message: 'Collapse Sidebar (Ctrl + B)',
-                                        child: InkWell(
-                                          onTap: () => ref
-                                              .read(employeeUiProvider.notifier)
-                                              .toggleCollapsedSidebar(),
-                                          borderRadius: BorderRadius.circular(8),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(6),
-                                            decoration: BoxDecoration(
-                                              color: isDark
-                                                  ? Colors.white.withValues(alpha: 0.08)
-                                                  : Colors.black.withValues(alpha: 0.04),
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: AnimatedRotation(
-                                              turns: 0.5,
-                                              duration: const Duration(milliseconds: 250),
-                                              curve: Curves.easeInOutCubic,
-                                              child: Icon(
-                                                LucideIcons.chevronRight,
-                                                size: 18,
-                                                color: isDark
-                                                    ? AppColors.textSecondaryDark
-                                                    : AppColors.textSecondaryLight,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                (() {
+                  final currentRoute = GoRouterState.of(context).uri.toString();
+                  final activeIndex = _menuItems.indexWhere((item) {
+                    return currentRoute == item['route'] ||
+                        (item['route'] == '/employee' &&
+                            (currentRoute == '/employee' ||
+                                currentRoute == '/employee/dashboard'));
+                  });
 
-                                    // Top Center Vertically Stacked Branding Section
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2.0),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment: CrossAxisAlignment.center,
-                                        children: [
-                                          // Circular Logo Container
-                                          if (companySettings.companyLogoUrl.isNotEmpty)
-                                            Container(
-                                              width: 105,
-                                              height: 105,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: Colors.white,
-                                                boxShadow: [
-                                                  BoxShadow(
-                                                    color: Colors.black.withValues(alpha: 0.08),
-                                                    blurRadius: 10,
-                                                    offset: const Offset(0, 3),
-                                                  ),
-                                                ],
-                                              ),
-                                              child: ClipOval(
-                                                child: UniversalImage(
-                                                  companySettings.companyLogoUrl,
-                                                  width: 105,
-                                                  height: 105,
-                                                  fit: BoxFit.cover,
-                                                  errorBuilder: (ctx, err, stack) => Container(
-                                                    width: 105,
-                                                    height: 105,
-                                                    decoration: const BoxDecoration(
-                                                      gradient: AppColors.primaryGradient,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    child: const Icon(LucideIcons.boxes, color: Colors.white, size: 50),
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          else
-                                            Container(
-                                              width: 105,
-                                              height: 105,
-                                              decoration: const BoxDecoration(
-                                                gradient: AppColors.primaryGradient,
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: const Icon(LucideIcons.boxes, color: Colors.white, size: 50),
-                                            ),
-                                          const SizedBox(height: 8),
-                                          // Company Name Vertically Stacked Center
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                                            child: Text(
-                                              companySettings.companyName.isNotEmpty ? companySettings.companyName : "ApexDesk",
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 17,
-                                                color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                                                letterSpacing: -0.3,
-                                                height: 1.15,
-                                              ),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 6),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
+                  final items = _menuItems.map((item) {
+                    return SidebarNavigationItem(
+                      title: item['title'] as String,
+                      icon: item['icon'] as IconData,
+                      route: item['route'] as String,
+                    );
+                  }).toList();
 
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          indent: 12,
-                          endIndent: 12,
-                          color: isDark
-                              ? Colors.white12
-                              : Colors.black.withValues(alpha: 0.06),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Navigation items
-                        Expanded(
-                          child: (() {
-                            final currentRoute = GoRouterState.of(
-                              context,
-                            ).uri.toString();
-                            final activeIndex = _menuItems.indexWhere((item) {
-                              return currentRoute == item['route'] ||
-                                  (item['route'] == '/employee' &&
-                                      (currentRoute == '/employee' ||
-                                          currentRoute ==
-                                              '/employee/dashboard'));
-                            });
-
-                            final paddingV =
-                                uiPrefs.density == LayoutDensity.compact
-                                ? 5.0
-                                : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 11.0
-                                      : 7.0);
-                            final marginB =
-                                uiPrefs.density == LayoutDensity.compact
-                                ? 1.0
-                                : (uiPrefs.density == LayoutDensity.spacious
-                                      ? 3.0
-                                      : 2.0);
-                            final itemContentHeight = 18.0 + (paddingV * 2);
-                            final totalItemHeight = itemContentHeight + marginB;
-
-                            return SingleChildScrollView(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isSidebarExpanded ? 10 : 4,
-                              ),
-                              child: Stack(
-                                children: [
-                                  if (activeIndex >= 0)
-                                    AnimatedPositioned(
-                                      duration: _animDuration(
-                                        uiPrefs.animStyle,
-                                      ),
-                                      curve: Curves.easeOutCubic,
-                                      top: activeIndex * totalItemHeight,
-                                      left: 0,
-                                      right: 0,
-                                      height: itemContentHeight,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          gradient: AppColors.primaryGradient,
-                                          borderRadius: BorderRadius.circular(
-                                            24,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: AppColors.primary
-                                                  .withValues(alpha: 0.30),
-                                              blurRadius: 10,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  Column(
-                                    children: List.generate(_menuItems.length, (
-                                      index,
-                                    ) {
-                                      final item = _menuItems[index];
-                                      final isSelected = index == activeIndex;
-
-                                      return _EmployeeSidebarItem(
-                                        item: item,
-                                        isSelected: isSelected,
-                                        isSidebarExpanded: isSidebarExpanded,
-                                        isDark: isDark,
-                                        paddingV: paddingV,
-                                        marginB: marginB,
-                                        onTap: () =>
-                                            context.go(item['route'] as String),
-                                      );
-                                    }),
-                                  ),
-                                ],
-                              ),
-                            );
-                          })(),
-                        ),
-
-                        // Logout Button Footer
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: HoverScaleWrapper(
-                            scaleOffset: 0.03,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () async {
-                                final confirm = await showWorkspaceDialog<bool>(
-                                  context: context,
-                                  builder: (ctx) => AlertDialog(
-                                    title: const Text("Logout"),
-                                    content: const Text(
-                                      "Are you sure you want to logout?",
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(ctx).pop(false),
-                                        child: const Text("Cancel"),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () =>
-                                            Navigator.of(ctx).pop(true),
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: AppColors.error,
-                                        ),
-                                        child: const Text("Logout"),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (confirm == true) {
-                                  if (context.mounted) {
-                                    context.go('/login');
-                                  }
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                  horizontal: 16,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(
-                                      LucideIcons.logOut,
-                                      size: 16,
-                                      color: Colors.white,
-                                    ),
-                                    if (isSidebarExpanded) ...[
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: const Text(
-                                          'Logout',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          overflow: TextOverflow.fade,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
+                  return SidebarContainer(
+                    isCollapsed: !isSidebarExpanded,
+                    isDark: isDark,
+                    isDashboardPage: currentRoute == '/employee' || currentRoute == '/employee/',
+                    companyName: companySettings.companyName.isEmpty ? 'ApexDesk' : companySettings.companyName,
+                    companyTagline: 'Employee Workspace',
+                    logoUrl: companySettings.companyLogoUrl,
+                    onToggle: () => ref.read(employeeUiProvider.notifier).toggleCollapsedSidebar(),
+                    items: items,
+                    activeIndex: activeIndex,
+                    onLogoutTap: () async {
+                      final confirm = await showWorkspaceDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text("Logout"),
+                          content: const Text("Are you sure you want to logout?"),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text("Cancel"),
                             ),
-                          ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+                              child: const Text("Logout"),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                ),
+                      );
+                      if (confirm == true) {
+                        if (context.mounted) {
+                          context.go('/login');
+                        }
+                      }
+                    },
+                  );
+                })(),
 
               // ─── MAIN AREA (Top Bar + Content Push Together) ──────
               Expanded(

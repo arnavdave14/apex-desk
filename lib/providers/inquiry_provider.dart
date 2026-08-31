@@ -100,6 +100,21 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
     throw Exception('Failed to update status');
   }
 
+  // ── Visibility toggle ─────────────────────────────────────────
+  Future<void> toggleVisibility(String id, bool isVisible) async {
+    final success = await _service.toggleVisibility(id, isVisible);
+    if (success) {
+      state = state.copyWith(
+        leads: state.leads.map((l) {
+          if (l.id == id) {
+            return l.copyWith(isVisibleToEmployee: isVisible);
+          }
+          return l;
+        }).toList(),
+      );
+    }
+  }
+
   // ── Delete ──────────────────────────────────────────────────
   Future<void> deleteLead(String id) async {
     await _service.deleteInquiry(id);

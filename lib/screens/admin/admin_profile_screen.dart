@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1366,18 +1367,15 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                   const Text('Select Platform',
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
+                  CustomOverlayDropdown<String>(
+                    label: 'Platform',
                     value: selectedPlatform,
-                    items: platforms.map((p) {
-                      return DropdownMenuItem(value: p, child: Text(p));
-                    }).toList(),
+                    items: platforms,
+                    itemLabel: (p) => p,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
                     onChanged: (val) {
-                      if (val != null) {
-                        setModalState(() => selectedPlatform = val);
-                      }
+                      setModalState(() => selectedPlatform = val);
                     },
-                    decoration:
-                        const InputDecoration(border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 16),
                   const Text('Profile URL',

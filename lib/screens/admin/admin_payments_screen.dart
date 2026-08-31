@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
+import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
 import '../../theme/app_colors.dart';
 import '../../models/payment_model.dart';
 import 'package:project_office/utils/workspace_utils.dart';
@@ -882,23 +883,14 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: method,
-                    decoration: InputDecoration(
-                      labelText: 'Payment Method',
-                      prefixIcon: const Icon(LucideIcons.creditCard, size: 18),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                    ),
-                    items: ['Bank Transfer', 'Cash', 'Cheque', 'UPI', 'Card']
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                        .toList(),
-                    onChanged: (v) => setS(() => method = v ?? method),
+                  CustomOverlayDropdown<String>(
+                    label: 'Payment Method',
+                    value: method,
+                    items: const ['Bank Transfer', 'Cash', 'Cheque', 'UPI', 'Card'],
+                    itemLabel: (m) => m,
+                    prefixIcon: LucideIcons.creditCard,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
+                    onChanged: (v) => setS(() => method = v),
                   ),
                   const SizedBox(height: 20),
                   ElevatedButton.icon(

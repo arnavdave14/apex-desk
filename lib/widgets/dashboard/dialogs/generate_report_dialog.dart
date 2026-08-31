@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:project_office/theme/app_colors.dart';
+import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
 import '../../../providers/activity_log_provider.dart';
 
 Future<void> showGenerateReportDialog(BuildContext context) async {
@@ -95,23 +98,19 @@ class _GenerateReportDialogContentState
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 24),
-              DropdownButtonFormField<String>(
-                initialValue: _reportType,
-                decoration: const InputDecoration(
-                  labelText: 'Report Type',
-                  border: OutlineInputBorder(),
-                ),
-                items:
-                    [
-                          'Financial Summary',
-                          'Employee Attendance',
-                          'Project Progress',
-                          'Lead Conversion',
-                        ]
-                        .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                        .toList(),
+              CustomOverlayDropdown<String>(
+                label: 'Report Type',
+                value: _reportType,
+                items: const [
+                  'Financial Summary',
+                  'Employee Attendance',
+                  'Project Progress',
+                  'Lead Conversion',
+                ],
+                itemLabel: (r) => r,
+                isDark: Theme.of(context).brightness == Brightness.dark,
                 onChanged: (val) {
-                  if (val != null) setState(() => _reportType = val);
+                  setState(() => _reportType = val);
                 },
               ),
               const SizedBox(height: 32),

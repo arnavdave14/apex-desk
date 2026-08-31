@@ -4,9 +4,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/glass_styles.dart';
+import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../providers/inquiry_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/inquiry_model.dart';
+import '../../utils/pdf_generator.dart';
 
 class EmployeeLeadsScreen extends ConsumerStatefulWidget {
   final String? targetId;
@@ -48,10 +51,11 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
 
     // Filter leads assigned to logged-in employee
     final myLeads = leadsState.leads.where((l) {
+      if (!l.isVisibleToEmployee) return false;
       if (empId != null && empId.isNotEmpty) {
-        return l.assignedEmployeeId == empId;
+        return l.assignedEmployeeId == empId || (currentUser?.name != null && l.assignedEmployeeName == currentUser!.name);
       }
-      return l.handlerType == 'EMPLOYEE';
+      return l.handlerType == 'EMPLOYEE' && l.assignedEmployeeId != null && l.assignedEmployeeId!.isNotEmpty;
     }).toList();
 
     // Filter by search & status
@@ -142,14 +146,19 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          DropdownButton<String>(
-                            value: _filterStatus,
-                            items: ['All', 'New', 'Contacted', 'Requirement', 'Follow-up', 'Confirmed', 'Lost']
-                                .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) setState(() => _filterStatus = val);
-                            },
+                          SizedBox(
+                            width: 140,
+                            child: CustomOverlayDropdown<String>(
+                              label: 'Status',
+                              value: _filterStatus,
+                              items: const ['All', 'New', 'Contacted', 'Requirement', 'Follow-up', 'Confirmed', 'Lost'],
+                              itemLabel: (s) => s,
+                              showBorder: false,
+                              isDark: Theme.of(context).brightness == Brightness.dark,
+                              onChanged: (val) {
+                                setState(() => _filterStatus = val);
+                              },
+                            ),
                           ),
                         ],
                       ),
@@ -399,20 +408,38 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
                     label: const Text('Add Follow-up'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => _openWhatsApp(lead.clientPhone),
-                    icon: const Icon(LucideIcons.messageCircle, size: 16),
-                    label: const Text('WhatsApp'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => launchUrl(Uri.parse('tel:${lead.clientPhone}')),
-                    icon: const Icon(LucideIcons.phoneCall, size: 16),
-                    label: const Text('Call Customer'),
+                    onPressed: () async {
+                      try {
+                        final path = await PdfGenerator.generateEmployeeRequirementPdf(lead);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Requirement Work Order PDF saved: $path'),
+                              backgroundColor: AppColors.success,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Error generating PDF: $e'),
+                              backgroundColor: AppColors.error,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(LucideIcons.fileDown, size: 16),
+                    label: const Text('Requirement PDF'),
                   ),
                 ],
               ),
               const SizedBox(height: 24),
 
-              // Details Grid Card
+              // Details Grid Card (Sanitized Work Order Details)
               Card(
                 elevation: 0,
                 color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100,
@@ -422,14 +449,19 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Lead Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const Text('Work Order Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       const SizedBox(height: 12),
-                      _detailRow('Phone', lead.clientPhone, LucideIcons.phone),
-                      _detailRow('Email', lead.clientEmail.isNotEmpty ? lead.clientEmail : 'N/A', LucideIcons.mail),
-                      _detailRow('Source', lead.source ?? 'Website', LucideIcons.globe),
+                      _detailRow('Reference', 'LD-${int.tryParse(lead.id) != null ? int.parse(lead.id).toString().padLeft(4, '0') : lead.id}', LucideIcons.hash),
+                      _detailRow('Project Name', lead.projectName.isNotEmpty ? lead.projectName : 'General Project', LucideIcons.folder),
                       _detailRow('Priority', lead.priority, LucideIcons.flag),
-                      _detailRow('Budget', '\$${lead.budget.toStringAsFixed(2)}', LucideIcons.dollarSign),
-                      _detailRow('Created', DateFormat('dd MMM yyyy, hh:mm a').format(lead.createdAt), LucideIcons.clock),
+                      _detailRow('Status', lead.status, LucideIcons.activity),
+                      if (lead.expectedDelivery != null)
+                        _detailRow('Target Delivery', DateFormat('dd MMM yyyy').format(lead.expectedDelivery!), LucideIcons.calendar),
+                      if (lead.nextFollowup != null)
+                        _detailRow('Next Follow-up', DateFormat('dd MMM yyyy, hh:mm a').format(lead.nextFollowup!), LucideIcons.calendarClock),
+                      if (lead.assignmentNote != null && lead.assignmentNote!.isNotEmpty)
+                        _detailRow('Instruction', lead.assignmentNote!, LucideIcons.stickyNote),
+                      _detailRow('Assigned Date', DateFormat('dd MMM yyyy').format(lead.createdAt), LucideIcons.clock),
                     ],
                   ),
                 ),
@@ -638,13 +670,17 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
               maxLines: 3,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: followupType,
-              decoration: const InputDecoration(labelText: 'Type'),
-              items: ['Call', 'WhatsApp', 'Email', 'Meeting', 'Other']
-                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                  .toList(),
-              onChanged: (val) => followupType = val ?? 'Call',
+            StatefulBuilder(
+              builder: (ctx, setStateDialog) => CustomOverlayDropdown<String>(
+                label: 'Type',
+                value: followupType,
+                items: const ['Call', 'WhatsApp', 'Email', 'Meeting', 'Other'],
+                itemLabel: (t) => t,
+                isDark: Theme.of(context).brightness == Brightness.dark,
+                onChanged: (val) {
+                  setStateDialog(() => followupType = val);
+                },
+              ),
             ),
           ],
         ),
@@ -699,13 +735,5 @@ class _EmployeeLeadsScreenState extends ConsumerState<EmployeeLeadsScreen> {
         ],
       ),
     );
-  }
-
-  void _openWhatsApp(String phone) async {
-    final cleanPhone = phone.replaceAll(RegExp(r'[^0-9+]'), '');
-    final uri = Uri.parse('https://wa.me/$cleanPhone');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
   }
 }

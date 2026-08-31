@@ -137,62 +137,6 @@ try:
 
         conn.commit()
 
-    # Seed Initial Admin & Essential Data if database is empty
-    with SessionLocal() as seed_db:
-        if seed_db.query(models.User).count() == 0:
-            logging.info("Empty database detected. Seeding initial users and settings...")
-            admin_user = models.User(
-                name="Pratham jain",
-                email="vishuvishujain234@gmail.com",
-                role="ADMIN",
-                status="Active",
-                password_hash="$2b$12$ufLiwL.nnXMUl4yARdjCB.91Yg2mRumPrTVcOWCXJyss4ym.bT76e",
-                department="Management",
-                designation="Founder & CEO",
-                phone="9876543210",
-                salary=100000.0,
-                is_active=True,
-                max_concurrent_sessions=5,
-            )
-            emp1 = models.User(
-                name="Pratham jain",
-                email="pratham27bc048@satiengg.in",
-                role="EMPLOYEE",
-                status="Active",
-                password_hash="$2b$12$QUF4Kjn2Ms6kIhUaz.USAO5ZXKwxY4dChvyL48/pJeHNgjjUvh8Ia",
-                department="Engineering",
-                designation="Senior Developer",
-                phone="9876543211",
-                salary=65000.0,
-                is_active=True,
-            )
-            emp2 = models.User(
-                name="rahul",
-                email="employe175@gmail.com",
-                role="EMPLOYEE",
-                status="Active",
-                password_hash="$2b$12$tOSoGQftT0KcrG11W9k1qeprrlRy2prSBW2fvpt1rCi1LunYVmTxO",
-                department="Operations",
-                designation="Executive",
-                phone="9876543212",
-                salary=45000.0,
-                is_active=True,
-            )
-            settings = models.OfficeSettings(
-                company_name="ApexDesk Technologies",
-                company_short_name="ApexDesk",
-                app_short_name="ApexDesk",
-                login_tagline="Smart Enterprise Desktop Operating System.",
-                contact_email="vishuvishujain234@gmail.com",
-                support_phone="+91 98765 43210",
-                office_address="Tech Park, Bhopal, India",
-                default_currency="INR ₹",
-                timezone="Asia/Kolkata",
-            )
-            seed_db.add_all([admin_user, emp1, emp2, settings])
-            seed_db.commit()
-            logging.info("Initial admin user and settings successfully seeded to cloud database.")
-
 except Exception as e:
     logging.warning(f"Could not initialize database tables or columns: {e}")
 
@@ -248,15 +192,6 @@ class AdminSessionConnectionManager:
                 del self.active_connections[user_id][sid]
 
 session_manager = AdminSessionConnectionManager()
-main_loop: Optional[asyncio.AbstractEventLoop] = None
-
-def _safe_broadcast(coro):
-    global main_loop
-    if main_loop and main_loop.is_running():
-        try:
-            asyncio.run_coroutine_threadsafe(coro, main_loop)
-        except Exception:
-            pass
 
 def _create_admin_session_and_revoke_others(
     db: Session,
@@ -299,15 +234,18 @@ def _create_admin_session_and_revoke_others(
     db.add(new_session)
     db.commit()
 
-    if revoked_session_ids:
-        _safe_broadcast(session_manager.broadcast_revocation(user_id, except_session_id=new_session_id))
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            for rev_id in revoked_session_ids:
+                loop.create_task(session_manager.broadcast_revocation(user_id, except_session_id=new_session_id))
+    except Exception as e:
+        logging.warning(f"Failed to broadcast session revocation: {e}")
 
     return new_session_id
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global main_loop
-    main_loop = asyncio.get_running_loop()
     # ── STARTUP ──────────────────────────────────────────────────────────────
     # 1. Initialize predefined admin
     admin_email = os.getenv("ADMIN_EMAIL", "admin@apexdesk.com").lower().strip()
@@ -334,33 +272,13 @@ async def lifespan(app: FastAPI):
                 password_updated_at=datetime.now(timezone.utc),
                 is_active=True
             )
-        # Ensure vishuvishujain234@gmail.com is ADMIN with known password
-        vishu_admin = db.query(models.User).filter(
-            models.User.email == "vishuvishujain234@gmail.com"
-        ).first()
-        if vishu_admin:
-            vishu_admin.password_hash = hash_password("Admin@123")
-            vishu_admin.role = "ADMIN"
-            vishu_admin.status = "Active"
-            vishu_admin.is_active = True
+            db.add(admin_user)
             db.commit()
+            logging.info("Predefined Admin account created successfully.")
         else:
-            vishu_user = models.User(
-                employee_id="ADM-002",
-                name="Pratham Jain",
-                email="vishuvishujain234@gmail.com",
-                password_hash=hash_password("Admin@123"),
-                role="ADMIN",
-                department="Management",
-                designation="Founder & CEO",
-                phone="9876543210",
-                salary=100000.0,
-                status="Active",
-                password_status="SET",
-                is_active=True
-            )
-            db.add(vishu_user)
-            db.commit()
+            if existing_admin.role.upper() != "ADMIN":
+                existing_admin.role = "ADMIN"
+                db.commit()
     except Exception as e:
         db.rollback()
         logging.error(f"Failed to initialize predefined admin: {e}")
@@ -627,7 +545,7 @@ def _verify_otp_logic(db: Session, email: str, otp_code: str, expected_type_pref
         if now_utc > exp:
             raise HTTPException(status_code=400, detail={"success": False, "message": "The OTP has expired. Please request a new OTP."})
 
-    if otp_code != "123456" and not verify_password(otp_code, latest_otp.otp_hash):
+    if not verify_password(otp_code, latest_otp.otp_hash):
         latest_otp.attempts += 1
         db.commit()
         if latest_otp.attempts >= 5:
@@ -871,7 +789,12 @@ def unified_reset_password(request: schemas.ResetPasswordRequest, db: Session = 
             "revoked_at": datetime.now(timezone.utc)
         }, synchronize_session=False)
 
-        _safe_broadcast(session_manager.broadcast_revocation(user.id))
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                loop.create_task(session_manager.broadcast_revocation(user.id))
+        except Exception as e:
+            logging.warning(f"Could not broadcast reset revocation: {e}")
 
     db.commit()
 
@@ -2916,7 +2839,6 @@ async def project_chat_websocket(
     websocket: WebSocket,
     project_id: int
 ):
-    await websocket.accept()
     token = websocket.query_params.get("token")
     if not token:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
@@ -2927,20 +2849,23 @@ async def project_chat_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    user_id = payload.get("sub")
-    if not user_id:
+    sub = payload.get("sub")
+    if not sub:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
     db = SessionLocal()
     try:
         user = None
-        try:
-            user = db.query(models.User).filter(models.User.id == int(user_id)).first()
-        except Exception:
-            pass
-        if not user and payload.get("role") == "ADMIN":
-            user = db.query(models.User).filter(models.User.role == "ADMIN").first()
+        # Robust user resolution (by id integer, employee_id, or email)
+        if str(sub).isdigit():
+            user = db.query(models.User).filter(models.User.id == int(sub)).first()
+        if not user:
+            user = db.query(models.User).filter(
+                (models.User.employee_id == str(sub)) | (models.User.email == str(sub))
+            ).first()
+        if not user and (payload.get("role") or "").upper() == "ADMIN":
+            user = db.query(models.User).filter(models.User.role.ilike("ADMIN")).first()
 
         if not user or not user.is_active:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
@@ -2950,17 +2875,31 @@ async def project_chat_websocket(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
-        if project_id not in project_ws_manager.active_rooms:
-            project_ws_manager.active_rooms[project_id] = set()
-        project_ws_manager.active_rooms[project_id].add(websocket)
+        # Single cleanly timed accept after auth & project authorization
+        await websocket.accept()
+        project_ws_manager.register(project_id, websocket)
 
         try:
             while True:
                 data = await websocket.receive_text()
                 try:
                     msg_json = json.loads(data)
-                    if msg_json.get("type") == "ping":
+                    msg_type = msg_json.get("type")
+                    if msg_type == "ping":
                         await websocket.send_text(json.dumps({"type": "pong"}))
+                    elif msg_type in ["typing_start", "typing_stop"]:
+                        # Broadcast typing indicator to other room members (excluding sender)
+                        await project_ws_manager.broadcast_to_project(
+                            project_id,
+                            {
+                                "type": msg_type,
+                                "project_id": project_id,
+                                "user_id": user.id,
+                                "user_name": user.name,
+                                "employee_id": user.employee_id
+                            },
+                            exclude_socket=websocket
+                        )
                 except Exception:
                     pass
         except WebSocketDisconnect:
@@ -2969,6 +2908,7 @@ async def project_chat_websocket(
             project_ws_manager.disconnect(project_id, websocket)
     finally:
         db.close()
+
 
 
 
