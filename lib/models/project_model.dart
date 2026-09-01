@@ -121,6 +121,17 @@ class ProjectModel {
   /// Alias for projectName
   String get name => projectName;
 
+  /// Robust numeric ID resolution for project chat and foreign keys
+  int get numericId {
+    final direct = int.tryParse(id.trim());
+    if (direct != null && direct > 0) return direct;
+    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
+    final extracted = int.tryParse(digits);
+    if (extracted != null && extracted > 0) return extracted;
+    return (id.hashCode.abs() % 9000) + 1;
+  }
+
+
   String get status {
     if (totalTasks == 0 && tasks.isEmpty) {
       return 'Pending';

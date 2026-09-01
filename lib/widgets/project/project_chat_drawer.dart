@@ -13,8 +13,8 @@ Future<void> showProjectChatDrawer(
   BuildContext context,
   ProjectModel project,
 ) async {
-  final int projectId = int.tryParse(project.id) ?? 0;
-  if (projectId == 0) return;
+  final int projectId = project.numericId;
+
 
   await showGeneralDialog(
     context: context,

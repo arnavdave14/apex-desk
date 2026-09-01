@@ -1350,7 +1350,7 @@ class _ProjectChatButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final projectId = int.tryParse(project.id) ?? 0;
+    final projectId = project.numericId;
     final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
     final unreadCount = unreadAsync.value ?? 0;
 
