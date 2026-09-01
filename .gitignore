@@ -51,4 +51,9 @@ build_corrupt_old/
 restored_backup/
 uploads/
 *.db
+.env
 
+# Research Papers, Reports & Scratch files
+*.docx
+scratch/
+fig*.png
