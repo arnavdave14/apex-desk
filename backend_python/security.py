@@ -1,7 +1,6 @@
 # pyrefly: ignore [missing-import]
 from typing import Optional, Dict, Any
-# pyrefly: ignore [missing-import]
-from passlib.context import CryptContext
+import bcrypt
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
 # pyrefly: ignore [missing-import]
@@ -15,13 +14,16 @@ from sqlalchemy.orm import Session
 from database import get_db
 import models
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    pwd_bytes = password.encode("utf-8")
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except Exception:
+        return False
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "my_super_secret_jwt_key_for_development")
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
