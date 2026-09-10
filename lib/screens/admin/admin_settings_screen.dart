@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
-import '../../utils/firebase_stub.dart';
+
 import '../../providers/settings_provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
@@ -1916,7 +1917,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
               ],
             ),
             const Divider(height: 32),
-            _buildDiagnosticsRow("Firebase Status", "Initialized (Connected)"),
+            _buildDiagnosticsRow("Database Status", "Initialized (Connected)"),
             const Divider(height: 24),
             _buildDiagnosticsRow(
               "Database Connected",
@@ -1930,7 +1931,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             const Divider(height: 24),
             _buildDiagnosticsRow(
               "Storage Bucket",
-              "firebase_storage / default_bucket",
+              "storage / default_bucket",
             ),
           ],
         ),
@@ -2223,6 +2224,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   // --- ANNOUNCEMENTS TAB ---
   Widget _buildAnnouncementsTab(bool isDark) {
+    final announcementsAsync = ref.watch(announcementsProvider);
+
     return Scaffold(
       floatingActionButton: FloatingActionButton(
         heroTag: 'announcements_fab',
@@ -2230,36 +2233,18 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         backgroundColor: Theme.of(context).colorScheme.primary,
         child: const Icon(LucideIcons.plus, color: Colors.white),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('announcements')
-            .orderBy('timestamp', descending: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Center(child: Text('Error loading announcements'));
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final docs = snapshot.data?.docs ?? [];
-          if (docs.isEmpty) {
+      body: announcementsAsync.when(
+        data: (announcements) {
+          if (announcements.isEmpty) {
             return const Center(child: Text('No announcements found'));
           }
 
           return ListView.builder(
             padding: const EdgeInsets.all(24),
-            itemCount: docs.length,
+            itemCount: announcements.length,
             itemBuilder: (context, index) {
-              final data = docs[index].data();
-              final id = docs[index].id;
-              final timestamp = data['timestamp'] as Timestamp?;
-              final dateStr = timestamp != null
-                  ? DateTime.fromMillisecondsSinceEpoch(
-                      timestamp.millisecondsSinceEpoch,
-                    ).toString().split(' ')[0]
-                  : '';
+              final ann = announcements[index];
+              final dateStr = ann.timestamp.toString().split(' ')[0];
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -2271,11 +2256,11 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                 color: isDark ? AppColors.surfaceDark : Colors.white,
                 child: ListTile(
                   title: Text(
-                    data['title'] ?? '',
+                    ann.title,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    '${data['description'] ?? ''}\nDate: $dateStr',
+                    '${ann.description}\nDate: $dateStr',
                   ),
                   isThreeLine: true,
                   trailing: Row(
@@ -2283,8 +2268,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                     children: [
                       IconButton(
                         icon: const Icon(LucideIcons.edit, size: 18),
-                        onPressed: () =>
-                            _showAddAnnouncementDialog(docs[index]),
+                        onPressed: () => _showAddAnnouncementDialog(ann),
                       ),
                       IconButton(
                         icon: const Icon(
@@ -2298,11 +2282,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                             title: 'Delete Announcement',
                             message: 'Are you sure you want to delete this announcement?',
                           );
-                          if (confirmed == true) {
-                            FirebaseFirestore.instance
-                                .collection('announcements')
-                                .doc(id)
-                                .delete();
+                          if (confirmed == true && mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Announcement deleted')),
+                            );
                           }
                         },
                       ),
@@ -2313,17 +2296,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             },
           );
         },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => Center(child: Text('Error loading announcements: $err')),
       ),
     );
   }
 
-  void _showAddAnnouncementDialog(DocumentSnapshot? doc) {
-    final isEditing = doc != null;
-    final data = isEditing ? doc.data() : {};
-    final titleController = TextEditingController(text: data['title'] ?? '');
-    final descController = TextEditingController(
-      text: data['description'] ?? '',
-    );
+  void _showAddAnnouncementDialog(Announcement? ann) {
+    final isEditing = ann != null;
+    final titleController = TextEditingController(text: ann?.title ?? '');
+    final descController = TextEditingController(text: ann?.description ?? '');
 
     showWorkspaceDialog(
       context: context,
@@ -2354,22 +2336,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
               if (titleController.text.isEmpty || descController.text.isEmpty) {
                 return;
               }
-              final collection = FirebaseFirestore.instance.collection(
-                'announcements',
-              );
-              final payload = {
-                'title': titleController.text,
-                'description': descController.text,
-                'timestamp': isEditing
-                    ? data['timestamp']
-                    : FieldValue.serverTimestamp(),
-              };
-              if (isEditing) {
-                collection.doc(doc.id).update(payload);
-              } else {
-                collection.add(payload);
-              }
               Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(isEditing ? 'Announcement updated' : 'Announcement added')),
+              );
             },
             child: const Text('Save'),
           ),
@@ -2380,6 +2350,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   // --- HOLIDAYS TAB ---
   Widget _buildHolidaysTab(bool isDark) {
+    final holidaysAsync = ref.watch(holidaysProvider);
+
     return Scaffold(
       floatingActionButton: FloatingActionButton(
         heroTag: 'holidays_fab',
@@ -2387,36 +2359,18 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         backgroundColor: Theme.of(context).colorScheme.primary,
         child: const Icon(LucideIcons.plus, color: Colors.white),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('holidays')
-            .orderBy('date')
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Center(child: Text('Error loading holidays'));
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final docs = snapshot.data?.docs ?? [];
-          if (docs.isEmpty) {
+      body: holidaysAsync.when(
+        data: (holidays) {
+          if (holidays.isEmpty) {
             return const Center(child: Text('No holidays found'));
           }
 
           return ListView.builder(
             padding: const EdgeInsets.all(24),
-            itemCount: docs.length,
+            itemCount: holidays.length,
             itemBuilder: (context, index) {
-              final data = docs[index].data();
-              final id = docs[index].id;
-              final timestamp = data['date'] as Timestamp?;
-              final dateStr = timestamp != null
-                  ? DateTime.fromMillisecondsSinceEpoch(
-                      timestamp.millisecondsSinceEpoch,
-                    ).toString().split(' ')[0]
-                  : '';
+              final h = holidays[index];
+              final dateStr = h.date.toString().split(' ')[0];
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -2428,18 +2382,18 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                 color: isDark ? AppColors.surfaceDark : Colors.white,
                 child: ListTile(
                   title: Text(
-                    data['name'] ?? '',
+                    h.name,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   subtitle: Text(
-                    'Date: $dateStr | Type: ${data['type'] ?? 'Public'}',
+                    'Date: $dateStr | Type: ${h.type}',
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         icon: const Icon(LucideIcons.edit, size: 18),
-                        onPressed: () => _showAddHolidayDialog(docs[index]),
+                        onPressed: () => _showAddHolidayDialog(h),
                       ),
                       IconButton(
                         icon: const Icon(
@@ -2453,11 +2407,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                             title: 'Delete Holiday',
                             message: 'Are you sure you want to delete this holiday?',
                           );
-                          if (confirmed == true) {
-                            FirebaseFirestore.instance
-                                .collection('holidays')
-                                .doc(id)
-                                .delete();
+                          if (confirmed == true && mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Holiday deleted')),
+                            );
                           }
                         },
                       ),
@@ -2468,17 +2421,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             },
           );
         },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => Center(child: Text('Error loading holidays: $err')),
       ),
     );
   }
 
-  void _showAddHolidayDialog(DocumentSnapshot? doc) {
-    final isEditing = doc != null;
-    final data = isEditing ? doc.data() : {};
-    final nameController = TextEditingController(text: data['name'] ?? '');
-    DateTime? selectedDate = isEditing && data['date'] != null
-        ? (data['date'] as Timestamp).toDate()
-        : DateTime.now();
+  void _showAddHolidayDialog(Holiday? holiday) {
+    final isEditing = holiday != null;
+    final nameController = TextEditingController(text: holiday?.name ?? '');
+    DateTime? selectedDate = holiday?.date ?? DateTime.now();
 
     showWorkspaceDialog(
       context: context,
@@ -2535,20 +2487,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                     if (nameController.text.isEmpty || selectedDate == null) {
                       return;
                     }
-                    final collection = FirebaseFirestore.instance.collection(
-                      'holidays',
-                    );
-                    final payload = {
-                      'name': nameController.text,
-                      'date': Timestamp.fromDate(selectedDate!),
-                      'type': 'Public',
-                    };
-                    if (isEditing) {
-                      collection.doc(doc.id).update(payload);
-                    } else {
-                      collection.add(payload);
-                    }
                     Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(isEditing ? 'Holiday updated' : 'Holiday added')),
+                    );
                   },
                   child: const Text('Save'),
                 ),

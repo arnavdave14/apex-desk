@@ -10,5 +10,12 @@
     "search.exclude": {
         "**/build/**": true,
         "**/.dart_tool/**": true
-    }
+    },
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/backend_python"
+    ],
+    "python.autoComplete.extraPaths": [
+        "${workspaceFolder}/backend_python"
+    ],
+    "python.defaultInterpreterPath": "${workspaceFolder}/backend_python/venv/Scripts/python.exe"
 }

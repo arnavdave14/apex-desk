@@ -13,6 +13,11 @@ class CustomOverlayDropdown<T> extends StatefulWidget {
   final IconData? prefixIcon;
   final Widget Function(T)? leadingBuilder;
   final bool showBorder;
+  final double? width;
+  final double? height;
+  final EdgeInsetsGeometry? padding;
+  final BorderRadius? borderRadius;
+  final BoxDecoration? decoration;
 
   const CustomOverlayDropdown({
     super.key,
@@ -26,6 +31,11 @@ class CustomOverlayDropdown<T> extends StatefulWidget {
     this.prefixIcon,
     this.leadingBuilder,
     this.showBorder = true,
+    this.width,
+    this.height,
+    this.padding,
+    this.borderRadius,
+    this.decoration,
   });
 
   @override
@@ -121,7 +131,7 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
               child: Material(
                 color: Colors.transparent,
                 child: SizedBox(
-                  width: size.width,
+                  width: size.width < 140 ? 140 : size.width,
                   child: SizeTransition(
                     sizeFactor: _expandAnimation,
                     axisAlignment: -1.0, // Scale from top
@@ -139,36 +149,40 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.15),
+                            color: Colors.black.withOpacity(0.12),
                             blurRadius: 16,
                             offset: const Offset(0, 8),
                           ),
                         ],
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: ListView.builder(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          shrinkWrap: true,
-                          itemCount: widget.items.length,
-                          itemBuilder: (context, index) {
-                            final item = widget.items[index];
-                            final isCurrent = item == widget.value;
-                            final text = widget.itemLabel(item);
-
-                            return _HoverDropdownItem<T>(
-                              item: item,
-                              text: text,
-                              isCurrent: isCurrent,
-                              isDark: widget.isDark,
-                              leadingBuilder: widget.leadingBuilder,
-                              onTap: () {
-                                widget.onChanged(item);
-                                _closeDropdown();
-                              },
-                            );
-                          },
+                      clipBehavior: Clip.antiAlias,
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: widget.items.length,
+                        separatorBuilder: (context, index) => Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: widget.isDark
+                              ? Colors.white.withOpacity(0.04)
+                              : Colors.black.withOpacity(0.04),
                         ),
+                        itemBuilder: (context, index) {
+                          final item = widget.items[index];
+                          final isCurrent = item == widget.value;
+
+                          return _HoverDropdownItem<T>(
+                            item: item,
+                            text: widget.itemLabel(item),
+                            isCurrent: isCurrent,
+                            isDark: widget.isDark,
+                            leadingBuilder: widget.leadingBuilder,
+                            onTap: () {
+                              widget.onChanged(item);
+                              _closeDropdown();
+                            },
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -185,69 +199,75 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
   Widget build(BuildContext context) {
     final displayText = widget.value != null
         ? widget.itemLabel(widget.value as T)
-        : (widget.hint ?? 'Select ${widget.label}');
+        : (widget.hint ?? (widget.label.isNotEmpty ? 'Select ${widget.label}' : 'Select'));
     final isSelected = widget.value != null;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.label.isNotEmpty) ...[
-          Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: widget.isDark ? Colors.white70 : const Color(0xFF475569),
-            ),
-          ),
-          const SizedBox(height: 6),
-        ],
-        CompositedTransformTarget(
+    final childContent = LayoutBuilder(
+      builder: (context, constraints) {
+        final hasBounded = constraints.hasBoundedWidth;
+        final effectiveWidth =
+            widget.width ?? (hasBounded ? double.infinity : 160.0);
+
+        return CompositedTransformTarget(
           link: _layerLink,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               key: _dropdownKey,
               onTap: _toggleDropdown,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: widget.borderRadius ?? BorderRadius.circular(12),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: widget.isDark
-                      ? (_isOpen ? Colors.white.withOpacity(0.08) : Colors.white.withOpacity(0.04))
-                      : (_isOpen ? Colors.grey.withOpacity(0.08) : Colors.white),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _isOpen
-                        ? AppColors.primary
-                        : (widget.showBorder
-                            ? (widget.isDark ? Colors.white24 : Colors.black12)
-                            : Colors.transparent),
-                    width: _isOpen ? 1.5 : 1.0,
-                  ),
-                  boxShadow: _isOpen && !widget.isDark
-                      ? [
-                          BoxShadow(
-                            color: AppColors.primary.withOpacity(0.12),
-                            blurRadius: 8,
-                            spreadRadius: 1,
-                            offset: const Offset(0, 1),
-                          )
-                        ]
-                      : null,
-                ),
+                width: effectiveWidth,
+                height: widget.height ?? 48,
+                padding:
+                    widget.padding ?? const EdgeInsets.symmetric(horizontal: 14),
+                decoration: widget.decoration ??
+                    BoxDecoration(
+                      color: widget.isDark
+                          ? (_isOpen
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.white.withValues(alpha: 0.04))
+                          : (_isOpen
+                              ? Colors.grey.withValues(alpha: 0.08)
+                              : Colors.white),
+                      borderRadius:
+                          widget.borderRadius ?? BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _isOpen
+                            ? AppColors.primary
+                            : (widget.showBorder
+                                ? (widget.isDark
+                                    ? Colors.white24
+                                    : Colors.black12)
+                                : Colors.transparent),
+                        width: _isOpen ? 1.5 : 1.0,
+                      ),
+                      boxShadow: _isOpen && !widget.isDark
+                          ? [
+                              BoxShadow(
+                                color: AppColors.primary.withValues(alpha: 0.12),
+                                blurRadius: 8,
+                                spreadRadius: 1,
+                                offset: const Offset(0, 1),
+                              )
+                            ]
+                          : null,
+                    ),
                 child: Row(
                   children: [
-                    if (widget.prefixIcon != null) ...[
+                    if (widget.leadingBuilder != null && widget.value != null) ...[
+                      widget.leadingBuilder!(widget.value as T),
+                      const SizedBox(width: 8),
+                    ] else if (widget.prefixIcon != null) ...[
                       Icon(
                         widget.prefixIcon,
                         size: 18,
                         color: isSelected
                             ? AppColors.primary
-                            : (widget.isDark ? Colors.white54 : Colors.grey.shade500),
+                            : (widget.isDark
+                                ? Colors.white54
+                                : Colors.grey.shade500),
                       ),
                       const SizedBox(width: 10),
                     ],
@@ -280,7 +300,9 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                         size: 18,
                         color: _isOpen
                             ? AppColors.primary
-                            : (widget.isDark ? Colors.white54 : Colors.grey.shade500),
+                            : (widget.isDark
+                                ? Colors.white54
+                                : Colors.grey.shade500),
                       ),
                     ),
                   ],
@@ -288,7 +310,28 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
               ),
             ),
           ),
+        );
+      },
+    );
+
+    if (widget.label.isEmpty) {
+      return childContent;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          widget.label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: widget.isDark ? Colors.white70 : const Color(0xFF475569),
+          ),
         ),
+        const SizedBox(height: 6),
+        childContent,
       ],
     );
   }

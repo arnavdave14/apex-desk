@@ -1,4 +1,3 @@
-import '../utils/firebase_stub.dart';
 
 class TaskModel {
   final String id;
@@ -35,11 +34,7 @@ class TaskModel {
     if (val == null) return null;
     if (val is DateTime) return val;
     if (val is String) return DateTime.tryParse(val);
-    try {
-      return (val as dynamic).toDate() as DateTime?;
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   factory TaskModel.fromMap(Map<String, dynamic> data, String documentId) {
@@ -69,13 +64,11 @@ class TaskModel {
       'assignedBy': assignedBy,
       'status': status,
       'priority': priority,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
-      'dueDate': dueDate != null ? Timestamp.fromDate(dueDate!) : null,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
+      'dueDate': dueDate?.toIso8601String(),
       'confirmationMessage': confirmationMessage,
-      'confirmedAt': confirmedAt != null
-          ? Timestamp.fromDate(confirmedAt!)
-          : null,
+      'confirmedAt': confirmedAt?.toIso8601String(),
     };
   }
 }

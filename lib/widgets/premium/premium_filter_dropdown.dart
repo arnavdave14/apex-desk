@@ -40,6 +40,8 @@ class PremiumFilterDropdown<T> extends StatelessWidget {
       },
       isDark: isDark,
       prefixIcon: prefixIcon,
+      height: height,
+      borderRadius: BorderRadius.circular(borderRadius),
     );
   }
 }

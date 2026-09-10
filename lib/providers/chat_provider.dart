@@ -1,6 +1,8 @@
-import '../utils/firebase_stub.dart';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import '../screens/admin/admin_employees_screen.dart';
+import '../services/websocket_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Models
@@ -27,34 +29,25 @@ class ChatUser {
     this.isAdminSupport = false,
   });
 
-  factory ChatUser.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data();
+  factory ChatUser.fromJson(Map<String, dynamic> data) {
     final name = (data['name'] as String? ?? 'Unknown').trim();
     final initials = name.isEmpty
         ? '?'
-        : name
-              .split(' ')
-              .where((e) => e.isNotEmpty)
-              .take(2)
-              .map((e) => e[0].toUpperCase())
-              .join();
+        : name.split(' ').where((e) => e.isNotEmpty).take(2).map((e) => e[0].toUpperCase()).join();
+    
     final role = data['role'] as String? ?? 'Employee';
     final roleLower = role.toLowerCase();
-    final deptLower = (data['department'] as String? ?? 'General')
-        .toLowerCase();
+    final deptLower = (data['department'] as String? ?? 'General').toLowerCase();
+    
     return ChatUser(
-      id: doc.id,
+      id: data['id']?.toString() ?? '',
       name: name,
       role: role,
       department: data['department'] as String? ?? 'General',
-      empId: data['empId'] as String? ?? doc.id,
+      empId: data['empId'] as String? ?? '',
       avatarInitials: initials,
       isOnline: data['isOnline'] as bool? ?? false,
-      isAdminSupport:
-          roleLower == 'admin' ||
-          roleLower == 'system administrator' ||
-          roleLower.contains('admin') ||
-          deptLower.contains('admin'),
+      isAdminSupport: roleLower.contains('admin') || deptLower.contains('admin'),
     );
   }
 }
@@ -76,14 +69,15 @@ class ChatMessage {
     this.isRead = false,
   });
 
-  factory ChatMessage.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data();
+  factory ChatMessage.fromJson(Map<String, dynamic> data) {
     return ChatMessage(
-      id: doc.id,
-      senderId: data['senderId'] as String? ?? '',
-      receiverId: data['receiverId'] as String? ?? '',
-      text: data['text'] as String? ?? '',
-      timestamp: (data['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      id: data['id']?.toString() ?? '',
+      senderId: data['senderId']?.toString() ?? '',
+      receiverId: data['receiverId']?.toString() ?? '',
+      text: data['text']?.toString() ?? '',
+      timestamp: data['timestamp'] != null 
+          ? DateTime.tryParse(data['timestamp'].toString()) ?? DateTime.now() 
+          : DateTime.now(),
       isRead: data['isRead'] as bool? ?? false,
     );
   }
@@ -92,7 +86,7 @@ class ChatMessage {
     'senderId': senderId,
     'receiverId': receiverId,
     'text': text,
-    'timestamp': Timestamp.fromDate(timestamp),
+    'timestamp': timestamp.toIso8601String(),
     'isRead': isRead,
   };
 }
@@ -111,218 +105,168 @@ class RecentChat {
     required this.lastMessageAt,
     this.unreadCount = 0,
   });
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Deterministic, order-independent conversation ID.
-String getChatRoomId(String uid1, String uid2) {
-  final sorted = [uid1, uid2]..sort();
-  return '${sorted[0]}_${sorted[1]}';
+  factory RecentChat.fromJson(Map<String, dynamic> data) {
+    return RecentChat(
+      conversationId: data['conversationId']?.toString() ?? '',
+      otherUserId: data['otherUserId']?.toString() ?? '',
+      lastMessageText: data['lastMessageText']?.toString() ?? '',
+      lastMessageAt: data['lastMessageAt'] != null 
+          ? DateTime.tryParse(data['lastMessageAt'].toString()) ?? DateTime.now() 
+          : DateTime.now(),
+      unreadCount: data['unreadCount'] as int? ?? 0,
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Providers
 // ─────────────────────────────────────────────────────────────────────────────
 
-final _db = FirebaseFirestore.instance;
+// Base URL for Python API
+const String _baseUrl = 'http://127.0.0.1:8000/api';
 
-/// All users – derived dynamically from Employee Management state.
-final allUsersProvider = StreamProvider<List<ChatUser>>((ref) {
-  return _db.collection('users').snapshots().map((snap) {
-    if (snap.docs.isEmpty) {
-      final employees = ref.read(employeesProvider);
-      return employees.map((emp) {
-        final initials = emp.name.trim().isNotEmpty
-            ? emp.name
-                  .trim()
-                  .split(' ')
-                  .where((e) => e.isNotEmpty)
-                  .take(2)
-                  .map((e) => e[0].toUpperCase())
-                  .join()
-            : '?';
-        return ChatUser(
-          id: emp.id,
-          name: emp.name,
-          role: emp.role,
-          department: emp.department,
-          empId: emp.id,
-          avatarInitials: initials,
-          isOnline: emp.status == 'Active',
-          isAdminSupport:
-              emp.department.toLowerCase().contains('admin') ||
-              emp.role.toLowerCase().contains('admin') ||
-              emp.role.toLowerCase() == 'admin',
-        );
-      }).toList();
+/// All users 
+final allUsersProvider = FutureProvider<List<ChatUser>>((ref) async {
+  try {
+    final response = await http.get(Uri.parse('$_baseUrl/users'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      return data.map((json) => ChatUser.fromJson(json)).toList();
     }
-    return snap.docs.map((doc) => ChatUser.fromFirestore(doc)).toList();
-  });
+  } catch (e) {
+    print('Failed to load users from API: $e');
+  }
+  
+  // Fallback to local state if API fails
+  final employees = ref.read(employeesProvider);
+  return employees.map((emp) {
+    final initials = emp.name.trim().isNotEmpty
+        ? emp.name.trim().split(' ').where((e) => e.isNotEmpty).take(2).map((e) => e[0].toUpperCase()).join()
+        : '?';
+    return ChatUser(
+      id: emp.id,
+      name: emp.name,
+      role: emp.role,
+      department: emp.department,
+      empId: emp.id,
+      avatarInitials: initials,
+      isOnline: emp.status == 'Active',
+      isAdminSupport: emp.department.toLowerCase().contains('admin') || emp.role.toLowerCase().contains('admin'),
+    );
+  }).toList();
 });
 
-/// Messages for a specific conversation, sorted locally in Dart to avoid complex index requirements.
-final messagesStreamProvider = StreamProvider.family<List<ChatMessage>, String>(
-  (ref, conversationId) {
-    return _db
-        .collection('chats')
-        .doc(conversationId)
-        .collection('messages')
-        .snapshots()
-        .map((snap) {
-          final msgs = snap.docs.map(ChatMessage.fromFirestore).toList();
-          msgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-          return msgs;
-        });
-  },
-);
+/// Messages for a specific conversation
+final messagesProvider = FutureProvider.family<List<ChatMessage>, String>((ref, conversationId) async {
+  try {
+    final response = await http.get(Uri.parse('$_baseUrl/chats/$conversationId/messages'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      final msgs = data.map((json) => ChatMessage.fromJson(json)).toList();
+      msgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      return msgs;
+    }
+  } catch (e) {
+    print('Failed to load messages: $e');
+  }
+  return [];
+});
 
-/// Recent conversations for the current user, sorted locally in Dart to avoid complex index requirements.
-final recentChatsStreamProvider =
-    StreamProvider.family<List<RecentChat>, String>((ref, currentUserId) {
-      return _db
-          .collection('chats')
-          .where('participants', arrayContains: currentUserId)
-          .snapshots()
-          .map((snap) {
-            final chats = snap.docs
-                .map((doc) {
-                  final data = doc.data();
-                  final participants = List<String>.from(
-                    data['participants'] ?? [],
-                  );
-                  final otherId = participants.firstWhere(
-                    (p) => p != currentUserId,
-                    orElse: () => '',
-                  );
-                  return RecentChat(
-                    conversationId: doc.id,
-                    otherUserId: otherId,
-                    lastMessageText: data['lastMessageText'] as String? ?? '',
-                    lastMessageAt:
-                        (data['lastMessageAt'] as Timestamp?)?.toDate() ??
-                        DateTime.now(),
-                    unreadCount:
-                        (data['unreadCount_$currentUserId'] as int?) ?? 0,
-                  );
-                })
-                .where(
-                  (chat) =>
-                      chat.otherUserId.isNotEmpty &&
-                      chat.otherUserId != currentUserId,
-                )
-                .toList();
-
-            chats.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
-            return chats;
-          });
-    });
-
-// Stream methods for StreamBuilder usage
-Stream<List<RecentChat>> getRecentChatsStream(String currentUserId) {
-  return _db
-      .collection('chats')
-      .where('participants', arrayContains: currentUserId)
-      .snapshots()
-      .map((snap) {
-        final chats = snap.docs
-            .map((doc) {
-              final data = doc.data();
-              final participants = List<String>.from(
-                data['participants'] ?? [],
-              );
-              final otherId = participants.firstWhere(
-                (p) => p != currentUserId,
-                orElse: () => '',
-              );
-              return RecentChat(
-                conversationId: doc.id,
-                otherUserId: otherId,
-                lastMessageText: data['lastMessageText'] as String? ?? '',
-                lastMessageAt:
-                    (data['lastMessageAt'] as Timestamp?)?.toDate() ??
-                    DateTime.now(),
-                unreadCount: (data['unreadCount_$currentUserId'] as int?) ?? 0,
-              );
-            })
-            .where(
-              (chat) =>
-                  chat.otherUserId.isNotEmpty &&
-                  chat.otherUserId != currentUserId,
-            )
-            .toList();
-        chats.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
-        return chats;
-      });
-}
-
-Stream<List<ChatMessage>> getMessagesStream(String conversationId) {
-  return _db
-      .collection('chats')
-      .doc(conversationId)
-      .collection('messages')
-      .snapshots()
-      .map((snap) {
-        final msgs = snap.docs.map(ChatMessage.fromFirestore).toList();
-        msgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-        return msgs;
-      });
-}
+/// Recent conversations
+final recentChatsProvider = FutureProvider.family<List<RecentChat>, String>((ref, currentUserId) async {
+  try {
+    final response = await http.get(Uri.parse('$_baseUrl/chats/recent/$currentUserId'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      final chats = data.map((json) => RecentChat.fromJson(json)).toList();
+      chats.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+      return chats;
+    }
+  } catch (e) {
+    print('Failed to load recent chats: $e');
+  }
+  return [];
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Chat Service (write operations)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ChatService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  String getChatRoomId(String uid1, String uid2) {
+    final sorted = [uid1, uid2]..sort();
+    return '${sorted[0]}_${sorted[1]}';
+  }
 
   Future<void> sendMessage({
     required String senderId,
     required String receiverId,
     required String text,
   }) async {
-    final conversationId = getChatRoomId(senderId, receiverId);
-    final now = DateTime.now();
+    final message = {
+      'action': 'send_message',
+      'senderId': senderId,
+      'receiverId': receiverId,
+      'text': text,
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+    
+    // Send via WebSocket for real-time
+    webSocketService.sendMessage(message);
 
-    final message = ChatMessage(
-      id: '',
-      senderId: senderId,
-      receiverId: receiverId,
-      text: text,
-      timestamp: now,
-      isRead: false,
-    );
-
-    final batch = _firestore.batch();
-
-    final msgRef = _firestore
-        .collection('chats')
-        .doc(conversationId)
-        .collection('messages')
-        .doc();
-    batch.set(msgRef, message.toMap());
-
-    final convRef = _firestore.collection('chats').doc(conversationId);
-    batch.set(convRef, {
-      'participants': [senderId, receiverId],
-      'lastMessageAt': Timestamp.fromDate(now),
-      'lastMessageText': text,
-      'unreadCount_$receiverId': FieldValue.increment(1),
-    }, SetOptions(merge: true));
-
-    await batch.commit();
+    // Optional: Also post to REST API as a fallback/persistent store if backend doesn't save WS messages
+    try {
+      await http.post(
+        Uri.parse('$_baseUrl/chats/messages'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(message),
+      );
+    } catch (e) {
+      print('Failed to send message via REST: $e');
+    }
   }
 
   Future<void> markAsRead({
     required String conversationId,
     required String currentUserId,
   }) async {
-    await _firestore.collection('chats').doc(conversationId).set({
-      'unreadCount_$currentUserId': 0,
-    }, SetOptions(merge: true));
+    try {
+      await http.post(
+        Uri.parse('$_baseUrl/chats/$conversationId/read'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'userId': currentUserId}),
+      );
+    } catch (e) {
+      print('Failed to mark as read: $e');
+    }
   }
 }
 
 final chatServiceProvider = Provider<ChatService>((ref) => ChatService());
+
+Stream<List<RecentChat>> getRecentChatsStream(String currentUserId) async* {
+  yield [];
+  try {
+    final response = await http.get(Uri.parse('$_baseUrl/chats/recent/$currentUserId'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      final chats = data.map((json) => RecentChat.fromJson(json)).toList();
+      chats.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+      yield chats;
+    }
+  } catch (_) {}
+}
+
+Stream<List<ChatMessage>> getMessagesStream(String conversationId) async* {
+  yield [];
+  try {
+    final response = await http.get(Uri.parse('$_baseUrl/chats/$conversationId/messages'));
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      final msgs = data.map((json) => ChatMessage.fromJson(json)).toList();
+      msgs.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      yield msgs;
+    }
+  } catch (_) {}
+}

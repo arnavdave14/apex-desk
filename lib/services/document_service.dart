@@ -418,9 +418,9 @@ class DocumentService {
     return null;
   }
 
-  Future<Uint8List?> downloadDocumentPreviewBytes(int docId) async {
+  Future<Uint8List?> downloadDocumentPreviewBytes(int docId, {int page = 0}) async {
     try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/preview');
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/preview?page=$page');
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers);
       ApiConfig.checkRevokedSession(response);
@@ -433,9 +433,9 @@ class DocumentService {
     return null;
   }
 
-  Future<Map<String, dynamic>?> getDocumentOcrWords(int docId) async {
+  Future<Map<String, dynamic>?> getDocumentOcrWords(int docId, {int page = 0}) async {
     try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/ocr-words');
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/ocr-words?page=$page');
       final headers = await _getHeaders();
       final response = await http.get(url, headers: headers);
       ApiConfig.checkRevokedSession(response);
@@ -446,6 +446,22 @@ class DocumentService {
       debugPrint('DocumentService.getDocumentOcrWords error: $e');
     }
     return null;
+  }
+
+  Future<int> getDocumentPageCount(int docId) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/page-count');
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers);
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['page_count'] ?? 1;
+      }
+    } catch (e) {
+      debugPrint('DocumentService.getDocumentPageCount error: $e');
+    }
+    return 1;
   }
 
   Future<bool> deleteDocument(int docId) async {

@@ -1,5 +1,8 @@
+# pyrefly: ignore [missing-import]
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+# pyrefly: ignore [missing-import]
 from sqlalchemy.orm import Session
+# pyrefly: ignore [missing-import]
 from sqlalchemy import func
 from typing import List, Optional
 from datetime import datetime, timezone
@@ -1443,4 +1446,64 @@ def upload_project_chat_file(
         filename=clean_name,
         size=size_str
     )
+
+
+# ---------------------------------------------------------
+# ANNOUNCEMENTS
+# ---------------------------------------------------------
+@router.get("/announcements", response_model=List[schemas.AnnouncementResponse])
+def get_announcements(db: Session = Depends(get_db)):
+    return db.query(models.Announcement).order_by(models.Announcement.created_at.desc()).all()
+
+@router.post("/announcements", response_model=schemas.AnnouncementResponse, status_code=status.HTTP_201_CREATED)
+def create_announcement(data: schemas.AnnouncementCreate, db: Session = Depends(get_db)):
+    new_ann = models.Announcement(
+        title=data.title,
+        description=data.description,
+        priority=data.priority or "NORMAL",
+        published_date=data.published_date or datetime.now(timezone.utc)
+    )
+    db.add(new_ann)
+    db.commit()
+    db.refresh(new_ann)
+    return new_ann
+
+@router.delete("/announcements/{id}")
+def delete_announcement(id: int, db: Session = Depends(get_db)):
+    ann = db.query(models.Announcement).filter(models.Announcement.id == id).first()
+    if not ann:
+        raise HTTPException(status_code=404, detail="Announcement not found")
+    db.delete(ann)
+    db.commit()
+    return {"success": True, "message": "Announcement deleted successfully"}
+
+
+# ---------------------------------------------------------
+# HOLIDAYS
+# ---------------------------------------------------------
+@router.get("/holidays", response_model=List[schemas.HolidayResponse])
+def get_holidays(db: Session = Depends(get_db)):
+    return db.query(models.Holiday).order_by(models.Holiday.date.asc()).all()
+
+@router.post("/holidays", response_model=schemas.HolidayResponse, status_code=status.HTTP_201_CREATED)
+def create_holiday(data: schemas.HolidayCreate, db: Session = Depends(get_db)):
+    new_h = models.Holiday(
+        name=data.name,
+        date=data.date,
+        holiday_type=data.holiday_type or "Public Holiday",
+        description=data.description
+    )
+    db.add(new_h)
+    db.commit()
+    db.refresh(new_h)
+    return new_h
+
+@router.delete("/holidays/{id}")
+def delete_holiday(id: int, db: Session = Depends(get_db)):
+    h = db.query(models.Holiday).filter(models.Holiday.id == id).first()
+    if not h:
+        raise HTTPException(status_code=404, detail="Holiday not found")
+    db.delete(h)
+    db.commit()
+    return {"success": True, "message": "Holiday deleted successfully"}
 

@@ -488,10 +488,19 @@ class ProjectChatRead(Base):
 # =============================================================
 # Document Management System (AI-Powered DMS)
 # =============================================================
-try:
-    from sqlalchemy.dialects.postgresql import JSONB
-except ImportError:
+# Dialect-aware JSON type:
+# - PostgreSQL → JSONB (binary JSON, faster querying)
+# - SQLite → JSON (standard text-based JSON)
+import os as _os
+_db_url = _os.getenv("DATABASE_URL", "sqlite")
+if _db_url.startswith("postgresql"):
+    try:
+        from sqlalchemy.dialects.postgresql import JSONB
+    except ImportError:
+        from sqlalchemy import JSON as JSONB
+else:
     from sqlalchemy import JSON as JSONB
+
 
 class DocumentType(Base):
     __tablename__ = "document_types"
@@ -549,6 +558,28 @@ class ProjectDocument(Base):
     __table_args__ = (
         Index('ix_project_documents_created_at', 'created_at'),
     )
+
+class Party(Base):
+    __tablename__ = "parties"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, index=True, nullable=False)
+    phone = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class LedgerTransaction(Base):
+    __tablename__ = "ledger_transactions"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    party_id = Column(Integer, ForeignKey("parties.id", ondelete="CASCADE"), index=True, nullable=False)
+    type = Column(String, nullable=False)  # 'GAVE' or 'GOT'
+    amount = Column(Float, nullable=False, default=0.0)
+    description = Column(String, nullable=True)
+    attachment_url = Column(String, nullable=True)
+    transaction_date = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
 
 

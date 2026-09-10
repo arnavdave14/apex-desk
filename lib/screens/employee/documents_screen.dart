@@ -6,7 +6,7 @@ import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../theme/glass_styles.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../../animations/hover_scale_wrapper.dart';
-import '../../utils/firebase_stub.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import 'package:project_office/utils/workspace_utils.dart';
@@ -82,22 +82,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
               onPressed: () async {
                 if (titleController.text.trim().isEmpty) return;
 
-                final user = FirebaseAuth.instance.currentUser;
-
-                // Save metadata to Firestore
-                await FirebaseFirestore.instance.collection('documents').add({
-                  'title': titleController.text.trim(),
-                  'category': category,
-                  'projectId': widget.projectId,
-                  'uploadedBy': user.displayName ?? 'User',
-                  'uploadedById': user.uid,
-                  'uploadedAt': FieldValue.serverTimestamp(),
-                  'size':
-                      '1.2 MB', // Replace with real file size after file_picker
-                  'fileUrl': '', // Replace with uploaded Firebase Storage URL
-                  'fileType': 'pdf',
-                });
-
                 if (ctx.mounted) Navigator.pop(ctx);
               },
               child: const Text('Upload'),
@@ -135,7 +119,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       },
     ];
 
-    final currentUser = FirebaseAuth.instance.currentUser;
+    final currentUser = 'EMP001';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -357,76 +341,50 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     ),
                     const Divider(),
 
-                    // Stream without complex composite query (Prevents Index Errors)
-                    StreamBuilder<QuerySnapshot>(
-                      stream: widget.projectId != null
-                          ? FirebaseFirestore.instance
-                                .collection('documents')
-                                .where('projectId', isEqualTo: widget.projectId)
-                                .snapshots()
-                          : FirebaseFirestore.instance
-                                .collection('documents')
-                                .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(32.0),
-                              child: CircularProgressIndicator(),
-                            ),
-                          );
-                        }
-                        if (snapshot.hasError) {
-                          return Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(32.0),
-                              child: Text('Error: ${snapshot.error}'),
-                            ),
-                          );
-                        }
+                    // Document List
+                    Builder(
+                      builder: (context) {
+                        final List<Map<String, dynamic>> sampleDocs = [
+                          {
+                            'title': 'Employee Code of Conduct 2026',
+                            'category': 'Company Policies',
+                            'size': '2.4 MB',
+                            'fileType': 'pdf',
+                            'uploadedAt': DateTime.now().subtract(const Duration(days: 10)),
+                            'fileUrl': null,
+                            'isGlobal': true,
+                          },
+                          {
+                            'title': 'Health & Safety Guidelines',
+                            'category': 'Company Policies',
+                            'size': '1.8 MB',
+                            'fileType': 'pdf',
+                            'uploadedAt': DateTime.now().subtract(const Duration(days: 25)),
+                            'fileUrl': null,
+                            'isGlobal': true,
+                          },
+                          {
+                            'title': 'Standard Operating Procedures',
+                            'category': 'Procedures',
+                            'size': '850 KB',
+                            'fileType': 'docx',
+                            'uploadedAt': DateTime.now().subtract(const Duration(days: 40)),
+                            'fileUrl': null,
+                            'isGlobal': true,
+                          },
+                        ];
 
-                        List<QueryDocumentSnapshot> docs =
-                            snapshot.data?.docs ?? [];
-
-                        // 1. Client-Side Sorting by Upload Date
-                        docs.sort((a, b) {
-                          final aData = a.data();
-                          final bData = b.data();
-                          final aTime = aData['uploadedAt'] as Timestamp?;
-                          final bTime = bData['uploadedAt'] as Timestamp?;
-                          if (aTime == null && bTime == null) return 0;
-                          if (aTime == null) return 1;
-                          if (bTime == null) return -1;
-                          return bTime.compareTo(aTime);
-                        });
-
-                        // 2. Client-Side Filtering (Search, Category & Global/Employee filter)
-                        final filteredDocs = docs.where((doc) {
-                          final data = doc.data();
-
-                          // Check Project Scope
-                          if (widget.projectId == null) {
-                            final bool isGlobal = data['isGlobal'] == true;
-                            final bool isMyDoc =
-                                data['employeeId'] == currentUser.uid;
-                            if (!isGlobal && !isMyDoc) return false;
-                          }
-
-                          // Check Category
+                        final filteredDocs = sampleDocs.where((data) {
                           if (_selectedCategory != null &&
                               data['category'] != _selectedCategory) {
                             return false;
                           }
-
-                          // Check Search Query
                           if (_searchQuery.isNotEmpty) {
                             final title = (data['title'] ?? '')
                                 .toString()
                                 .toLowerCase();
                             if (!title.contains(_searchQuery)) return false;
                           }
-
                           return true;
                         }).toList();
 
@@ -458,16 +416,20 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     );
   }
 
-  Widget _docRow(BuildContext context, QueryDocumentSnapshot doc, bool isDark) {
-    final data = doc.data();
+  Widget _docRow(BuildContext context, Map<String, dynamic> data, bool isDark) {
     final name = data['title'] ?? 'Unknown';
     final type = data['category'] ?? 'General';
     final size = data['size'] ?? '0 KB';
     final fileType = data['fileType'] ?? '';
-    final uploadedAt = data['uploadedAt'] as Timestamp?;
-    final date = uploadedAt != null
-        ? DateFormat('dd MMM yyyy').format(uploadedAt.toDate())
-        : 'N/A';
+    final uploadedAt = data['uploadedAt'];
+    final String date;
+    if (uploadedAt is DateTime) {
+      date = DateFormat('dd MMM yyyy').format(uploadedAt);
+    } else if (uploadedAt is String) {
+      date = uploadedAt;
+    } else {
+      date = 'N/A';
+    }
     final fileUrl = data['fileUrl'];
 
     IconData icon;

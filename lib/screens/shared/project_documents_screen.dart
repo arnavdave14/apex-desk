@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import '../../utils/firebase_stub.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -58,31 +58,12 @@ class _ProjectDocumentsScreenState extends State<ProjectDocumentsScreen> {
     );
 
     if (confirm == true) {
-      try {
-        if (fileUrl.isNotEmpty && fileUrl.contains('firebase')) {
-          try {
-            await FirebaseStorage.instance.refFromURL(fileUrl).delete();
-          } catch (_) {}
-        }
-        await FirebaseFirestore.instance
-            .collection('project_documents')
-            .doc(docId)
-            .delete();
-        if (mounted) {
-          ToastService.show(
-            context,
-            message: 'Document Deleted: The document has been successfully removed.',
-            type: ToastType.success,
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ToastService.show(
-            context,
-            message: 'Error deleting document: ${e.toString()}',
-            type: ToastType.error,
-          );
-        }
+      if (mounted) {
+        ToastService.show(
+          context,
+          message: 'Document deletion functionality requires API connection.',
+          type: ToastType.info,
+        );
       }
     }
   }
@@ -144,54 +125,10 @@ class _ProjectDocumentsScreenState extends State<ProjectDocumentsScreen> {
           ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('project_documents')
-            .where('projectId', isEqualTo: widget.projectId)
-            .orderBy('uploadedAt', descending: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return ListView.builder(
-              padding: const EdgeInsets.all(24.0),
-              itemCount: 4,
-              itemBuilder: (context, index) => const PremiumSkeletonRow(),
-            );
-          }
-
-          if (snapshot.hasError) {
-            return PremiumErrorState(
-              title: 'Failed to load documents',
-              message: snapshot.error.toString(),
-            );
-          }
-
-          final docs = snapshot.data?.docs ?? [];
-
-          if (docs.isEmpty) {
-            return const PremiumEmptyState(
-              icon: LucideIcons.folder,
-              title: "No documents yet",
-              subtitle: "Upload a document to get started.",
-            );
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(24),
-            itemCount: docs.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) {
-              final doc = docs[i];
-              final data = doc.data();
-              return _DocumentTile(
-                docId: doc.id,
-                data: data,
-                isDark: isDark,
-                onDelete: () => _deleteDocument(doc.id, data['fileUrl'] ?? ''),
-              );
-            },
-          );
-        },
+      body: const PremiumEmptyState(
+        icon: LucideIcons.folder,
+        title: "No documents yet",
+        subtitle: "Upload a document to get started.",
       ),
     );
   }
@@ -239,10 +176,7 @@ class _DocumentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ext = (data['fileType'] ?? '').toString().toLowerCase();
-    final uploadedAt = data['uploadedAt'] as Timestamp?;
-    final dateStr = uploadedAt != null
-        ? DateFormat('d MMM yyyy, hh:mm a').format(uploadedAt.toDate())
-        : 'N/A';
+    final dateStr = 'N/A';
     final fileUrl = data['fileUrl'] as String? ?? '';
     final iconColor = _fileColor(ext);
 
@@ -486,78 +420,13 @@ class _UploadBottomSheetState extends State<_UploadBottomSheet> {
 
     setState(() => _isUploading = true);
 
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      final uploaderName = user.displayName ?? user.email ?? 'User';
-      final uploaderId = user.uid;
-
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      // Clean filename to remove invalid special characters
-      final safeFileName = _selectedFile!.name.replaceAll(
-        RegExp(r'[^a-zA-Z0-9._-]'),
-        '_',
-      );
-
-      final storageRef = FirebaseStorage.instance.ref().child(
-        'project_documents/${widget.projectId}/${ts}_$safeFileName',
-      );
-
-      final ext = _selectedFile!.extension?.toLowerCase() ?? '';
-      String contentType = 'application/octet-stream';
-      if (ext == 'pdf') {
-        contentType = 'application/pdf';
-      } else if (['png', 'jpg', 'jpeg'].contains(ext)) {
-        contentType = 'image/$ext';
-      }
-
-      // 1. Upload file using putData
-      final uploadTask = storageRef.putData(
-        bytes,
-        SettableMetadata(contentType: contentType),
-      );
-
-      // 2. Properly await the upload task completion
-      await uploadTask.whenComplete(() {});
-
-      // 3. Get the download URL directly from storageRef
-      final downloadUrl = await storageRef.getDownloadURL();
-
-      String sizeStr = '${(bytes.length / 1024).toStringAsFixed(1)} KB';
-      if (bytes.length > 1024 * 1024) {
-        sizeStr = '${(bytes.length / (1024 * 1024)).toStringAsFixed(1)} MB';
-      }
-
-      // 4. Save metadata to Firestore
-      await FirebaseFirestore.instance.collection('project_documents').add({
-        'projectId': widget.projectId,
-        'title': title,
-        'fileUrl': downloadUrl,
-        'fileType': ext,
-        'size': sizeStr,
-        'uploadedBy': uploaderName,
-        'uploadedById': uploaderId,
-        'uploadedAt': FieldValue.serverTimestamp(),
-      });
-
-      if (mounted) {
-        Navigator.pop(context);
-        ToastService.show(
-          context,
-          message: 'Upload Successful: Document uploaded successfully.',
-          type: ToastType.success,
-        );
-      }
-    } catch (e) {
       if (mounted) {
         ToastService.show(
           context,
-          message: 'Upload Failed: ${e.toString()}',
-          type: ToastType.error,
+          message: 'Upload functionality requires API connection.',
+          type: ToastType.info,
         );
       }
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
-    }
   }
 
   @override

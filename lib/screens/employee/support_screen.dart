@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'dart:async';
-import '../../utils/firebase_stub.dart';
+
 import '../../theme/app_colors.dart';
 import '../../providers/chat_provider.dart';
 
@@ -41,10 +41,9 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
   // from the allUsersStreamProvider without re-querying each frame.
   Map<String, ChatUser> _userCache = {};
   bool _hasAutoSelected = false;
-  StreamSubscription<User?>? _authSubscription;
 
-  /// Always pull the current UID from FirebaseAuth — never from a constructor.
-  String get currentUserId => FirebaseAuth.instance.currentUser.uid;
+  /// Current user ID for chat
+  String get currentUserId => 'EMP001';
 
   @override
   void initState() {
@@ -54,21 +53,10 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
       _openChat(widget.initialChatUserId!);
       _hasAutoSelected = true;
     }
-
-    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
-      if (mounted) {
-        setState(() {
-          _selectedUserId = null;
-          _selectedConversationId = null;
-          _hasAutoSelected = false;
-        });
-      }
-    });
   }
 
   @override
   void dispose() {
-    _authSubscription?.cancel();
     _tabController.dispose();
     _messageController.dispose();
     _scrollController.dispose();
@@ -113,7 +101,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
     if (text.isEmpty || _selectedUserId == null) return;
 
     // Sender is ALWAYS the currently authenticated user
-    final currentUid = FirebaseAuth.instance.currentUser.uid;
+    final currentUid = 'EMP001';
     // Sanity: never send a message to yourself
     if (currentUid == _selectedUserId) return;
 
@@ -963,7 +951,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen>
 
   Future<void> _handleAttachmentSelected(String type) async {
     if (_selectedUserId == null) return;
-    final currentUid = FirebaseAuth.instance.currentUser.uid;
+    final currentUid = 'EMP001';
 
     await ref
         .read(chatServiceProvider)

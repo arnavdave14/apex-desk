@@ -1,4 +1,3 @@
-import '../utils/firebase_stub.dart';
 
 class QuotationModel {
   final String id;
@@ -35,30 +34,35 @@ class QuotationModel {
     this.projectId,
   });
 
-  factory QuotationModel.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data();
+  factory QuotationModel.fromMap(Map<String, dynamic> data, String docId) {
     return QuotationModel(
-      id: doc.id,
+      id: docId,
       quotationNumber: data['quotationNumber'] ?? '',
       leadId: data['leadId'] ?? '',
       leadName: data['leadName'] ?? '',
       clientName: data['clientName'] ?? '',
       companyName: data['companyName'] ?? '',
       amount: (data['amount'] ?? 0).toDouble(),
-      date: (data['date'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      validTill:
-          (data['validTill'] as Timestamp?)?.toDate() ??
-          DateTime.now().add(const Duration(days: 30)),
+      date: data['date'] != null 
+          ? DateTime.tryParse(data['date'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      validTill: data['validTill'] != null
+          ? DateTime.tryParse(data['validTill'].toString()) ?? DateTime.now().add(const Duration(days: 30))
+          : DateTime.now().add(const Duration(days: 30)),
       description: data['description'] ?? '',
       status: data['status'] ?? 'Pending',
       assignedTo: data['assignedTo'] ?? '',
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      lastUpdated: (data['lastUpdated'] as Timestamp?)?.toDate(),
+      createdAt: data['createdAt'] != null
+          ? DateTime.tryParse(data['createdAt'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      lastUpdated: data['lastUpdated'] != null
+          ? DateTime.tryParse(data['lastUpdated'].toString())
+          : null,
       projectId: data['projectId'],
     );
   }
 
-  Map<String, dynamic> toFirestore() {
+  Map<String, dynamic> toMap() {
     return {
       'quotationNumber': quotationNumber,
       'leadId': leadId,
@@ -66,15 +70,13 @@ class QuotationModel {
       'clientName': clientName,
       'companyName': companyName,
       'amount': amount,
-      'date': Timestamp.fromDate(date),
-      'validTill': Timestamp.fromDate(validTill),
+      'date': date.toIso8601String(),
+      'validTill': validTill.toIso8601String(),
       'description': description,
       'status': status,
       'assignedTo': assignedTo,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'lastUpdated': lastUpdated != null
-          ? Timestamp.fromDate(lastUpdated!)
-          : null,
+      'createdAt': createdAt.toIso8601String(),
+      'lastUpdated': lastUpdated?.toIso8601String(),
       'projectId': projectId,
     };
   }

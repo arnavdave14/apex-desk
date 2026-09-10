@@ -5,7 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../../models/attendance_model.dart';
 import '../../providers/attendance_provider.dart';
-import '../../utils/firebase_stub.dart';
+import '../../providers/dashboard_provider.dart';
+
 
 // Import existing widgets
 import 'dart:ui';
@@ -694,14 +695,10 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
   }
 
   Widget _buildAnnouncementCard(BuildContext context) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('announcements')
-          .orderBy('timestamp', descending: true)
-          .limit(1)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+    final announcementsAsync = ref.watch(announcementsProvider);
+    return announcementsAsync.when(
+      data: (announcements) {
+        if (announcements.isEmpty) {
           return _buildEmptyCard(
             context,
             "Announcements",
@@ -711,16 +708,10 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
             "You're all caught up! No recent announcements.",
           );
         }
-
-        final data = snapshot.data!.docs.first.data();
-        final title = data['title'] ?? 'Announcement';
-        final description = data['description'] ?? '';
-        final timestamp = data['timestamp'] as Timestamp?;
-        final dateStr = timestamp != null
-            ? DateTime.fromMillisecondsSinceEpoch(
-                timestamp.millisecondsSinceEpoch,
-              ).toString().split(' ')[0]
-            : 'Recently';
+        final announcement = announcements.first;
+        final title = announcement.title;
+        final description = announcement.description;
+        final dateStr = announcement.timestamp.toString().split(' ')[0];
 
         return _buildCard(
           context,
@@ -806,22 +797,24 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
           ),
         );
       },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _buildEmptyCard(
+        context,
+        "Upcoming Holidays",
+        LucideIcons.calendarDays,
+        _kSuccess,
+        "Error",
+        "Could not load holidays.",
+      ),
     );
   }
 
   Widget _buildUpcomingHolidaysCard(BuildContext context) {
-    final now = DateTime.now();
-    final startOfDay = DateTime(now.year, now.month, now.day);
-
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('holidays')
-          .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay))
-          .orderBy('date')
-          .limit(1)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+    final holidaysAsync = ref.watch(holidaysProvider);
+    
+    return holidaysAsync.when(
+      data: (holidays) {
+        if (holidays.isEmpty) {
           return _buildEmptyCard(
             context,
             "Upcoming Holidays",
@@ -831,17 +824,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
             "There are no public holidays scheduled in the near future.",
           );
         }
-
-        final data = snapshot.data!.docs.first.data();
-        final name = data['name'] ?? 'Holiday';
-        final type = data['type'] ?? 'Public Holiday';
-        final timestamp = data['date'] as Timestamp?;
-        final dateObj = timestamp != null
-            ? DateTime.fromMillisecondsSinceEpoch(
-                timestamp.millisecondsSinceEpoch,
-              )
-            : DateTime.now();
-
+        final holiday = holidays.first;
+        final name = holiday.name;
+        final type = holiday.type;
+        final dateObj = holiday.date;
+        
         final monthStr = [
           'Jan',
           'Feb',
@@ -951,6 +938,15 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
           ),
         );
       },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _buildEmptyCard(
+        context,
+        "Upcoming Holidays",
+        LucideIcons.calendarDays,
+        _kSuccess,
+        "Error",
+        "Could not load holidays.",
+      ),
     );
   }
 }

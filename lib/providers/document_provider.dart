@@ -53,9 +53,11 @@ class DocumentTypesNotifier
     String? description,
     String icon = 'fileText',
   }) async {
-    final generatedCode = (code != null && code.isNotEmpty)
-        ? code
-        : name.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_');
+    final rawCode = (code != null && code.isNotEmpty) ? code : name.trim();
+    String generatedCode = rawCode.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+    if (generatedCode.isEmpty) {
+      generatedCode = 'DOC_${DateTime.now().millisecondsSinceEpoch % 100000}';
+    }
 
     final created = await _ref.read(documentServiceProvider).createDocumentType(
           name: name,

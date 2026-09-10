@@ -48,18 +48,21 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'shell',
 );
 
+const bool kDocumentsOnlyMode = bool.fromEnvironment('DOCUMENTS_ONLY', defaultValue: true);
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: '/admin',
+    initialLocation: '/admin/documents',
     routes: [
       GoRoute(
         path: '/',
-        redirect: (context, state) => '/admin',
+        redirect: (context, state) => '/admin/documents',
       ),
       GoRoute(
         path: '/login',
         name: 'login',
+        redirect: (context, state) => kDocumentsOnlyMode ? '/admin/documents' : '/admin',
         builder: (context, state) => const LoginScreen(initialIsAdmin: true),
       ),
       GoRoute(
@@ -154,6 +157,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         navigatorKey: shellNavigatorKey,
         builder: (context, state, child) {
+          if (kDocumentsOnlyMode) {
+            return child;
+          }
           // Determine role based on the current location
           final location = state.uri.toString();
           final isAdmin = location.startsWith('/admin');
@@ -242,6 +248,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin',
             name: 'admin',
+            redirect: (context, state) => kDocumentsOnlyMode ? '/admin/documents' : null,
             builder: (context, state) => const AdminDashboard(),
           ),
           GoRoute(

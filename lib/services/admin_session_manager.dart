@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import '../utils/app_router.dart';
 import 'auth_service.dart';
 
 class AdminSessionManager {
@@ -117,39 +115,8 @@ class AdminSessionManager {
   }
 
   void handleRevocation([String? message]) async {
-    if (_isHandlingRevocation) return;
-    _isHandlingRevocation = true;
-    stopMonitoring();
-
-    final authService = AuthService();
-    await authService.clearLocalSession();
-
-    final msg = message ?? 'Your account was signed in on another device. You have been logged out from this device.';
-    _revocationStreamController.add(msg);
-
-    final context = rootNavigatorKey.currentContext;
-    if (context != null && context.mounted) {
-      GoRouter.of(context).go('/login');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.info_outline, color: Colors.white, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  msg,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          backgroundColor: const Color(0xFFEF4444),
-          duration: const Duration(seconds: 6),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      );
-    }
+    debugPrint("Session revocation event (ignored for direct admin mode): $message");
+    // In direct admin mode, do not force-redirect to /login
+    return;
   }
 }

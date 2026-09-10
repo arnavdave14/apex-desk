@@ -3,16 +3,27 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../models/document_model.dart';
 import '../../providers/document_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../services/document_service.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import '../../utils/hindi_transliteration.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../services/document_storage_service.dart';
+import '../../widgets/dialogs/whatsapp_reminder_dialog.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../utils/legacy_hindi_decoder.dart';
+import 'ledger_slidebar.dart';
 
 // ─── Top-Level Screen ──────────────────────────────────────────────────────
 class AdminDocumentsScreen extends ConsumerStatefulWidget {
@@ -24,27 +35,110 @@ class AdminDocumentsScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late TabController _tabController;
+  bool _isSettingsUnlocked = false;
+  bool _isPasswordDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
+    _initTabController(initialIndex: widget.initialTabIndex);
+  }
+
+  void _initTabController({int initialIndex = 0}) {
+    final maxLen = _isSettingsUnlocked ? 3 : 2;
     _tabController = TabController(
-      length: 3,
+      length: maxLen,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      initialIndex: initialIndex.clamp(0, maxLen - 1),
     );
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        if (_tabController.index == 1) {
-          ref.read(documentListProvider.notifier).loadDocuments();
-        } else if (_tabController.index == 2) {
-          ref.read(documentTypesProvider.notifier).loadTypes();
-        }
-        setState(() {});
+    _tabController.addListener(_handleTabChange);
+  }
+
+  void _handleTabChange() {
+    if (!_tabController.indexIsChanging) {
+      if (_tabController.index == 1) {
+        ref.read(documentListProvider.notifier).loadDocuments();
+      } else if (_tabController.index == 2 && _isSettingsUnlocked) {
+        ref.read(documentTypesProvider.notifier).loadTypes();
       }
-    });
+      setState(() {});
+    }
+  }
+
+  Future<void> _toggleSettingsAccess() async {
+    if (_isSettingsUnlocked) {
+      // Locking and Hiding
+      // Agar user tab 2 (Document Settings) par hai, pehle smoothly All Reports (tab 1) par switch karein
+      if (_tabController.index == 2) {
+        _tabController.animateTo(1);
+        await Future.delayed(const Duration(milliseconds: 320));
+      }
+      final targetIndex = _tabController.index == 2 ? 1 : _tabController.index;
+      _tabController.removeListener(_handleTabChange);
+      _tabController.dispose();
+      setState(() {
+        _isSettingsUnlocked = false;
+        _initTabController(initialIndex: targetIndex);
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Document Settings locked and hidden.'),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: Color(0xFF334155),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } else {
+      // Unlocking and Showing
+      final curIndex = _tabController.index;
+      _tabController.removeListener(_handleTabChange);
+      _tabController.dispose();
+      setState(() {
+        _isSettingsUnlocked = true;
+        _initTabController(initialIndex: curIndex);
+      });
+      // Smoothly switch to Document Settings tab (Tab 2)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _tabController.animateTo(2);
+        }
+      });
+      ref.read(documentTypesProvider.notifier).loadTypes();
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Document Settings unlocked.'),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showPasswordDialog() async {
+    if (_isPasswordDialogOpen) return;
+    _isPasswordDialogOpen = true;
+
+    try {
+      final success = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => _PasswordUnlockDialog(isSettingsUnlocked: _isSettingsUnlocked),
+      );
+      if (success == true && mounted) {
+        await _toggleSettingsAccess();
+      }
+    } finally {
+      _isPasswordDialogOpen = false;
+    }
   }
 
   @override
@@ -58,23 +152,31 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? AppColors.backgroundDark : AppColors.backgroundLight;
 
-    return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        child: Column(children: [
-          _buildHeader(isDark),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                _UploadDocumentTab(onUploaded: () => _tabController.animateTo(1)),
-                const _AllReportsTab(),
-                const _DocumentSettingsTab(),
-              ],
-            ),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyH, control: true): _showPasswordDialog,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: bg,
+          body: SafeArea(
+            child: Column(children: [
+              _buildHeader(isDark),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    _UploadDocumentTab(onUploaded: () => _tabController.animateTo(1)),
+                    const _AllReportsTab(),
+                    if (_isSettingsUnlocked) const _DocumentSettingsTab(),
+                  ],
+                ),
+              ),
+            ]),
           ),
-        ]),
+        ),
       ),
     );
   }
@@ -90,31 +192,291 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
       ),
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // Title row
-        Row(children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              gradient: AppColors.primaryGradient,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+        // Title row with secret double-tap trigger as backup for Ctrl+H & Storage Folder button
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            GestureDetector(
+              onDoubleTap: _showPasswordDialog,
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
+                  ),
+                  child: const Icon(LucideIcons.fileStack, color: Colors.white, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Documents',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
+                  Text('OCR-powered extraction · Dynamic schema · Smart search',
+                    style: TextStyle(fontSize: 11,
+                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
+                ]),
+              ]),
             ),
-            child: const Icon(LucideIcons.fileStack, color: Colors.white, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Documents',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
-                color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
-            Text('AI-powered extraction · Dynamic schema · Smart search',
-              style: TextStyle(fontSize: 11,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
-          ]),
-        ]),
+            Row(
+              children: [
+                _HeaderBtn(
+                  icon: LucideIcons.bookOpen,
+                  label: 'Ledger',
+                  isDark: isDark,
+                  tooltip: 'Manage Parties & Ledger',
+                  onTap: () {
+                    showGeneralDialog(
+                      context: context,
+                      barrierDismissible: true,
+                      barrierLabel: 'Ledger',
+                      transitionDuration: const Duration(milliseconds: 300),
+                      pageBuilder: (context, animation, secondaryAnimation) =>
+                          LedgerSlidebar(onClose: () => Navigator.pop(context)),
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                _HeaderBtn(
+                  icon: LucideIcons.folderOpen,
+                  label: 'Storage',
+                  isDark: isDark,
+                  tooltip: 'Open Documents Storage Folder',
+                  onTap: () => DocumentStorageService.instance.openFolderInExplorer(DocumentFolderType.base),
+                ),
+              ],
+            ),
+          ],
+        ),
         const SizedBox(height: 6),
         // Modern Animated Tab Bar with Left-to-Right Underline on Hover
-        _DocHeaderTabBar(controller: _tabController, isDark: isDark),
+        _DocHeaderTabBar(
+          controller: _tabController,
+          isDark: isDark,
+          isSettingsUnlocked: _isSettingsUnlocked,
+        ),
       ]),
+    );
+  }
+}
+
+// ─── Reusable compact header button ──────────────────────────────────────────
+class _HeaderBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _HeaderBtn({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13,
+                color: isDark ? Colors.white54 : const Color(0xFF64748B)),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white60 : const Color(0xFF475569),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PasswordUnlockDialog extends StatefulWidget {
+
+  final bool isSettingsUnlocked;
+
+  const _PasswordUnlockDialog({required this.isSettingsUnlocked});
+
+  @override
+  State<_PasswordUnlockDialog> createState() => _PasswordUnlockDialogState();
+}
+
+class _PasswordUnlockDialogState extends State<_PasswordUnlockDialog> {
+  late final TextEditingController _pwdCtrl;
+  bool _obscure = true;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _pwdCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _pwdCtrl.dispose();
+    super.dispose();
+  }
+
+  void _verifyAndSubmit() {
+    final entered = _pwdCtrl.text.trim();
+    if (entered == 'internship') {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() {
+        _errorText = 'Incorrect password. Access denied.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF1E293B) : Colors.white;
+
+    return Dialog(
+      backgroundColor: bg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: 360,
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    widget.isSettingsUnlocked ? LucideIcons.lock : LucideIcons.unlock,
+                    color: AppColors.primary,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.isSettingsUnlocked ? 'Lock Settings' : 'Admin Access Required',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.isSettingsUnlocked
+                            ? 'Confirm password to hide settings'
+                            : 'Enter password to unlock Document Settings',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _pwdCtrl,
+              autofocus: true,
+              obscureText: _obscure,
+              onSubmitted: (_) => _verifyAndSubmit(),
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Password',
+                hintText: 'Enter password...',
+                errorText: _errorText,
+                isDense: true,
+                prefixIcon: const Icon(LucideIcons.keyRound, size: 15, color: AppColors.primary),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscure ? LucideIcons.eyeOff : LucideIcons.eye,
+                    size: 16,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+                filled: true,
+                fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(
+                    color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _verifyAndSubmit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: widget.isSettingsUnlocked ? const Color(0xFF475569) : AppColors.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
+                  child: Text(
+                    widget.isSettingsUnlocked ? 'Lock & Hide' : 'Unlock Settings',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -122,13 +484,13 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
 class _DocHeaderTabBar extends StatelessWidget {
   final TabController controller;
   final bool isDark;
+  final bool isSettingsUnlocked;
 
   const _DocHeaderTabBar({
     required this.controller,
     required this.isDark,
+    required this.isSettingsUnlocked,
   });
-
-  static const _tabs = ['Upload Document', 'All Reports', 'Document Settings'];
 
   @override
   Widget build(BuildContext context) {
@@ -137,15 +499,37 @@ class _DocHeaderTabBar extends StatelessWidget {
       builder: (context, _) {
         return Row(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(_tabs.length, (index) {
-            final isSelected = controller.index == index;
-            return _DocAnimatedTabItem(
-              title: _tabs[index],
-              isSelected: isSelected,
+          children: [
+            _DocAnimatedTabItem(
+              title: 'Upload Document',
+              isSelected: controller.index == 0,
               isDark: isDark,
-              onTap: () => controller.animateTo(index),
-            );
-          }),
+              onTap: () => controller.animateTo(0),
+            ),
+            _DocAnimatedTabItem(
+              title: 'All Reports',
+              isSelected: controller.index == 1,
+              isDark: isDark,
+              onTap: () => controller.animateTo(1),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+              child: isSettingsUnlocked
+                  ? AnimatedOpacity(
+                      duration: const Duration(milliseconds: 300),
+                      opacity: isSettingsUnlocked ? 1.0 : 0.0,
+                      curve: Curves.easeInOut,
+                      child: _DocAnimatedTabItem(
+                        title: 'Document Settings',
+                        isSelected: controller.index == 2,
+                        isDark: isDark,
+                        onTap: () => controller.animateTo(2),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
         );
       },
     );
@@ -777,7 +1161,7 @@ class _StepProgressCard extends StatelessWidget {
   static const _steps = [
     (UploadStep.uploading, 'Uploading', LucideIcons.uploadCloud),
     (UploadStep.ocr, 'OCR Processing', LucideIcons.scanText),
-    (UploadStep.extracting, 'AI Extraction', LucideIcons.sparkles),
+    (UploadStep.extracting, 'Auto Extraction', LucideIcons.sparkles),
     (UploadStep.saving, 'Saving', LucideIcons.database),
     (UploadStep.completed, 'Completed', LucideIcons.checkCircle),
   ];
@@ -907,7 +1291,7 @@ class _SuccessCard extends StatelessWidget {
             Text('${doc.docUniqueId} · ${doc.title}',
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
             if (doc.createdAt != null)
-              Text('Uploaded: ${DateFormat('dd MMM yyyy, hh:mm a').format(doc.createdAt!)}',
+              Text('Uploaded: ${DateFormat('dd MMM yyyy, hh:mm a').format(doc.createdAt!.toLocal())}',
                 style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
           ])),
           TextButton(onPressed: onUploadAnother, child: const Text('Upload Another', style: TextStyle(fontSize: 12))),
@@ -922,7 +1306,7 @@ class _SuccessCard extends StatelessWidget {
           const SizedBox(height: 14),
           const Divider(height: 1),
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: extracted.entries.take(6).map((e) {
+          Wrap(spacing: 8, runSpacing: 8, children: extracted.entries.where((e) => !e.key.startsWith('_') && e.key != 'description' && e.key != 'notes').take(6).map((e) {
             final conf = doc.confidenceFor(e.key);
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -976,18 +1360,21 @@ Future<void> _downloadAndSaveDoc(BuildContext context, ProjectDocumentModel doc)
 
     String? savePath;
     if (!kIsWeb) {
-      final downloadsDir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
-      savePath = p.join(downloadsDir.path, doc.originalFilename);
-      final file = File(savePath);
-      await file.writeAsBytes(bytes);
+      final savedFile = await DocumentStorageService.instance.saveDownloadFile(doc.originalFilename, bytes);
+      savePath = savedFile.path;
     }
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(savePath != null ? 'File saved to Downloads: $savePath' : 'Downloaded successfully!'),
+        content: Text(savePath != null ? 'Saved to Downloads: ${p.basename(savePath)}' : 'Downloaded successfully!'),
         backgroundColor: AppColors.success,
         behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'Open Folder',
+          textColor: Colors.white,
+          onPressed: () => DocumentStorageService.instance.openFolderInExplorer(DocumentFolderType.downloads),
+        ),
       ));
     }
   } catch (e) {
@@ -1013,19 +1400,335 @@ class _AllReportsTab extends ConsumerStatefulWidget {
   ConsumerState<_AllReportsTab> createState() => _AllReportsTabState();
 }
 
-class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
-  final _searchCtrl = TextEditingController();
-  Timer? _debounce;
-  final List<String> _recentSearches = ['Rajesh Kumar', 'S12345678', 'Hospital Report'];
+// ─── PDF Export Helper Column & Field Presets ──────────────────────────────
+const List<({String label, String key, String type, String hint})> kDocumentFieldPresets = [
+  (label: 'दिनांक', key: 'doc_date', type: 'date', hint: 'e.g. 03 Jun 2026'),
+  (label: 'क्रमांक', key: 'kramank', type: 'alphanumeric', hint: 'e.g. 441517'),
+  (label: 'आवेदन क्रमांक', key: 'application_no', type: 'alphanumeric', hint: 'e.g. LMA-27052026-d1982'),
+  (label: 'नाम प्रस्तुतकर्ता', key: 'applicant_name', type: 'text', hint: 'प्रस्तुतकर्ता का नाम'),
+  (label: 'पता', key: 'address', type: 'text', hint: 'पता विवरण'),
+  (label: 'कम्पनी का नाम (मेक)', key: 'make', type: 'text', hint: 'e.g. JOSHI SCALES'),
+  (label: 'अधिकतम (मैट्रिक टन में)', key: 'capacity_max', type: 'decimal', hint: 'e.g. 100.00'),
+  (label: 'सत्यापन शुल्क', key: 'verification_fee', type: 'decimal', hint: 'e.g. 2000.00'),
+  (label: 'अन्य शुल्क', key: 'other_fee', type: 'decimal', hint: 'e.g. 4000.00'),
+  (label: 'कुल जमा रु.', key: 'total_amount', type: 'decimal', hint: 'e.g. 6000.00'),
+  (label: 'भुगतानकर्ता का नाम', key: 'payer_name', type: 'text', hint: 'भुगतानकर्ता का नाम'),
+  (label: 'अगले सत्यापन का दिनांक', key: 'next_verification_date', type: 'date', hint: 'e.g. 02 Jun 2027'),
+  (label: 'मोहर संख्या', key: 'seal_number', type: 'alphanumeric', hint: 'e.g. RJ-54'),
+  (label: 'अधिकारी का नाम', key: 'officer_name', type: 'text', hint: 'विधिक मापविज्ञान अधिकारी'),
+];
+
+class _PdfColumn {
+  final String label;
+  final String key;
+  final String Function(ProjectDocumentModel doc, int index) getter;
+  final pw.Alignment alignment;
+  final double flex;
+
+  _PdfColumn({
+    required this.label,
+    required this.key,
+    required this.getter,
+    this.alignment = pw.Alignment.centerLeft,
+    this.flex = 1.0,
+  });
+}
+
+/// Evaluates whether a document's extracted fields are completely filled.
+/// If ANY schema field is missing, empty, or 'Not found' -> 'Needs Review'.
+/// If ALL fields have valid data -> 'Completed'.
+String _evaluateDocStatus(List<ExtractionFieldModel> fields, Map<String, dynamic> data) {
+  if (fields.isNotEmpty) {
+    for (final f in fields) {
+      final v = data[f.fieldKey]?.toString().trim();
+      if (v == null || v.isEmpty || v.toLowerCase() == 'not found' || v == '-') {
+        return 'Needs Review';
+      }
+    }
+    return 'Completed';
+  }
+  for (final e in data.entries) {
+    if (e.key.startsWith('_') || e.key == 'raw_text') continue;
+    final v = e.value?.toString().trim();
+    if (v == null || v.isEmpty || v.toLowerCase() == 'not found' || v == '-') {
+      return 'Needs Review';
+    }
+  }
+  return data.isNotEmpty ? 'Completed' : 'Needs Review';
+}
+
+// ─── Compact Month + Year Calendar Dialog ──────────────────────────────────
+class _MonthYearPickerDialog extends StatefulWidget {
+  final int initialYear;
+  final int? initialMonth;
+
+  const _MonthYearPickerDialog({
+    required this.initialYear,
+    this.initialMonth,
+  });
+
+  @override
+  State<_MonthYearPickerDialog> createState() => _MonthYearPickerDialogState();
+}
+
+class _MonthYearPickerDialogState extends State<_MonthYearPickerDialog> {
+  late int _year;
+  int? _selectedMonth;
 
   @override
   void initState() {
     super.initState();
+    _year = widget.initialYear;
+    _selectedMonth = widget.initialMonth;
+  }
+
+  static const _monthShortNames = [
+    'Jan', 'Feb', 'Mar', 'Apr',
+    'May', 'Jun', 'Jul', 'Aug',
+    'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: Container(
+        width: 360,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(LucideIcons.calendar, size: 18, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Select Due Month & Year',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(LucideIcons.x, size: 16),
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    icon: const Icon(LucideIcons.chevronLeft, size: 18),
+                    onPressed: () => setState(() => _year--),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Previous Year',
+                  ),
+                  Text(
+                    '$_year',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.chevronRight, size: 18),
+                    onPressed: () => setState(() => _year++),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Next Year',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: 12,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.45,
+              ),
+              itemBuilder: (context, index) {
+                final monthNum = index + 1;
+                final isSelected = _selectedMonth == monthNum;
+                final isCurrent = DateTime.now().year == _year && DateTime.now().month == monthNum;
+
+                return InkWell(
+                  onTap: () {
+                    setState(() {
+                      _selectedMonth = monthNum;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppColors.primary
+                          : isCurrent
+                              ? (isDark ? AppColors.primary.withValues(alpha: 0.2) : AppColors.primary.withValues(alpha: 0.1))
+                              : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppColors.primary
+                            : isCurrent
+                                ? AppColors.primary.withValues(alpha: 0.5)
+                                : (isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+                        width: isSelected || isCurrent ? 1.5 : 1,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _monthShortNames[index],
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        color: isSelected
+                            ? Colors.white
+                            : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 18),
+
+            Row(
+              children: [
+                TextButton.icon(
+                  icon: const Icon(LucideIcons.rotateCcw, size: 12),
+                  label: const Text('All Months', style: TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    Navigator.of(context).pop({'year': null, 'month': null});
+                  },
+                ),
+                const Spacer(),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  child: const Text('Cancel', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _selectedMonth != null
+                      ? () => Navigator.of(context).pop({'year': _year, 'month': _selectedMonth})
+                      : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  ),
+                  child: const Text('Apply', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
+  final _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  final List<String> _recentSearches = [];
+  int? _dueMonth;
+  int? _dueYear;
+  DateTime? _uploadStartDate;
+  DateTime? _uploadEndDate;
+  int? _expiringDaysFilter;
+
+  void _openWhatsAppReminder(ProjectDocumentModel doc) {
+    WhatsAppReminderDialog.show(
+      context,
+      doc: doc,
+      dueDate: _getDocDueDate(doc),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecentSearches();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(documentListProvider.notifier).loadDocuments();
       }
     });
+  }
+
+  Future<void> _loadRecentSearches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList('admin_doc_recent_searches');
+      if (saved != null && mounted) {
+        setState(() {
+          _recentSearches.clear();
+          _recentSearches.addAll(saved);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveRecentSearches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('admin_doc_recent_searches', _recentSearches);
+    } catch (_) {}
+  }
+
+  void _addRecentSearch(String term) {
+    final clean = term.trim();
+    if (clean.length < 2) return;
+    setState(() {
+      _recentSearches.remove(clean);
+      _recentSearches.insert(0, clean);
+      if (_recentSearches.length > 8) {
+        _recentSearches.removeLast();
+      }
+    });
+    _saveRecentSearches();
+  }
+
+  void _clearRecentSearches() async {
+    setState(() {
+      _recentSearches.clear();
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('admin_doc_recent_searches');
+    } catch (_) {}
   }
 
   @override
@@ -1037,12 +1740,10 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
 
   void _onSearch(String q) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), () {
-      if (q.trim().isNotEmpty && !_recentSearches.contains(q.trim())) {
-        setState(() {
-          _recentSearches.insert(0, q.trim());
-          if (_recentSearches.length > 5) _recentSearches.removeLast();
-        });
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      final clean = q.trim();
+      if (clean.length >= 2) {
+        _addRecentSearch(clean);
       }
       ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(searchQuery: q));
       ref.read(documentListProvider.notifier).loadDocuments();
@@ -1057,26 +1758,751 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
     ref.read(documentListProvider.notifier).loadDocuments();
   }
 
-  void _pickDateRange() async {
-    final range = await showDateRangePicker(
+  void _pickMonthYear() async {
+    final res = await showDialog<Map<String, int?>>(
       context: context,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(primary: AppColors.primary),
-          ),
-          child: child!,
+      barrierDismissible: true,
+      builder: (ctx) => _MonthYearPickerDialog(
+        initialYear: _dueYear ?? DateTime.now().year,
+        initialMonth: _dueMonth,
+      ),
+    );
+
+    if (res != null) {
+      setState(() {
+        _dueYear = res['year'];
+        _dueMonth = res['month'];
+        _uploadStartDate = null;
+        _uploadEndDate = null;
+      });
+    }
+  }
+
+  void _pickCustomDateRange() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    DateTime? tempStart = _uploadStartDate;
+    DateTime? tempEnd = _uploadEndDate;
+
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('Select Date Range', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: tempStart ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2050),
+                      );
+                      if (d != null) setDialogState(() => tempStart = d);
+                    },
+                    icon: const Icon(LucideIcons.calendar, size: 16),
+                    label: Text(tempStart != null ? 'Start: ${DateFormat('dd MMM yyyy').format(tempStart!)}' : 'Select Start Date'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      alignment: Alignment.centerLeft,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: context,
+                        initialDate: tempEnd ?? tempStart ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2050),
+                      );
+                      if (d != null) setDialogState(() => tempEnd = d);
+                    },
+                    icon: const Icon(LucideIcons.calendar, size: 16),
+                    label: Text(tempEnd != null ? 'End: ${DateFormat('dd MMM yyyy').format(tempEnd!)}' : 'Select End Date'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      alignment: Alignment.centerLeft,
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: () {
+                    if (tempStart != null && tempEnd != null) {
+                      Navigator.pop(ctx, true);
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select both Start and End dates')));
+                    }
+                  },
+                  child: const Text('Apply'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
-    if (range != null) {
-      ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
-        dateFrom: () => DateFormat('yyyy-MM-dd').format(range.start),
-        dateTo: () => DateFormat('yyyy-MM-dd').format(range.end),
+
+    if (res == true && tempStart != null && tempEnd != null) {
+      if (tempStart!.isAfter(tempEnd!)) {
+        final t = tempStart;
+        tempStart = tempEnd;
+        tempEnd = t;
+      }
+      setState(() {
+        _uploadStartDate = tempStart;
+        _uploadEndDate = tempEnd;
+        _dueMonth = null;
+        _dueYear = null;
+      });
+    }
+  }
+
+  DateTime? _getDocDueDate(ProjectDocumentModel doc) {
+    final ext = doc.extractedData;
+    if (ext.isEmpty) return null;
+
+    final priorityKeys = [
+      'due_date',
+      'अगले सत्यापन का दिनांक',
+      'next_verification_date',
+      'next_date',
+      'valid_upto',
+      'valid_till',
+      'expiry_date',
+    ];
+
+    for (final k in priorityKeys) {
+      if (ext.containsKey(k) && ext[k] != null) {
+        final dt = _tryParseDateString(ext[k].toString());
+        if (dt != null) return dt;
+      }
+    }
+
+    for (final e in ext.entries) {
+      final k = e.key.toLowerCase();
+      if (k.contains('due') || k.contains('next') || k.contains('अगल') || k.contains('expiry') || k.contains('valid')) {
+        final dt = _tryParseDateString(e.value?.toString() ?? '');
+        if (dt != null) return dt;
+      }
+    }
+
+    return null;
+  }
+
+  DateTime? _tryParseDateString(String str) {
+    str = str.trim();
+    if (str.isEmpty || str.toLowerCase() == 'not found') return null;
+
+    final iso = DateTime.tryParse(str);
+    if (iso != null) return iso;
+
+    final formats = [
+      DateFormat('dd MMM yyyy'),
+      DateFormat('d MMM yyyy'),
+      DateFormat('dd MMMM yyyy'),
+      DateFormat('d MMMM yyyy'),
+      DateFormat('dd-MM-yyyy'),
+      DateFormat('d-M-yyyy'),
+      DateFormat('dd/MM/yyyy'),
+      DateFormat('d/M/yyyy'),
+      DateFormat('yyyy-MM-dd'),
+      DateFormat('yyyy/MM/dd'),
+      DateFormat('MMM yyyy'),
+    ];
+
+    for (final f in formats) {
+      try {
+        return f.parse(str);
+      } catch (_) {}
+    }
+
+    final m = RegExp(r'(\d{1,2})?\s*([A-Za-z]{3,9})\s*(\d{4})').firstMatch(str);
+    if (m != null) {
+      final monthStr = m.group(2)!.toLowerCase();
+      final year = int.tryParse(m.group(3)!);
+      final day = int.tryParse(m.group(1) ?? '1') ?? 1;
+      const mDict = {
+        'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+        'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+        'january': 1, 'february': 2, 'march': 3, 'april': 4, 'june': 6,
+        'july': 7, 'august': 8, 'september': 9, 'october': 10, 'november': 11, 'december': 12,
+      };
+      final mNum = mDict[monthStr];
+      if (mNum != null && year != null) {
+        return DateTime(year, mNum, day);
+      }
+    }
+
+    final mDigits = RegExp(r'(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})').firstMatch(str);
+    if (mDigits != null) {
+      final d = int.tryParse(mDigits.group(1)!);
+      final m = int.tryParse(mDigits.group(2)!);
+      var y = int.tryParse(mDigits.group(3)!);
+      if (y != null && y < 100) y += 2000;
+      if (d != null && m != null && y != null && m >= 1 && m <= 12) {
+        return DateTime(y, m, d);
+      }
+    }
+
+    return null;
+  }
+
+  String _getFieldValue(ProjectDocumentModel doc, List<String> candidateKeys) {
+    final ext = doc.extractedData;
+    for (final k in candidateKeys) {
+      if (ext.containsKey(k) && ext[k] != null) {
+        final val = ext[k].toString().trim();
+        if (val.isNotEmpty && val.toLowerCase() != 'not found') return val;
+      }
+    }
+    for (final e in ext.entries) {
+      for (final k in candidateKeys) {
+        if (e.key.toLowerCase().contains(k.toLowerCase())) {
+          final val = e.value?.toString().trim() ?? '';
+          if (val.isNotEmpty && val.toLowerCase() != 'not found') return val;
+        }
+      }
+    }
+    return '-';
+  }
+
+  String? _findPresetLabel(String key) {
+    final clean = key.trim().toLowerCase();
+    for (final p in kDocumentFieldPresets) {
+      if (p.key.toLowerCase() == clean) return p.label;
+    }
+    const aliasMap = {
+      'doc_date': 'दिनांक',
+      'date': 'दिनांक',
+      'dete': 'दिनांक',
+      'kramank': 'क्रमांक',
+      'paper_number': 'क्रमांक',
+      'serial_no': 'क्रमांक',
+      'application_no': 'आवेदन क्रमांक',
+      'lma_number': 'आवेदन क्रमांक',
+      'lma': 'आवेदन क्रमांक',
+      'applicant_name': 'नाम प्रस्तुतकर्ता',
+      'name': 'नाम प्रस्तुतकर्ता',
+      'address': 'पता',
+      'adress': 'पता',
+      'pata': 'पता',
+      'make': 'कम्पनी का नाम (मेक)',
+      'company_name': 'कम्पनी का नाम (मेक)',
+      'capacity_max': 'अधिकतम (मैट्रिक टन में)',
+      'capacity': 'अधिकतम (मैट्रिक टन में)',
+      'verification_fee': 'सत्यापन शुल्क',
+      'other_fee': 'अन्य शुल्क',
+      'total_amount': 'कुल जमा रु.',
+      'total_fee': 'कुल जमा रु.',
+      'payer_name': 'भुगतानकर्ता का नाम',
+      'next_verification_date': 'अगले सत्यापन का दिनांक',
+      'due_date': 'अगले सत्यापन का दिनांक',
+      'seal_number': 'मोहर संख्या',
+      'officer_name': 'अधिकारी का नाम',
+      'description': 'विवरण (Description)',
+    };
+    return aliasMap[clean];
+  }
+
+  String _formatKeyToLabel(String key) {
+    return key
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
+
+  String _guessFieldType(String key, dynamic value) {
+    final k = key.toLowerCase();
+    if (k.contains('date') || k.contains('दिनांक') || k.contains('तारीख')) return 'date';
+    if (k.contains('fee') || k.contains('amount') || k.contains('capacity') || k.contains('रुपए') || k.contains('रु') || k.contains('टन')) return 'decimal';
+    if (k.contains('kramank') || k.contains('क्रमांक') || k.contains('number') || k.contains('serial')) return 'alphanumeric';
+    if (value is num) return 'number';
+    return 'text';
+  }
+
+  List<_PdfColumn> _buildDynamicPdfColumns(List<ProjectDocumentModel> docs) {
+    final orderedFields = <String, ({String label, String key, String type})>{};
+
+    // 1. Gather all schema fields preserving order from document schema
+    for (final doc in docs) {
+      for (final f in doc.fieldsSchema) {
+        if (!orderedFields.containsKey(f.fieldKey)) {
+          orderedFields[f.fieldKey] = (
+            label: f.fieldLabel.trim().isNotEmpty ? f.fieldLabel : f.fieldKey,
+            key: f.fieldKey,
+            type: f.fieldType,
+          );
+        }
+      }
+    }
+
+    // 2. Also check if active filter document type has fields from extractionFieldsFamily
+    final filter = ref.read(documentFilterProvider);
+    if (filter.documentTypeId != null) {
+      final typeFields = ref.read(extractionFieldsFamily(filter.documentTypeId!)).asData?.value ?? [];
+      for (final f in typeFields) {
+        if (!orderedFields.containsKey(f.fieldKey)) {
+          orderedFields[f.fieldKey] = (
+            label: f.fieldLabel.trim().isNotEmpty ? f.fieldLabel : f.fieldKey,
+            key: f.fieldKey,
+            type: f.fieldType,
+          );
+        }
+      }
+    }
+
+    // 3. Discover any extra keys present in doc.extractedData across docs
+    for (final doc in docs) {
+      for (final entry in doc.extractedData.entries) {
+        final key = entry.key;
+        if (key.startsWith('_') || key == 'raw_text' || key == 'confidence_scores') continue;
+        if (!orderedFields.containsKey(key)) {
+          final presetLabel = _findPresetLabel(key);
+          final label = presetLabel ?? _formatKeyToLabel(key);
+          final type = _guessFieldType(key, entry.value);
+          orderedFields[key] = (label: label, key: key, type: type);
+        }
+      }
+    }
+
+    final List<_PdfColumn> columns = [];
+
+    // Column 0: Always S.No. (क्र.सं.)
+    columns.add(_PdfColumn(
+      label: 'क्र.सं.',
+      key: '_sno',
+      getter: (_, i) => '${i + 1}',
+      alignment: pw.Alignment.center,
+      flex: 0.6,
+    ));
+
+    bool hasDescriptionColumn = false;
+
+    // Add all discovered / configured fields dynamically
+    for (final entry in orderedFields.values) {
+      final k = entry.key.toLowerCase();
+      final l = entry.label.toLowerCase();
+      if (k.contains('desc') || l.contains('विवरण') || k == 'details' || k == 'remarks') {
+        hasDescriptionColumn = true;
+      }
+
+      pw.Alignment align = pw.Alignment.centerLeft;
+      double flex = 2.0;
+
+      if (entry.type == 'date' || entry.type == 'datetime' || k.contains('date') || k.contains('दिनांक') || k.contains('due')) {
+        align = pw.Alignment.center;
+        flex = 1.3;
+      } else if (entry.type == 'number' || entry.type == 'decimal' || entry.type == 'currency' ||
+                 k.contains('kramank') || k.contains('क्रमांक') || k.contains('fee') || k.contains('amount') ||
+                 k.contains('capacity') || k.contains('अधिकतम') || k.contains('टन') || k.contains('seal')) {
+        align = pw.Alignment.center;
+        flex = 1.2;
+      } else if (k.contains('application') || k.contains('आवेदन')) {
+        align = pw.Alignment.center;
+        flex = 1.8;
+      } else if (k.contains('name') || k.contains('नाम') || k.contains('firm') || k.contains('make') || k.contains('मेक') || k.contains('officer') || k.contains('अधिकारी')) {
+        align = pw.Alignment.centerLeft;
+        flex = 2.2;
+      } else if (k.contains('address') || k.contains('पता')) {
+        align = pw.Alignment.centerLeft;
+        flex = 2.4;
+      }
+
+      columns.add(_PdfColumn(
+        label: entry.label,
+        key: entry.key,
+        alignment: align,
+        flex: flex,
+        getter: (doc, _) {
+          if (k.contains('due') || k.contains('अगले सत्यापन') || k.contains('next_verification')) {
+            final d = _getDocDueDate(doc);
+            if (d != null) return DateFormat('dd MMM yyyy').format(d);
+          }
+          return _getFieldValue(doc, [entry.key, entry.label]);
+        },
       ));
-      ref.read(documentListProvider.notifier).loadDocuments();
+    }
+
+    // Always ensure a Description / विवरण column is present as requested by the user
+    if (!hasDescriptionColumn) {
+      columns.add(_PdfColumn(
+        label: 'विवरण (Description)',
+        key: '_description',
+        alignment: pw.Alignment.centerLeft,
+        flex: 2.2,
+        getter: (doc, _) {
+          final val = _getFieldValue(doc, ['description', 'details', 'remarks', 'विवरण', 'notes', 'machine', 'equipment']);
+          if (val != '-' && val.isNotEmpty) return val;
+          if (doc.title.isNotEmpty && doc.title != doc.docUniqueId) return doc.title;
+          return '-';
+        },
+      ));
+    }
+
+    return columns;
+  }
+
+  Future<void> _exportMonthlyCsv(List<ProjectDocumentModel> docs) async {
+    if (docs.isEmpty) {
+      _showSnack('No documents available to export for the selected filter.', isError: true);
+      return;
+    }
+
+    _showSnack('Generating CSV report...');
+
+    try {
+      final List<_PdfColumn> columns = _buildDynamicPdfColumns(docs);
+      final rows = <List<dynamic>>[];
+
+      final monthStr = _dueMonth != null
+          ? DateFormat('MMMM yyyy').format(DateTime(_dueYear ?? DateTime.now().year, _dueMonth!))
+          : 'All Records';
+
+      rows.add(['Documents Report - $monthStr']);
+      rows.add(['Generated on: ${DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now())}']);
+      rows.add([]);
+
+      // Header row
+      rows.add(columns.map((c) => c.label).toList());
+
+      // Data rows
+      for (int i = 0; i < docs.length; i++) {
+        final doc = docs[i];
+        rows.add(columns.map((c) => c.getter(doc, i)).toList());
+      }
+
+      // Summary row
+      rows.add([]);
+      rows.add(['Total Records: ${docs.length}']);
+
+      // Prepend UTF-8 BOM so Excel opens Devanagari Hindi characters seamlessly
+      final csvString = '\uFEFF${rows.map((r) => r.map((c) => '"${c.toString().replaceAll('"', '""')}"').join(',')).join('\r\n')}';
+
+      final cleanMonthStr = _dueMonth != null
+          ? DateFormat('MMM_yyyy').format(DateTime(_dueYear ?? DateTime.now().year, _dueMonth!))
+          : DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+
+      final dir = await DocumentStorageService.instance.getDownloadsDirectory();
+      final file = File('${dir.path}/Documents_Report_$cleanMonthStr.csv');
+      await file.writeAsString(csvString);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(LucideIcons.checkCircle, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'CSV saved to Downloads: ${file.path.split(Platform.pathSeparator).last}',
+                  style: const TextStyle(fontSize: 12),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF107C41),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: 'Open',
+            textColor: Colors.white,
+            onPressed: () async {
+              try {
+                if (Platform.isWindows) {
+                  await Process.run('cmd', ['/c', 'start', '', file.path], runInShell: true);
+                } else {
+                  final uri = Uri.file(file.path);
+                  if (await canLaunchUrl(uri)) {
+                    await launchUrl(uri);
+                  }
+                }
+              } catch (_) {
+                if (Platform.isWindows) {
+                  await Process.run('explorer.exe', ['/select,', file.path]);
+                }
+              }
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('CSV export failed: $e', isError: true);
+    }
+  }
+
+  Future<void> _exportMonthlyPdf(List<ProjectDocumentModel> docs, {bool isDownload = false}) async {
+    if (docs.isEmpty) {
+      _showSnack('No documents available to export for the selected filter.', isError: true);
+      return;
+    }
+
+    _showSnack(isDownload ? 'Saving PDF to Downloads...' : 'Generating PDF for print...');
+
+    try {
+      final pdf = pw.Document();
+
+      pw.Font? hindiFont;
+      try {
+        final fontData = await rootBundle.load('assets/fonts/NotoSansDevanagari-Regular.ttf');
+        hindiFont = pw.Font.ttf(fontData);
+      } catch (e) {
+        debugPrint('Offline Devanagari font load failed, trying online fallback: $e');
+        try {
+          hindiFont = await PdfGoogleFonts.notoSansDevanagariRegular();
+        } catch (_) {}
+      }
+
+      final fontNormal = pw.Font.helvetica();
+      final fontBold = pw.Font.helveticaBold();
+      final fontFallbacks = [if (hindiFont != null) hindiFont];
+
+      final List<_PdfColumn> columns = _buildDynamicPdfColumns(docs);
+      final int colCount = columns.length;
+
+      // Dynamic page orientation: A4 Landscape when columns > 6, otherwise Portrait
+      final bool isLandscape = colCount > 6;
+      final pageFormat = isLandscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
+
+      // Dynamic font size and padding based on number of columns
+      final double headerFontSize = colCount > 10 ? 6.5 : (colCount > 7 ? 7.5 : 8.5);
+      final double cellFontSize = colCount > 10 ? 6.0 : (colCount > 7 ? 7.0 : 8.0);
+      final double cellPadH = colCount > 10 ? 3.0 : (colCount > 7 ? 4.0 : 5.0);
+      final double cellPadV = colCount > 10 ? 3.0 : (colCount > 7 ? 3.5 : 4.5);
+      final double headerHeight = colCount > 10 ? 22 : 25;
+
+      final Map<int, pw.TableColumnWidth> colWidths = {};
+      for (int i = 0; i < columns.length; i++) {
+        colWidths[i] = pw.FlexColumnWidth(columns[i].flex);
+      }
+
+      final Map<int, pw.Alignment> cellAlignments = {};
+      for (int i = 0; i < columns.length; i++) {
+        cellAlignments[i] = columns[i].alignment;
+      }
+
+      final monthStr = _dueMonth != null
+          ? DateFormat('MMMM yyyy').format(DateTime(_dueYear ?? DateTime.now().year, _dueMonth!))
+          : 'All Records';
+
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: pageFormat,
+          margin: pw.EdgeInsets.symmetric(horizontal: isLandscape ? 14 : 18, vertical: 14),
+          header: (pw.Context context) {
+            return pw.Container(
+              margin: const pw.EdgeInsets.only(bottom: 8),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: pw.BoxDecoration(
+                color: const PdfColor.fromInt(0xFFF8FAFC),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+                border: pw.Border.all(color: const PdfColor.fromInt(0xFFE2E8F0), width: 1),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.center,
+                children: [
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'VERIFICATION & COMPLIANCE REGISTER / सत्यापन रजिस्टर',
+                          style: pw.TextStyle(
+                            font: fontBold,
+                            fontSize: 11,
+                            color: const PdfColor.fromInt(0xFF0F294A),
+                            fontFallback: fontFallbacks,
+                          ),
+                        ),
+                        pw.SizedBox(height: 1.5),
+                        pw.Text(
+                          'Office Verification Records & Monthly Compliance Register',
+                          style: pw.TextStyle(
+                            font: fontNormal,
+                            fontSize: 7.0,
+                            color: const PdfColor.fromInt(0xFF64748B),
+                            fontFallback: fontFallbacks,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  pw.Row(
+                    mainAxisSize: pw.MainAxisSize.min,
+                    children: [
+                      // Filter Tag
+                      pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+                        decoration: pw.BoxDecoration(
+                          color: const PdfColor.fromInt(0xFFEFF6FF),
+                          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                          border: pw.Border.all(color: const PdfColor.fromInt(0xFFBFDBFE), width: 0.8),
+                        ),
+                        child: pw.RichText(
+                          text: pw.TextSpan(
+                            children: [
+                              pw.TextSpan(
+                                text: 'Period: ',
+                                style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: const PdfColor.fromInt(0xFF1E40AF), fontFallback: fontFallbacks),
+                              ),
+                              pw.TextSpan(
+                                text: monthStr,
+                                style: pw.TextStyle(font: fontNormal, fontSize: 7.5, color: const PdfColor.fromInt(0xFF1E3A8A), fontFallback: fontFallbacks),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      pw.SizedBox(width: 6),
+                      // Total Records Tag
+                      pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+                        decoration: pw.BoxDecoration(
+                          color: const PdfColor.fromInt(0xFFECFDF5),
+                          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                          border: pw.Border.all(color: const PdfColor.fromInt(0xFFA7F3D0), width: 0.8),
+                        ),
+                        child: pw.RichText(
+                          text: pw.TextSpan(
+                            children: [
+                              pw.TextSpan(
+                                text: 'Total: ',
+                                style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: const PdfColor.fromInt(0xFF065F46), fontFallback: fontFallbacks),
+                              ),
+                              pw.TextSpan(
+                                text: '${docs.length}',
+                                style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: const PdfColor.fromInt(0xFF047857), fontFallback: fontFallbacks),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+          footer: (pw.Context context) {
+            return pw.Container(
+              margin: const pw.EdgeInsets.only(top: 8),
+              padding: const pw.EdgeInsets.only(top: 5),
+              decoration: const pw.BoxDecoration(
+                border: pw.Border(top: pw.BorderSide(color: PdfColor.fromInt(0xFFCBD5E1), width: 0.7)),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    'ApexDesk Document Management System  |  Confidential Records',
+                    style: pw.TextStyle(font: fontNormal, fontSize: 7.0, color: const PdfColor.fromInt(0xFF64748B), fontFallback: fontFallbacks),
+                  ),
+                  pw.Text(
+                    'Printed: ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}  |  Page ${context.pageNumber} of ${context.pagesCount}',
+                    style: pw.TextStyle(font: fontBold, fontSize: 7.0, color: const PdfColor.fromInt(0xFF475569), fontFallback: fontFallbacks),
+                  ),
+                ],
+              ),
+            );
+          },
+          build: (pw.Context context) {
+            return [
+              pw.TableHelper.fromTextArray(
+                headers: columns.map((c) => c.label).toList(),
+                data: List<List<String>>.generate(docs.length, (rowIndex) {
+                  final doc = docs[rowIndex];
+                  return columns.map((c) => c.getter(doc, rowIndex)).toList();
+                }),
+                columnWidths: colWidths,
+                cellAlignments: cellAlignments,
+                headerAlignment: pw.Alignment.center,
+                headerHeight: headerHeight,
+                border: pw.TableBorder.all(color: const PdfColor.fromInt(0xFFCBD5E1), width: 0.6),
+                headerStyle: pw.TextStyle(
+                  font: fontBold,
+                  fontSize: headerFontSize,
+                  color: PdfColors.white,
+                  fontFallback: fontFallbacks,
+                ),
+                headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF1E3A8A)),
+                cellStyle: pw.TextStyle(
+                  font: fontNormal,
+                  fontSize: cellFontSize,
+                  fontFallback: fontFallbacks,
+                ),
+                cellPadding: pw.EdgeInsets.symmetric(horizontal: cellPadH, vertical: cellPadV),
+                rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
+                oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF8FAFC)),
+              ),
+            ];
+          },
+        ),
+      );
+
+      final safeTag = _dueMonth != null
+          ? DateFormat('MMM_yyyy').format(DateTime(_dueYear ?? DateTime.now().year, _dueMonth!))
+          : 'All';
+
+      final pdfBytes = await pdf.save();
+
+      if (isDownload) {
+        final timeStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+        final reportFileName = 'Verification_Register_${safeTag}_$timeStr.pdf';
+        await DocumentStorageService.instance.saveDownloadFile(reportFileName, pdfBytes);
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(LucideIcons.checkCircle, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'PDF saved to Downloads: $reportFileName',
+                    style: const TextStyle(fontSize: 12),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF107C41),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'Open Folder',
+              textColor: Colors.white,
+              onPressed: () => DocumentStorageService.instance.openFolderInExplorer(DocumentFolderType.downloads),
+            ),
+          ),
+        );
+      } else {
+        await Printing.layoutPdf(
+          onLayout: (format) async => pdfBytes,
+          name: 'Report_$safeTag.pdf',
+        );
+      }
+    } catch (e) {
+      _showSnack('PDF print error: $e', isError: true);
     }
   }
 
@@ -1148,7 +2574,7 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
       if (b == null && f.path != null && !kIsWeb) b = await File(f.path!).readAsBytes();
       if (b == null) return;
 
-      _showSnack('Replacing document & re-running AI extraction...');
+      _showSnack('Replacing document & re-processing...');
       final updated = await ref.read(documentListProvider.notifier).replaceDoc(
         docId: doc.id, fileBytes: b, filename: f.name,
       );
@@ -1190,6 +2616,10 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
                 child: TextField(
                   controller: _searchCtrl,
                   onChanged: _onSearch,
+                  onSubmitted: (v) {
+                    _addRecentSearch(v);
+                    _onSearch(v);
+                  },
                   style: const TextStyle(fontSize: 12),
                   decoration: InputDecoration(
                     isDense: true,
@@ -1259,28 +2689,65 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
           if (_recentSearches.isNotEmpty) ...[
             const SizedBox(height: 6),
             Row(children: [
-              Text('Recent: ', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold,
-                color: isDark ? AppColors.textSecondaryDark : const Color(0xFF94A3B8))),
+              Text(
+                'Recent: ',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.textSecondaryDark : const Color(0xFF94A3B8),
+                ),
+              ),
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Row(children: _recentSearches.map((s) => GestureDetector(
-                    onTap: () {
-                      _searchCtrl.text = s;
-                      _onSearch(s);
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+                  child: Row(
+                    children: _recentSearches.map((s) => GestureDetector(
+                      onTap: () {
+                        _searchCtrl.text = s;
+                        _onSearch(s);
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+                        ),
+                        child: Text(
+                          s,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isDark ? AppColors.textSecondaryDark : AppColors.textPrimaryLight,
+                          ),
+                        ),
                       ),
-                      child: Text(s, style: TextStyle(fontSize: 10,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textPrimaryLight)),
-                    ),
-                  )).toList()),
+                    )).toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Clear All button on the far right
+              InkWell(
+                onTap: _clearRecentSearches,
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.trash2, size: 10, color: AppColors.error.withValues(alpha: 0.8)),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Clear All',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ]),
@@ -1299,7 +2766,20 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
               ),
               const SizedBox(width: 6),
             ],
-            const SizedBox(width: 10),
+            // Quick WhatsApp Expiry Filter Chip
+            _FilterChip(
+              label: '⏰ Expiring Soon (7 Days)',
+              isSelected: _expiringDaysFilter == 7,
+              color: const Color(0xFFF59E0B),
+              isDark: isDark,
+              onTap: () {
+                setState(() {
+                  _expiringDaysFilter = _expiringDaysFilter == 7 ? null : 7;
+                });
+              },
+            ),
+            const SizedBox(width: 6),
+            const SizedBox(width: 4),
 
             // Document Type popup dropdown (smooth circular rounded border radius, opens strictly downwards)
             typesAsync.maybeWhen(
@@ -1464,31 +2944,273 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
             ),
             const SizedBox(width: 8),
 
-            // Date Range button
-            OutlinedButton.icon(
-              onPressed: _pickDateRange,
-              icon: const Icon(LucideIcons.calendar, size: 12),
-              label: Text(filter.dateFrom != null ? '${filter.dateFrom} → ${filter.dateTo ?? ""}' : 'Date ▾',
-                style: const TextStyle(fontSize: 11)),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                side: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            // Month + Year Due Date Picker Button
+            Container(
+              decoration: BoxDecoration(
+                color: _dueMonth != null
+                    ? (isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primary.withValues(alpha: 0.08))
+                    : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _dueMonth != null
+                      ? AppColors.primary.withValues(alpha: 0.5)
+                      : (isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1)),
+                  width: 1.1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    onTap: _pickMonthYear,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.calendar,
+                            size: 13,
+                            color: _dueMonth != null
+                                ? AppColors.primary
+                                : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _dueMonth != null
+                                ? 'Due: ${DateFormat('MMM yyyy').format(DateTime(_dueYear ?? DateTime.now().year, _dueMonth!))}'
+                                : 'Date',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: _dueMonth != null ? FontWeight.bold : FontWeight.w500,
+                              color: _dueMonth != null
+                                  ? AppColors.primary
+                                  : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            LucideIcons.chevronDown,
+                            size: 12,
+                            color: _dueMonth != null
+                                ? AppColors.primary
+                                : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_dueMonth != null) ...[
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _dueMonth = null;
+                          _dueYear = null;
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 12,
+                          color: _dueMonth != null
+                              ? AppColors.primary
+                              : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (filter.dateFrom != null) ...[
-              const SizedBox(width: 4),
-              IconButton(
-                icon: const Icon(LucideIcons.x, size: 12),
-                tooltip: 'Clear Date Filter',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                onPressed: () {
-                  ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(dateFrom: () => null, dateTo: () => null));
-                  ref.read(documentListProvider.notifier).loadDocuments();
-                },
+            const SizedBox(width: 8),
+
+            // Custom Range Date Picker Button
+            Container(
+              decoration: BoxDecoration(
+                color: _uploadStartDate != null
+                    ? (isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primary.withValues(alpha: 0.08))
+                    : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _uploadStartDate != null
+                      ? AppColors.primary.withValues(alpha: 0.5)
+                      : (isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1)),
+                  width: 1.1,
+                ),
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    onTap: _pickCustomDateRange,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.calendarRange,
+                            size: 13,
+                            color: _uploadStartDate != null
+                                ? AppColors.primary
+                                : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _uploadStartDate != null && _uploadEndDate != null
+                                ? '${DateFormat('dd MMM').format(_uploadStartDate!)} - ${DateFormat('dd MMM').format(_uploadEndDate!)}'
+                                : 'Custom Dates',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: _uploadStartDate != null ? FontWeight.bold : FontWeight.w500,
+                              color: _uploadStartDate != null
+                                  ? AppColors.primary
+                                  : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_uploadStartDate != null) ...[
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _uploadStartDate = null;
+                          _uploadEndDate = null;
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Icon(
+                          LucideIcons.x,
+                          size: 12,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+
+            // Print / Export PDF & CSV Buttons
+            Builder(builder: (context) {
+              final filteredForPdf = state.documents.where((doc) {
+                if (_dueMonth != null) {
+                  final dueDate = _getDocDueDate(doc);
+                  if (dueDate == null) return false;
+                  if (dueDate.month != _dueMonth) return false;
+                  if (_dueYear != null && dueDate.year != _dueYear) return false;
+                }
+                if (_uploadStartDate != null && _uploadEndDate != null) {
+                  final uploadDate = doc.createdAt;
+                  if (uploadDate == null) return false;
+                  final start = DateTime(_uploadStartDate!.year, _uploadStartDate!.month, _uploadStartDate!.day);
+                  final end = DateTime(_uploadEndDate!.year, _uploadEndDate!.month, _uploadEndDate!.day, 23, 59, 59);
+                  if (uploadDate.isBefore(start) || uploadDate.isAfter(end)) return false;
+                }
+                return true;
+              }).toList();
+
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Print Button
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1),
+                        width: 1.1,
+                      ),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _exportMonthlyPdf(filteredForPdf, isDownload: false),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.printer,
+                                size: 12,
+                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _dueMonth != null
+                                    ? 'Print (${DateFormat('MMM').format(DateTime(2000, _dueMonth!))})'
+                                    : 'Print',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+
+                  const SizedBox(width: 8),
+
+                  // CSV Export Button
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1),
+                        width: 1.1,
+                      ),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _exportMonthlyCsv(filteredForPdf),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FaIcon(
+                                FontAwesomeIcons.fileExcel,
+                                size: 12,
+                                color: const Color(0xFF107C41),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _dueMonth != null
+                                    ? 'CSV (${DateFormat('MMM').format(DateTime(2000, _dueMonth!))})'
+                                    : 'CSV',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
           ])),
         ]),
       ),
@@ -1497,15 +3219,122 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
       Expanded(
         child: state.isLoading
             ? const Center(child: CircularProgressIndicator())
-            : state.documents.isEmpty
-                ? _EmptyState(isDark: isDark, hasSearch: _searchCtrl.text.isNotEmpty)
-                : ListView.separated(
-                    padding: const EdgeInsets.all(18),
-                    itemCount: state.documents.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) {
-                      final doc = state.documents[i];
-                      return _DocumentCard(
+            : () {
+                final filteredDocs = state.documents.where((doc) {
+                  if (_dueMonth != null) {
+                    final dueDate = _getDocDueDate(doc);
+                    if (dueDate == null) return false;
+                    if (dueDate.month != _dueMonth) return false;
+                    if (_dueYear != null && dueDate.year != _dueYear) return false;
+                  }
+                  if (_uploadStartDate != null && _uploadEndDate != null) {
+                    final uploadDate = doc.createdAt;
+                    if (uploadDate == null) return false;
+                    final start = DateTime(_uploadStartDate!.year, _uploadStartDate!.month, _uploadStartDate!.day);
+                    final end = DateTime(_uploadEndDate!.year, _uploadEndDate!.month, _uploadEndDate!.day, 23, 59, 59);
+                    if (uploadDate.isBefore(start) || uploadDate.isAfter(end)) return false;
+                  }
+                  if (_expiringDaysFilter != null) {
+                    final dueDate = _getDocDueDate(doc);
+                    if (dueDate == null) return false;
+                    final now = DateTime.now();
+                    final today = DateTime(now.year, now.month, now.day);
+                    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+                    final diff = due.difference(today).inDays;
+                    if (diff < 0 || diff > _expiringDaysFilter!) return false;
+                  }
+                  return true;
+                }).toList();
+
+                if (filteredDocs.isEmpty) {
+                  return _EmptyState(
+                    isDark: isDark,
+                    hasSearch: _searchCtrl.text.isNotEmpty || _dueMonth != null || _expiringDaysFilter != null || _uploadStartDate != null,
+                  );
+                }
+
+                // ── Build grouped list with date separators ──
+                final now = DateTime.now();
+                final todayDate   = DateTime(now.year, now.month, now.day);
+                final yesterdayDate = todayDate.subtract(const Duration(days: 1));
+
+                String dateLabel(DateTime dt) {
+                  final d = DateTime(dt.year, dt.month, dt.day);
+                  if (d == todayDate) return 'Today';
+                  if (d == yesterdayDate) return 'Yesterday';
+                  return DateFormat('dd MMM yyyy').format(d);
+                }
+
+                // Build a flat list: [header?, card, header?, card, ...]
+                final List<dynamic> listItems = []; // String = date header, ProjectDocumentModel = card
+                String? lastLabel;
+                for (final doc in filteredDocs) {
+                  final label = doc.createdAt != null
+                      ? dateLabel(doc.createdAt!.toLocal())
+                      : null;
+                  if (label != null && label != lastLabel) {
+                    listItems.add(label);   // date separator
+                    lastLabel = label;
+                  }
+                  listItems.add(doc);
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+                  itemCount: listItems.length,
+                  itemBuilder: (_, i) {
+                    final item = listItems[i];
+
+                    // ── Date Separator ──
+                    if (item is String) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Divider(
+                                thickness: 1,
+                                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: isDark ? Colors.white12 : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                                child: Text(
+                                  item,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Divider(
+                                thickness: 1,
+                                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    // ── Document Card ──
+                    final doc = item as ProjectDocumentModel;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _DocumentCard(
                         doc: doc,
                         searchQuery: _searchCtrl.text.trim(),
                         isDark: isDark,
@@ -1515,9 +3344,12 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
                         onReplace: () => _handleReplace(doc),
                         onDownload: () => _download(doc),
                         onDelete: () => _confirmDelete(doc),
-                      );
-                    },
-                  ),
+                        onWhatsAppReminder: () => _openWhatsAppReminder(doc),
+                      ),
+                    );
+                  },
+                );
+              }(),
       ),
     ]);
   }
@@ -1533,19 +3365,36 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isAll = label.toLowerCase() == 'all';
+    final chipBg = isSelected
+        ? (isAll
+            ? (isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
+            : color)
+        : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9));
+    final chipBorder = isSelected
+        ? (isAll
+            ? (isDark ? Colors.white38 : const Color(0xFF94A3B8))
+            : color)
+        : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0));
+    final chipTextColor = isSelected
+        ? (isAll
+            ? (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)
+            : Colors.white)
+        : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight);
+
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: isSelected ? color : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+          color: chipBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isSelected ? color : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0))),
+          border: Border.all(color: chipBorder),
         ),
         child: Text(label, style: TextStyle(
           fontSize: 11, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected ? Colors.white : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+          color: chipTextColor,
         )),
       ),
     );
@@ -1556,7 +3405,7 @@ class _DocumentCard extends StatelessWidget {
   final ProjectDocumentModel doc;
   final String searchQuery;
   final bool isDark;
-  final VoidCallback onView, onEdit, onReprocess, onReplace, onDownload, onDelete;
+  final VoidCallback onView, onEdit, onReprocess, onReplace, onDownload, onDelete, onWhatsAppReminder;
   const _DocumentCard({
     required this.doc,
     required this.searchQuery,
@@ -1567,6 +3416,7 @@ class _DocumentCard extends StatelessWidget {
     required this.onReplace,
     required this.onDownload,
     required this.onDelete,
+    required this.onWhatsAppReminder,
   });
 
   @override
@@ -1667,7 +3517,7 @@ class _DocumentCard extends StatelessWidget {
               style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
             if (doc.createdAt != null) ...[
               const SizedBox(width: 8),
-              Text('·  ${DateFormat('dd MMM yyyy').format(doc.createdAt!)}',
+              Text('·  ${DateFormat('dd MMM yyyy').format(doc.createdAt!.toLocal())}',
                 style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
             ],
           ]),
@@ -1685,7 +3535,7 @@ class _DocumentCard extends StatelessWidget {
                   isDark: isDark,
                 ),
             ],
-            if (fields.isEmpty) for (final e in extracted.entries.take(5))
+            if (fields.isEmpty) for (final e in extracted.entries.where((e) => !e.key.startsWith('_') && e.key != 'description' && e.key != 'notes').take(5))
               _FieldChip(
                 label: e.key,
                 value: '${e.value}',
@@ -1707,10 +3557,10 @@ class _DocumentCard extends StatelessWidget {
         // Actions
         Column(mainAxisSize: MainAxisSize.min, children: [
           _ActionBtn(LucideIcons.eye, 'View Document', AppColors.primary, onView),
-          _ActionBtn(LucideIcons.sparkles, 'Reprocess Extraction', AppColors.accent, onReprocess),
           _ActionBtn(LucideIcons.edit2, 'Edit Extracted Data', AppColors.warning, onEdit),
           _ActionBtn(LucideIcons.refreshCw, 'Replace Document', AppColors.secondary, onReplace),
           _ActionBtn(LucideIcons.download, 'Download', AppColors.success, onDownload),
+          _ActionBtn(FontAwesomeIcons.whatsapp, 'WhatsApp Expiry Reminder', const Color(0xFF25D366), onWhatsAppReminder),
           _ActionBtn(LucideIcons.trash2, 'Delete', AppColors.error, onDelete),
         ]),
       ]),
@@ -1736,18 +3586,48 @@ class _FieldChip extends StatelessWidget {
     final query = highlightQuery.trim().toLowerCase();
     final isMatch = query.isNotEmpty && (label.toLowerCase().contains(query) || value.toLowerCase().contains(query));
 
+    int? daysLeft;
+    final isDueField = label.contains('अगले सत्यापन') ||
+        label.toLowerCase().contains('due') ||
+        label.toLowerCase().contains('expiry');
+    if (isDueField && value.trim().isNotEmpty && value.toLowerCase() != 'not found') {
+      DateTime? dt = DateTime.tryParse(value.trim());
+      if (dt == null) {
+        try {
+          dt = DateFormat('dd MMM yyyy').parse(value.trim());
+        } catch (_) {
+          try {
+            dt = DateFormat('d MMM yyyy').parse(value.trim());
+          } catch (_) {}
+        }
+      }
+      if (dt != null) {
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final due = DateTime(dt.year, dt.month, dt.day);
+        daysLeft = due.difference(today).inDays;
+      }
+    }
+
+    final isUrgent = daysLeft != null && daysLeft <= 7 && daysLeft >= 0;
+
     return Container(
-      constraints: const BoxConstraints(maxWidth: 380),
+      constraints: const BoxConstraints(maxWidth: 420),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: isMatch
             ? (isDark ? const Color(0xFF3B2F0B) : const Color(0xFFFEF9C3))
-            : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+            : isUrgent
+                ? (isDark ? const Color(0xFF2E1C07) : const Color(0xFFFFFBEB))
+                : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color: isMatch
               ? (isDark ? const Color(0xFFCA8A04) : const Color(0xFFFACC15))
-              : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+              : isUrgent
+                  ? const Color(0xFFF59E0B)
+                  : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+          width: isUrgent ? 1.2 : 1.0,
         ),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1756,13 +3636,46 @@ class _FieldChip extends StatelessWidget {
             TextSpan(children: [
               TextSpan(text: '$label: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
                 color: isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B))),
-              TextSpan(text: value, style: TextStyle(fontSize: 11, fontWeight: isMatch ? FontWeight.bold : FontWeight.w600,
+              TextSpan(text: value, style: TextStyle(fontSize: 11, fontWeight: isMatch || isUrgent ? FontWeight.bold : FontWeight.w600,
                 color: isMatch ? (isDark ? const Color(0xFFFDE047) : const Color(0xFF854D0E)) : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight))),
             ]),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ),
+        if (daysLeft != null) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: (daysLeft < 0
+                      ? AppColors.error
+                      : daysLeft <= 7
+                          ? const Color(0xFFF59E0B)
+                          : AppColors.primary)
+                  .withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              daysLeft < 0
+                  ? '⚠️ समय समाप्त'
+                  : daysLeft == 0
+                      ? '🚨 आज ही देय!'
+                      : daysLeft == 1
+                          ? '⚠️ कल देय'
+                          : '⚠️ $daysLeft दिन शेष',
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.bold,
+                color: daysLeft < 0
+                    ? AppColors.error
+                    : daysLeft <= 7
+                        ? const Color(0xFFF59E0B)
+                        : AppColors.primary,
+              ),
+            ),
+          ),
+        ],
         if (confidence != null && confidence! > 0) ...[
           const SizedBox(width: 4),
           _ConfidenceBadge(confidence!),
@@ -1783,7 +3696,7 @@ class _ConfidenceBadge extends StatelessWidget {
     final color = isLow ? AppColors.warning : AppColors.success;
 
     return Tooltip(
-      message: 'AI Extraction Confidence: $pct%',
+      message: 'Extraction Confidence: $pct%',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
@@ -1803,7 +3716,7 @@ class _ConfidenceBadge extends StatelessWidget {
 }
 
 class _ActionBtn extends StatelessWidget {
-  final IconData icon;
+  final dynamic icon;
   final String tooltip;
   final Color color;
   final VoidCallback onTap;
@@ -1817,7 +3730,9 @@ class _ActionBtn extends StatelessWidget {
       borderRadius: BorderRadius.circular(6),
       child: Padding(
         padding: const EdgeInsets.all(5),
-        child: Icon(icon, size: 14, color: color),
+        child: icon is IconData
+            ? Icon(icon as IconData, size: 14, color: color)
+            : FaIcon(icon, size: 14, color: color),
       ),
     ),
   );
@@ -1897,12 +3812,15 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
   final Set<String> _manuallyEditedKeys = {};
   String? _editingFieldKey;
   final TextEditingController _inlineEditCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+  final ScrollController _descScrollCtrl = ScrollController();
 
-  bool _isReprocessing = false;
   bool _isSaving = false;
   Uint8List? _docBytes;
   bool _loadingBytes = true;
   String? _loadError;
+  int _currentPage = 0;
+  int _pageCount = 1;
   double _zoom = 1.0;
   bool _showOcr = false;
   String? _highlightedSource;
@@ -1910,6 +3828,13 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
   int _ocrImgWidth = 0;
   int _ocrImgHeight = 0;
   bool _enableSelectableOverlay = true;
+  int? _selectedPageIndex;
+  final Map<int, List<Map<String, dynamic>>> _pageOcrWords = {};
+  final Map<int, Size> _pageDimensions = {};
+  final FocusNode _previewFocusNode = FocusNode();
+  final ScrollController _previewScrollCtrl = ScrollController();
+  final Map<int, Uint8List> _pageBytesMap = {};
+  final Set<int> _loadingPages = {};
 
   @override
   void initState() {
@@ -1917,30 +3842,152 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     _currentDoc = widget.doc;
     _initialExtracted = Map<String, dynamic>.from(widget.doc.extractedData);
     _currentExtracted = Map<String, dynamic>.from(widget.doc.extractedData);
-    _loadFileBytes();
-    _loadOcrWords();
+    _descCtrl.text = (_currentExtracted['description'] ?? _currentExtracted['notes'] ?? '').toString();
+    _previewScrollCtrl.addListener(_onPreviewScroll);
+    _loadPageCount();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
   }
 
   @override
   void dispose() {
+    _selectedWordsNotifier.dispose();
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
+    _previewScrollCtrl.removeListener(_onPreviewScroll);
+    _previewScrollCtrl.dispose();
+    _previewFocusNode.dispose();
     _transformCtrl.dispose();
     _inlineEditCtrl.dispose();
+    _descCtrl.dispose();
+    _descScrollCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadOcrWords() async {
-    try {
-      final data = await DocumentService().getDocumentOcrWords(_currentDoc.id);
-      if (mounted && data != null) {
+  void _onPreviewScroll() {
+    if (!_previewScrollCtrl.hasClients || _pageCount <= 1) return;
+    final maxScroll = _previewScrollCtrl.position.maxScrollExtent;
+    if (maxScroll > 0) {
+      final progress = (_previewScrollCtrl.offset / maxScroll).clamp(0.0, 1.0);
+      final page = (progress * (_pageCount - 1)).round().clamp(0, _pageCount - 1);
+      if (page != _currentPage) {
         setState(() {
-          _ocrWords = (data['words'] as List?)?.map((w) => Map<String, dynamic>.from(w)).toList() ?? [];
-          _ocrImgWidth = data['width'] ?? 0;
-          _ocrImgHeight = data['height'] ?? 0;
+          _currentPage = page;
+        });
+      }
+    }
+  }
+
+  void _scrollToPage(int page) {
+    final clamped = page.clamp(0, _pageCount - 1);
+    setState(() => _currentPage = clamped);
+    if (_previewScrollCtrl.hasClients && _pageCount > 1) {
+      final maxExtent = _previewScrollCtrl.position.maxScrollExtent;
+      final target = (clamped / (_pageCount - 1)) * maxExtent;
+      _previewScrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  bool _handleGlobalKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed) &&
+        (event.logicalKey == LogicalKeyboardKey.keyC || event.physicalKey == PhysicalKeyboardKey.keyC)) {
+      if (_selectedWordsNotifier.value.isNotEmpty) {
+        _copySelectedText();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _loadPageCount() async {
+    try {
+      final count = await DocumentService().getDocumentPageCount(_currentDoc.id);
+      if (mounted) {
+        setState(() {
+          _pageCount = count > 0 ? count : 1;
+        });
+      }
+      _loadAllPages();
+      _loadOcrWords();
+    } catch (e) {
+      _loadAllPages();
+      _loadOcrWords();
+    }
+  }
+
+  Future<void> _loadAllPages() async {
+    await _loadPageBytes(0);
+    _loadOcrWordsForPage(0);
+    if (_pageCount > 1) {
+      for (int i = 1; i < _pageCount; i++) {
+        _loadPageBytes(i);
+        _loadOcrWordsForPage(i);
+      }
+    }
+  }
+
+  Future<void> _loadPageBytes(int page) async {
+    if (_pageBytesMap.containsKey(page) || _loadingPages.contains(page)) return;
+    if (mounted) {
+      setState(() => _loadingPages.add(page));
+    }
+    try {
+      final bytes = await DocumentService().downloadDocumentPreviewBytes(_currentDoc.id, page: page);
+      if (mounted) {
+        setState(() {
+          _loadingPages.remove(page);
+          if (bytes != null && bytes.isNotEmpty) {
+            _pageBytesMap[page] = bytes;
+            if (page == 0) {
+              _docBytes = bytes;
+              _loadingBytes = false;
+            }
+          }
         });
       }
     } catch (e) {
-      debugPrint('Could not load OCR words: $e');
+      if (mounted) {
+        setState(() {
+          _loadingPages.remove(page);
+          if (page == 0 && _docBytes == null) {
+            _loadError = e.toString();
+            _loadingBytes = false;
+          }
+        });
+      }
     }
+  }
+
+  Future<void> _loadOcrWordsForPage(int page) async {
+    if (_pageOcrWords.containsKey(page)) return;
+    try {
+      final data = await DocumentService().getDocumentOcrWords(_currentDoc.id, page: page);
+      if (mounted && data != null) {
+        final words = (data['words'] as List?)?.map((w) => Map<String, dynamic>.from(w)).toList() ?? [];
+        final w = (data['width'] as num?)?.toDouble() ?? 0.0;
+        final h = (data['height'] as num?)?.toDouble() ?? 0.0;
+        setState(() {
+          _pageOcrWords[page] = words;
+          if (w > 0 && h > 0) {
+            _pageDimensions[page] = Size(w, h);
+          }
+          if (page == 0) {
+            _ocrWords = words;
+            _ocrImgWidth = w.toInt();
+            _ocrImgHeight = h.toInt();
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Could not load OCR words for page $page: $e');
+    }
+  }
+
+  Future<void> _loadOcrWords() async {
+    await _loadOcrWordsForPage(_currentPage);
   }
 
   bool get _hasUnsavedChanges => !mapEquals(_currentExtracted, _initialExtracted);
@@ -1960,47 +4007,26 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     return count;
   }
 
+  // ignore: unused_element
   Future<void> _loadFileBytes() async {
-    setState(() {
-      _loadingBytes = true;
-      _loadError = null;
-    });
-    try {
-      final bytes = await DocumentService().downloadDocumentPreviewBytes(_currentDoc.id);
-      if (mounted) {
-        setState(() {
-          _docBytes = bytes;
-          _loadingBytes = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loadError = e.toString();
-          _loadingBytes = false;
-        });
-      }
-    }
+    await _loadPageBytes(_currentPage);
   }
 
   void _zoomIn() {
     setState(() {
-      _zoom = (_zoom + 0.25).clamp(0.5, 4.0);
-      _transformCtrl.value = Matrix4.identity()..scale(_zoom);
+      _zoom = (_zoom + 0.2).clamp(0.5, 3.0);
     });
   }
 
   void _zoomOut() {
     setState(() {
-      _zoom = (_zoom - 0.25).clamp(0.5, 4.0);
-      _transformCtrl.value = Matrix4.identity()..scale(_zoom);
+      _zoom = (_zoom - 0.2).clamp(0.5, 3.0);
     });
   }
 
   void _resetZoom() {
     setState(() {
       _zoom = 1.0;
-      _transformCtrl.value = Matrix4.identity();
     });
   }
 
@@ -2048,6 +4074,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     });
   }
 
+  // ignore: unused_element
   Future<void> _showAddCustomFieldDialog() async {
     final keyCtrl = TextEditingController();
     final valCtrl = TextEditingController();
@@ -2124,11 +4151,13 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     if (_isSaving) return false;
     setState(() => _isSaving = true);
 
+    final newStatus = _evaluateDocStatus(_currentDoc.fieldsSchema, _currentExtracted);
+
     try {
       final updated = await ref.read(documentListProvider.notifier).updateExtractedData(
         docId: _currentDoc.id,
         extractedData: _currentExtracted,
-        status: 'Verified',
+        status: newStatus,
       );
 
       if (mounted) {
@@ -2137,15 +4166,19 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
             _currentDoc = updated;
             _initialExtracted = Map<String, dynamic>.from(updated.extractedData);
             _currentExtracted = Map<String, dynamic>.from(updated.extractedData);
+            _descCtrl.text = (_currentExtracted['description'] ?? _currentExtracted['notes'] ?? '').toString();
             _editingFieldKey = null;
             _isSaving = false;
           });
 
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Document data saved and marked Verified in PostgreSQL!'),
-            backgroundColor: AppColors.success,
+          final isComplete = newStatus == 'Completed';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(isComplete
+                ? 'Document data saved! All fields complete — marked Completed.'
+                : 'Document data saved! Some fields missing — marked Needs Review.'),
+            backgroundColor: isComplete ? AppColors.success : AppColors.warning,
             behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 2),
+            duration: const Duration(seconds: 2),
           ));
 
           if (closeOnSuccess && Navigator.of(context, rootNavigator: true).canPop()) {
@@ -2227,9 +4260,56 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     return false;
   }
 
-  final Set<int> _selectedWordIndices = {};
+  String _getFieldLabel(String key) {
+    final clean = key.trim().toLowerCase();
+    for (final p in kDocumentFieldPresets) {
+      if (p.key.toLowerCase() == clean) return p.label;
+    }
+    const aliasMap = {
+      'doc_date': 'दिनांक',
+      'date': 'दिनांक',
+      'dete': 'दिनांक',
+      'kramank': 'क्रमांक',
+      'paper_number': 'क्रमांक',
+      'serial_no': 'क्रमांक',
+      'application_no': 'आवेदन क्रमांक',
+      'lma_number': 'आवेदन क्रमांक',
+      'lma': 'आवेदन क्रमांक',
+      'applicant_name': 'नाम प्रस्तुतकर्ता',
+      'name': 'नाम प्रस्तुतकर्ता',
+      'address': 'पता',
+      'adress': 'पता',
+      'pata': 'पता',
+      'make': 'कम्पनी का नाम (मेक)',
+      'company_name': 'कम्पनी का नाम (मेक)',
+      'capacity_max': 'अधिकतम (मैट्रिक टन में)',
+      'capacity': 'अधिकतम (मैट्रिक टन में)',
+      'verification_fee': 'सत्यापन शुल्क',
+      'other_fee': 'अन्य शुल्क',
+      'additional_fee': 'अतिरिक्त शुल्क',
+      'total_amount': 'कुल जमा रु.',
+      'total_fee': 'कुल जमा रु.',
+      'payer_name': 'भुगतानकर्ता का नाम',
+      'next_verification_date': 'अगले सत्यापन का दिनांक',
+      'due_date': 'अगले सत्यापन का दिनांक',
+      'seal_number': 'मोहर संख्या',
+      'officer_name': 'अधिकारी का नाम',
+      'tehsil': 'तहसील',
+      'district': 'जिला',
+      'treasury_receipt': 'कोषागार रसीद संख्या',
+      'description': 'विवरण (Description)',
+    };
+    if (aliasMap.containsKey(clean)) return aliasMap[clean]!;
+    return key
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
+
+  final ValueNotifier<Set<int>> _selectedWordsNotifier = ValueNotifier<Set<int>>({});
   Offset? _dragStartPos;
-  int? _startWordIndex;
 
   void _showCopyToast(String text) {
     if (!mounted) return;
@@ -2258,79 +4338,113 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     ));
   }
 
-  List<Widget> _buildContinuousLineHighlights(double scaleX, double scaleY) {
-    if (_selectedWordIndices.isEmpty) return const [];
+  List<Widget> _buildContinuousLineHighlights(
+      double scaleX, double scaleY, List<Map<String, dynamic>> words, Set<int> selected) {
+    if (selected.isEmpty || words.isEmpty) return const [];
 
+    // Group selected words by line_id (or vertical proximity if line_id is missing)
     final Map<int, List<Map<String, dynamic>>> lineGroups = {};
-    for (final idx in _selectedWordIndices) {
-      if (idx < 0 || idx >= _ocrWords.length) continue;
-      final w = _ocrWords[idx];
-      final lineId = (w['line_id'] as num?)?.toInt() ?? idx;
+    for (final idx in selected) {
+      if (idx < 0 || idx >= words.length) continue;
+      final w = words[idx];
+      final lineId = (w['line_id'] as num?)?.toInt() ?? (((w['y'] as num).toDouble() / 8.0).round());
       lineGroups.putIfAbsent(lineId, () => []).add(w);
     }
 
     final List<Widget> highlightBars = [];
-    for (final words in lineGroups.values) {
-      if (words.isEmpty) continue;
-      double minX = double.infinity;
-      double maxX = -double.infinity;
-      double minY = double.infinity;
-      double maxH = 0;
+    for (final lineWords in lineGroups.values) {
+      if (lineWords.isEmpty) continue;
+      // Sort words in this line from left to right
+      lineWords.sort((a, b) => ((a['x'] as num).toDouble()).compareTo((b['x'] as num).toDouble()));
 
-      for (final w in words) {
-        final wx = (w['x'] as num).toDouble() * scaleX;
-        final wy = (w['y'] as num).toDouble() * scaleY;
-        final ww = (w['w'] as num).toDouble() * scaleX;
-        final wh = (w['h'] as num).toDouble() * scaleY;
-        if (wx < minX) minX = wx;
-        if (wx + ww > maxX) maxX = wx + ww;
-        if (wy < minY) minY = wy;
-        if (wh > maxH) maxH = wh;
+      // Chunk adjacent words: if gap between words is > 22px, split into separate highlight boxes
+      List<Map<String, dynamic>> segment = [];
+      for (final w in lineWords) {
+        if (segment.isEmpty) {
+          segment.add(w);
+        } else {
+          final prev = segment.last;
+          final prevRight = ((prev['x'] as num).toDouble() + (prev['w'] as num).toDouble()) * scaleX;
+          final currentLeft = (w['x'] as num).toDouble() * scaleX;
+          if ((currentLeft - prevRight) < 22.0) {
+            segment.add(w);
+          } else {
+            _addHighlightBar(highlightBars, segment, scaleX, scaleY);
+            segment = [w];
+          }
+        }
       }
-
-      highlightBars.add(
-        Positioned(
-          left: minX - 1,
-          top: minY,
-          width: (maxX - minX + 2).clamp(4.0, 1200.0),
-          height: maxH.clamp(4.0, 150.0),
-          child: IgnorePointer(
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF2563EB).withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-        ),
-      );
+      if (segment.isNotEmpty) {
+        _addHighlightBar(highlightBars, segment, scaleX, scaleY);
+      }
     }
     return highlightBars;
   }
 
+  void _addHighlightBar(
+      List<Widget> bars, List<Map<String, dynamic>> segment, double scaleX, double scaleY) {
+    if (segment.isEmpty) return;
+    double minX = double.infinity;
+    double maxX = -double.infinity;
+    double minY = double.infinity;
+    double maxH = 0;
+
+    for (final w in segment) {
+      final wx = (w['x'] as num).toDouble() * scaleX;
+      final wy = (w['y'] as num).toDouble() * scaleY;
+      final ww = (w['w'] as num).toDouble() * scaleX;
+      final wh = (w['h'] as num).toDouble() * scaleY;
+      if (wx < minX) minX = wx;
+      if (wx + ww > maxX) maxX = wx + ww;
+      if (wy < minY) minY = wy;
+      if (wh > maxH) maxH = wh;
+    }
+
+    bars.add(
+      Positioned(
+        left: minX - 1,
+        top: minY - 1,
+        width: (maxX - minX + 2).clamp(4.0, 3000.0),
+        height: (maxH + 2).clamp(4.0, 150.0),
+        child: IgnorePointer(
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _copySelectedText() {
-    if (_selectedWordIndices.isEmpty) return;
-    final sortedIndices = _selectedWordIndices.toList()
+    final selected = _selectedWordsNotifier.value;
+    if (selected.isEmpty) return;
+    final words = (_selectedPageIndex != null && _pageOcrWords.containsKey(_selectedPageIndex))
+        ? _pageOcrWords[_selectedPageIndex]!
+        : _ocrWords;
+    if (words.isEmpty) return;
+
+    final sortedIndices = selected.toList()
       ..sort((a, b) {
-        final wa = _ocrWords[a];
-        final wb = _ocrWords[b];
-        final la = (wa['line_id'] as num?)?.toInt() ?? 0;
-        final lb = (wb['line_id'] as num?)?.toInt() ?? 0;
+        final wa = words[a];
+        final wb = words[b];
+        final la = (wa['line_id'] as num?)?.toInt() ?? (((wa['y'] as num).toDouble() / 8.0).round());
+        final lb = (wb['line_id'] as num?)?.toInt() ?? (((wb['y'] as num).toDouble() / 8.0).round());
         if (la != lb) return la.compareTo(lb);
         final xa = (wa['x'] as num).toDouble();
         final xb = (wb['x'] as num).toDouble();
         return xa.compareTo(xb);
       });
     final fullText = sortedIndices
-        .map((i) => (_ocrWords[i]['text'] as String? ?? '').trim())
+        .map((i) => (words[i]['text'] as String? ?? '').trim())
         .where((s) => s.isNotEmpty)
         .join(' ');
     if (fullText.isNotEmpty) {
-      Clipboard.setData(ClipboardData(text: fullText));
-      _showCopyToast(fullText);
-      setState(() {
-        _selectedWordIndices.clear();
-      });
+      final decodedText = LegacyHindiDecoder.decode(fullText);
+      Clipboard.setData(ClipboardData(text: decodedText));
+      _showCopyToast(decodedText);
     }
   }
 
@@ -2378,7 +4492,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
   }
 
   Widget _buildDocumentPreview(bool isDark) {
-    if (_loadingBytes) {
+    if (_loadingBytes && _pageBytesMap.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2401,7 +4515,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
       );
     }
 
-    if (_loadError != null || _docBytes == null) {
+    if (_loadError != null && _pageBytesMap.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2434,195 +4548,324 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
         ? (_ocrImgWidth / _ocrImgHeight)
         : (1241.0 / 1754.0);
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            HardwareKeyboard.instance.isControlPressed &&
-            event.logicalKey == LogicalKeyboardKey.keyC) {
-          if (_selectedWordIndices.isNotEmpty) {
-            _copySelectedText();
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
-      child: ClipRect(
-        child: Container(
-          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth;
+        final baseWidth = (availableWidth - 36).clamp(240.0, 1200.0);
+        final renderedPageWidth = (baseWidth * _zoom).clamp(200.0, 3200.0);
+
+        return Container(
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
           child: Stack(
             children: [
-              InteractiveViewer(
-                transformationController: _transformCtrl,
-                minScale: 0.5,
-                maxScale: 5.0,
-                panEnabled: !_enableSelectableOverlay,
-                scaleEnabled: true,
-                boundaryMargin: const EdgeInsets.all(100),
-                onInteractionUpdate: (_) {
-                  final currentScale = _transformCtrl.value.getMaxScaleOnAxis();
-                  if ((currentScale - _zoom).abs() > 0.05) {
-                    setState(() => _zoom = currentScale);
+              Listener(
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
+                    if (event.scrollDelta.dy < 0) {
+                      _zoomIn();
+                    } else if (event.scrollDelta.dy > 0) {
+                      _zoomOut();
+                    }
                   }
                 },
-                child: Center(
-                  child: Container(
-                    margin: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15),
-                          blurRadius: 20,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: AspectRatio(
-                        aspectRatio: docAspectRatio,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image.memory(
-                              _docBytes!,
-                              fit: BoxFit.fill,
-                              filterQuality: FilterQuality.high,
-                              errorBuilder: (ctx, _, __) => _buildPdfFallback(isDark),
-                            ),
-                            if (_enableSelectableOverlay && _ocrWords.isNotEmpty && hasDimensions)
-                              LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final renderW = constraints.maxWidth;
-                                  final renderH = constraints.maxHeight;
-                                  final scaleX = renderW / _ocrImgWidth;
-                                  final scaleY = renderH / _ocrImgHeight;
+                child: Scrollbar(
+                  controller: _previewScrollCtrl,
+                  thumbVisibility: true,
+                  interactive: true,
+                  child: SingleChildScrollView(
+                    controller: _previewScrollCtrl,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: List.generate(_pageCount, (index) {
+                            final pageBytes = _pageBytesMap[index];
+                            final isPageLoading = _loadingPages.contains(index);
+                            final isCurrent = _currentPage == index;
 
-                                  return MouseRegion(
-                                    cursor: SystemMouseCursors.text,
-                                    child: Listener(
-                                      behavior: HitTestBehavior.opaque,
-                                      onPointerDown: (event) {
-                                        _dragStartPos = event.localPosition;
-                                        _startWordIndex = null;
-                                        final pos = event.localPosition;
-
-                                        for (int i = 0; i < _ocrWords.length; i++) {
-                                          final w = _ocrWords[i];
-                                          final wx = (w['x'] as num).toDouble() * scaleX;
-                                          final wy = (w['y'] as num).toDouble() * scaleY;
-                                          final ww = (w['w'] as num).toDouble() * scaleX;
-                                          final wh = (w['h'] as num).toDouble() * scaleY;
-                                          final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
-                                          if (rect.contains(pos)) {
-                                            _startWordIndex = i;
-                                            setState(() {
-                                              _selectedWordIndices
-                                                ..clear()
-                                                ..add(i);
-                                            });
-                                            return;
-                                          }
-                                        }
-                                        if (_selectedWordIndices.isNotEmpty) {
-                                          setState(() => _selectedWordIndices.clear());
-                                        }
-                                      },
-                                      onPointerMove: (event) {
-                                        if (_dragStartPos == null) return;
-                                        final currentPos = event.localPosition;
-                                        final dist = (currentPos - _dragStartPos!).distance;
-                                        if (dist > 3) {
-                                          final dragRect = Rect.fromPoints(_dragStartPos!, currentPos);
-                                          final newSelected = <int>{};
-
-                                          int? currentHoverIndex;
-                                          for (int i = 0; i < _ocrWords.length; i++) {
-                                            final w = _ocrWords[i];
-                                            final wx = (w['x'] as num).toDouble() * scaleX;
-                                            final wy = (w['y'] as num).toDouble() * scaleY;
-                                            final ww = (w['w'] as num).toDouble() * scaleX;
-                                            final wh = (w['h'] as num).toDouble() * scaleY;
-                                            final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
-                                            if (rect.contains(currentPos)) {
-                                              currentHoverIndex = i;
-                                            }
-                                            if (dragRect.overlaps(rect)) {
-                                              newSelected.add(i);
-                                            }
-                                          }
-
-                                          if (_startWordIndex != null && currentHoverIndex != null) {
-                                            final minIdx = _startWordIndex! < currentHoverIndex ? _startWordIndex! : currentHoverIndex;
-                                            final maxIdx = _startWordIndex! > currentHoverIndex ? _startWordIndex! : currentHoverIndex;
-                                            for (int i = minIdx; i <= maxIdx; i++) {
-                                              newSelected.add(i);
-                                            }
-                                          }
-
-                                          if (newSelected.isNotEmpty && !setEquals(newSelected, _selectedWordIndices)) {
-                                            setState(() {
-                                              _selectedWordIndices
-                                                ..clear()
-                                                ..addAll(newSelected);
-                                            });
-                                          }
-                                        }
-                                      },
-                                      onPointerUp: (event) {
-                                        // Text remains selected & highlighted. Only copies when Ctrl+C or Copy button is pressed.
-                                        setState(() {
-                                          _dragStartPos = null;
-                                          _startWordIndex = null;
-                                        });
-                                      },
-                                      child: Stack(
-                                        children: _buildContinuousLineHighlights(scaleX, scaleY),
+                            return Container(
+                              margin: EdgeInsets.only(bottom: index == _pageCount - 1 ? 40 : 24),
+                              width: renderedPageWidth,
+                              decoration: BoxDecoration(
+                                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                                border: Border.all(
+                                  color: isCurrent
+                                      ? AppColors.primary.withValues(alpha: 0.7)
+                                      : (isDark ? Colors.white12 : Colors.black12),
+                                  width: isCurrent ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_pageCount > 1)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? const Color(0xFF0B1120)
+                                            : const Color(0xFFF1F5F9),
+                                        borderRadius: const BorderRadius.vertical(top: Radius.circular(7)),
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: isCurrent
+                                                  ? AppColors.primary
+                                                  : (isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.08)),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              'Page ${index + 1} of $_pageCount',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: isCurrent
+                                                    ? Colors.white
+                                                    : (isDark ? Colors.white70 : Colors.black87),
+                                              ),
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          if (isPageLoading)
+                                            const SizedBox(
+                                              width: 12,
+                                              height: 12,
+                                              child: CircularProgressIndicator(strokeWidth: 1.5),
+                                            ),
+                                        ],
                                       ),
                                     ),
-                                  );
-                                },
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.vertical(
+                                      top: _pageCount > 1 ? Radius.zero : const Radius.circular(7),
+                                      bottom: const Radius.circular(7),
+                                    ),
+                                    child: AspectRatio(
+                                      aspectRatio: docAspectRatio,
+                                      child: pageBytes != null
+                                          ? Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                Image.memory(
+                                                  pageBytes,
+                                                  fit: BoxFit.fill,
+                                                  filterQuality: FilterQuality.high,
+                                                  errorBuilder: (ctx, _, __) => _buildPdfFallback(isDark),
+                                                ),
+                                                if (_enableSelectableOverlay)
+                                                  LayoutBuilder(
+                                                    builder: (context, constraints) {
+                                                      final words = _pageOcrWords[index] ?? (index == 0 ? _ocrWords : <Map<String, dynamic>>[]);
+                                                      Size pageSize = _pageDimensions[index] ?? (hasDimensions ? Size(_ocrImgWidth.toDouble(), _ocrImgHeight.toDouble()) : Size.zero);
+                                                      if (pageSize.width <= 0 || pageSize.height <= 0) {
+                                                        double maxX = 0;
+                                                        double maxY = 0;
+                                                        for (final w in words) {
+                                                          final x = (w['x'] as num?)?.toDouble() ?? 0.0;
+                                                          final y = (w['y'] as num?)?.toDouble() ?? 0.0;
+                                                          final ww = (w['w'] as num?)?.toDouble() ?? 0.0;
+                                                          final wh = (w['h'] as num?)?.toDouble() ?? 0.0;
+                                                          if (x + ww > maxX) maxX = x + ww;
+                                                          if (y + wh > maxY) maxY = y + wh;
+                                                        }
+                                                        if (maxX > 0 && maxY > 0) {
+                                                          pageSize = Size(maxX * 1.05, maxY * 1.05);
+                                                        } else {
+                                                          pageSize = const Size(1241.0, 1754.0);
+                                                        }
+                                                      }
+
+                                                      if (words.isEmpty || pageSize.width <= 0 || pageSize.height <= 0) {
+                                                        return const SizedBox.shrink();
+                                                      }
+
+                                                      final renderW = constraints.maxWidth;
+                                                      final renderH = constraints.maxHeight;
+                                                      final scaleX = renderW / pageSize.width;
+                                                      final scaleY = renderH / pageSize.height;
+
+                                                      return MouseRegion(
+                                                        cursor: SystemMouseCursors.text,
+                                                        child: Listener(
+                                                          behavior: HitTestBehavior.opaque,
+                                                          onPointerDown: (event) {
+                                                            _previewFocusNode.requestFocus();
+                                                            _dragStartPos = event.localPosition;
+                                                            _selectedPageIndex = index;
+                                                            final pos = event.localPosition;
+
+                                                            int? hitIndex;
+                                                            for (int i = 0; i < words.length; i++) {
+                                                              final w = words[i];
+                                                              final wx = (w['x'] as num).toDouble() * scaleX;
+                                                              final wy = (w['y'] as num).toDouble() * scaleY;
+                                                              final ww = (w['w'] as num).toDouble() * scaleX;
+                                                              final wh = (w['h'] as num).toDouble() * scaleY;
+                                                              final rect = Rect.fromLTWH(wx - 2, wy - 2, ww + 4, wh + 4);
+                                                              if (rect.contains(pos)) {
+                                                                hitIndex = i;
+                                                                break;
+                                                              }
+                                                            }
+
+                                                            if (hitIndex != null) {
+                                                              _selectedWordsNotifier.value = {hitIndex};
+                                                            } else {
+                                                              if (_selectedWordsNotifier.value.isNotEmpty) {
+                                                                _selectedWordsNotifier.value = {};
+                                                              }
+                                                            }
+                                                          },
+                                                          onPointerMove: (event) {
+                                                            if (_dragStartPos == null || _selectedPageIndex != index) return;
+                                                            final currentPos = event.localPosition;
+                                                            final dist = (currentPos - _dragStartPos!).distance;
+                                                            if (dist > 3) {
+                                                              final dragRect = Rect.fromPoints(_dragStartPos!, currentPos);
+                                                              final newSelected = <int>{};
+
+                                                              for (int i = 0; i < words.length; i++) {
+                                                                final w = words[i];
+                                                                final wx = (w['x'] as num).toDouble() * scaleX;
+                                                                final wy = (w['y'] as num).toDouble() * scaleY;
+                                                                final ww = (w['w'] as num).toDouble() * scaleX;
+                                                                final wh = (w['h'] as num).toDouble() * scaleY;
+                                                                final rect = Rect.fromLTWH(wx - 1, wy - 1, ww + 2, wh + 2);
+                                                                if (dragRect.overlaps(rect)) {
+                                                                  newSelected.add(i);
+                                                                }
+                                                              }
+
+                                                              if (!setEquals(newSelected, _selectedWordsNotifier.value)) {
+                                                                _selectedWordsNotifier.value = newSelected;
+                                                              }
+                                                            }
+                                                          },
+                                                          onPointerUp: (event) {
+                                                            _dragStartPos = null;
+                                                          },
+                                                          child: ValueListenableBuilder<Set<int>>(
+                                                            valueListenable: _selectedWordsNotifier,
+                                                            builder: (context, selected, _) {
+                                                              if (_selectedPageIndex != index || selected.isEmpty) {
+                                                                return const SizedBox.shrink();
+                                                              }
+                                                              return Stack(
+                                                                children: _buildContinuousLineHighlights(scaleX, scaleY, words, selected),
+                                                              );
+                                                            },
+                                                          ),
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                              ],
+                                            )
+                                          : isPageLoading
+                                              ? Center(
+                                                  child: Column(
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    children: [
+                                                      const SizedBox(
+                                                        width: 26,
+                                                        height: 26,
+                                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                                      ),
+                                                      const SizedBox(height: 10),
+                                                      Text(
+                                                        'Loading Page ${index + 1}...',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                )
+                                              : Center(
+                                                  child: Column(
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    children: [
+                                                      Icon(LucideIcons.refreshCw, size: 22, color: isDark ? Colors.white38 : Colors.black38),
+                                                      const SizedBox(height: 8),
+                                                      TextButton(
+                                                        onPressed: () => _loadPageBytes(index),
+                                                        child: Text('Retry Page ${index + 1}'),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                          ],
+                            );
+                          }),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              if (_selectedWordIndices.isNotEmpty)
-                Positioned(
-                  bottom: 12,
-                  right: 16,
-                  child: Material(
-                    elevation: 6,
-                    borderRadius: BorderRadius.circular(20),
-                    color: const Color(0xFF2563EB),
-                    child: InkWell(
+              ValueListenableBuilder<Set<int>>(
+                valueListenable: _selectedWordsNotifier,
+                builder: (context, selected, _) {
+                  if (selected.isEmpty) return const SizedBox.shrink();
+                  return Positioned(
+                    bottom: 12,
+                    right: 16,
+                    child: Material(
+                      elevation: 6,
                       borderRadius: BorderRadius.circular(20),
-                      onTap: _copySelectedText,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(LucideIcons.copy, size: 12, color: Colors.white),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_selectedWordIndices.length} words · Press Ctrl+C to Copy',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                      color: const Color(0xFF2563EB),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: _copySelectedText,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(LucideIcons.copy, size: 12, color: Colors.white),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${selected.length} words · Click / Ctrl+C to Copy',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
+              ),
               if (_currentDoc.isPdf)
                 Positioned(
                   bottom: 12,
@@ -2630,31 +4873,70 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(16),
+                      color: (isDark ? const Color(0xFF0F172A) : Colors.white).withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                       border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_pageCount > 1) ...[
+                          InkWell(
+                            onTap: _currentPage > 0 ? () => _scrollToPage(_currentPage - 1) : null,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                LucideIcons.chevronLeft,
+                                size: 14,
+                                color: _currentPage > 0 ? (isDark ? Colors.white70 : Colors.black87) : Colors.grey.withValues(alpha: 0.35),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         const Icon(LucideIcons.fileText, size: 12, color: Color(0xFFEF4444)),
                         const SizedBox(width: 6),
                         Text(
-                          'PDF Preview (Page 1)${_enableSelectableOverlay ? ' · Drag to Select Text (Ctrl+C to Copy)' : ''}',
+                          _pageCount > 1
+                              ? 'Page ${_currentPage + 1} of $_pageCount · Scroll to view all'
+                              : 'PDF Preview',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.bold,
                             color: isDark ? Colors.white70 : Colors.black87,
                           ),
                         ),
+                        if (_pageCount > 1) ...[
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: _currentPage < _pageCount - 1 ? () => _scrollToPage(_currentPage + 1) : null,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                LucideIcons.chevronRight,
+                                size: 14,
+                                color: _currentPage < _pageCount - 1 ? (isDark ? Colors.white70 : Colors.black87) : Colors.grey.withValues(alpha: 0.35),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -2750,12 +5032,12 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
             }
           },
           const SingleActivator(LogicalKeyboardKey.keyC, control: true): () {
-            if (_selectedWordIndices.isNotEmpty) {
+            if (_selectedWordsNotifier.value.isNotEmpty) {
               _copySelectedText();
             }
           },
           const SingleActivator(LogicalKeyboardKey.keyC, meta: true): () {
-            if (_selectedWordIndices.isNotEmpty) {
+            if (_selectedWordsNotifier.value.isNotEmpty) {
               _copySelectedText();
             }
           },
@@ -2838,47 +5120,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                     ),
                     const SizedBox(width: 8),
 
-                    // 2. Reprocess button
-                    OutlinedButton.icon(
-                      onPressed: _isReprocessing
-                          ? null
-                          : () async {
-                              setState(() => _isReprocessing = true);
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                                content: Text('Reprocessing extraction with latest schema...'),
-                                duration: Duration(seconds: 2),
-                              ));
-                              final updated = await ref.read(documentListProvider.notifier).reprocessDoc(_currentDoc.id);
-                              if (mounted) {
-                                setState(() {
-                                  _isReprocessing = false;
-                                  if (updated != null) {
-                                    _currentDoc = updated;
-                                    _initialExtracted = Map<String, dynamic>.from(updated.extractedData);
-                                    _currentExtracted = Map<String, dynamic>.from(updated.extractedData);
-                                    _manuallyEditedKeys.clear();
-                                    _editingFieldKey = null;
-                                  }
-                                });
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                                  content: Text('Extraction updated successfully!'),
-                                  backgroundColor: AppColors.success,
-                                  duration: Duration(seconds: 2),
-                                ));
-                              }
-                            },
-                      icon: _isReprocessing
-                          ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5))
-                          : const Icon(LucideIcons.sparkles, size: 12),
-                      label: Text(_isReprocessing ? 'Extracting...' : 'Reprocess', style: const TextStyle(fontSize: 11)),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-
-                    // 3. Close (X) button with dirty guard
+                    // Close (X) button with dirty guard
                     IconButton(
                       icon: const Icon(LucideIcons.x, size: 16),
                       tooltip: 'Close modal',
@@ -2904,20 +5146,75 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
                         child: Row(children: [
-                          Text(_showOcr ? 'Raw OCR Content' : 'Document Preview',
+                          Text(_showOcr ? 'OCR' : 'Preview',
                             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          if (!_showOcr && !doc.isPdf) ...[
+                          if (!_showOcr && _pageCount > 1) ...[
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkWell(
+                                    onTap: _currentPage > 0 ? () => _scrollToPage(_currentPage - 1) : null,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        LucideIcons.chevronLeft,
+                                        size: 13,
+                                        color: _currentPage > 0
+                                            ? (isDark ? Colors.white70 : Colors.black87)
+                                            : Colors.grey.withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                                    child: Text(
+                                      '${_currentPage + 1} / $_pageCount',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? Colors.white : Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: _currentPage < _pageCount - 1 ? () => _scrollToPage(_currentPage + 1) : null,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        LucideIcons.chevronRight,
+                                        size: 13,
+                                        color: _currentPage < _pageCount - 1
+                                            ? (isDark ? Colors.white70 : Colors.black87)
+                                            : Colors.grey.withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (!_showOcr) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
                                 color: AppColors.primary.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 '${(_zoom * 100).toInt()}%',
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.primary,
                                 ),
@@ -2926,21 +5223,29 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                           ],
                           const Spacer(),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: const Icon(LucideIcons.zoomIn, size: 14),
                             tooltip: 'Zoom In (+)',
                             onPressed: _zoomIn,
                           ),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: const Icon(LucideIcons.zoomOut, size: 14),
                             tooltip: 'Zoom Out (-)',
                             onPressed: _zoomOut,
                           ),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: const Icon(LucideIcons.maximize2, size: 14),
                             tooltip: 'Fit / Reset 100%',
                             onPressed: _resetZoom,
                           ),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: Icon(
                               _enableSelectableOverlay ? LucideIcons.mousePointerClick : LucideIcons.mousePointer,
                               size: 14,
@@ -2951,25 +5256,20 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                 : 'Lens Text Copy: OFF',
                             onPressed: () {
                               setState(() => _enableSelectableOverlay = !_enableSelectableOverlay);
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                content: Text(
-                                  _enableSelectableOverlay
-                                      ? 'Lens Copy Mode ON: Mouse se text drag/click karke copy kar sakte hain.'
-                                      : 'Lens Copy Mode OFF: Standard Pan/Zoom mode active.',
-                                ),
-                                duration: const Duration(seconds: 2),
-                                behavior: SnackBarBehavior.floating,
-                              ));
                             },
                           ),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: Icon(_showOcr ? LucideIcons.image : LucideIcons.scanText, size: 14),
-                            tooltip: _showOcr ? 'Show Image Preview' : 'Show OCR Text',
+                            tooltip: _showOcr ? 'Show Preview' : 'Show OCR Text',
                             onPressed: () => setState(() => _showOcr = !_showOcr),
                           ),
                           IconButton(
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            padding: const EdgeInsets.all(4),
                             icon: const Icon(LucideIcons.download, size: 14),
-                            tooltip: 'Download Original File',
+                            tooltip: 'Download File',
                             onPressed: () => _downloadAndSaveDoc(context, doc),
                           ),
                         ]),
@@ -3145,12 +5445,12 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                               },
                             ),
                           ],
-                          // Extra custom fields added by user not in schema
+                          // Extra custom fields added by user not in schema (exclude internal system keys starting with _)
                           for (final e in extracted.entries) ...[
-                            if (!fields.any((f) => f.fieldKey == e.key))
+                            if (!e.key.startsWith('_') && e.key != 'description' && e.key != 'notes' && !fields.any((f) => f.fieldKey == e.key))
                               _ExtractedRow(
                                 keyName: e.key,
-                                label: e.key,
+                                label: _getFieldLabel(e.key),
                                 type: 'Custom',
                                 value: '${e.value}',
                                 originalValue: '${_initialExtracted[e.key] ?? 'Not found'}',
@@ -3174,46 +5474,120 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                           ],
                         ] else ...[
                           for (final e in extracted.entries) ...[
-                            _ExtractedRow(
-                              keyName: e.key,
-                              label: e.key,
-                              type: 'Text',
-                              value: '${e.value}',
-                              originalValue: '${_initialExtracted[e.key] ?? 'Not found'}',
-                              confidence: doc.confidenceFor(e.key),
-                              isDark: isDark,
-                              isEditing: _editingFieldKey == e.key,
-                              isManuallyEdited: _manuallyEditedKeys.contains(e.key) ||
-                                  (_currentExtracted[e.key] != _initialExtracted[e.key]),
-                              editController: _inlineEditCtrl,
-                              onStartEdit: () => _startEditingField(e.key, '${e.value}'),
-                              onSaveEdit: () => _applyInlineEdit(e.key),
-                              onCancelEdit: _cancelInlineEdit,
-                              onRevert: () => _revertField(e.key),
-                              onViewSource: () {
-                                setState(() {
-                                  _showOcr = true;
-                                  _highlightedSource = '${e.value}';
-                                });
-                              },
-                            ),
+                            if (!e.key.startsWith('_') && e.key != 'description' && e.key != 'notes')
+                              _ExtractedRow(
+                                keyName: e.key,
+                                label: _getFieldLabel(e.key),
+                                type: 'Text',
+                                value: '${e.value}',
+                                originalValue: '${_initialExtracted[e.key] ?? 'Not found'}',
+                                confidence: doc.confidenceFor(e.key),
+                                isDark: isDark,
+                                isEditing: _editingFieldKey == e.key,
+                                isManuallyEdited: _manuallyEditedKeys.contains(e.key) ||
+                                    (_currentExtracted[e.key] != _initialExtracted[e.key]),
+                                editController: _inlineEditCtrl,
+                                onStartEdit: () => _startEditingField(e.key, '${e.value}'),
+                                onSaveEdit: () => _applyInlineEdit(e.key),
+                                onCancelEdit: _cancelInlineEdit,
+                                onRevert: () => _revertField(e.key),
+                                onViewSource: () {
+                                  setState(() {
+                                    _showOcr = true;
+                                    _highlightedSource = '${e.value}';
+                                  });
+                                },
+                              ),
                           ],
                         ],
 
-                        const SizedBox(height: 12),
-                        // + Add Custom Field Button
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: _showAddCustomFieldDialog,
-                            icon: const Icon(LucideIcons.plus, size: 13),
-                            label: const Text('Add Custom Field', style: TextStyle(fontSize: 11)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              side: const BorderSide(color: AppColors.primary, width: 0.8),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        const SizedBox(height: 14),
+
+                        // Fixed-height scrollable Description / Remarks Field
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
                             ),
+                          ),
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(LucideIcons.fileText, size: 13, color: AppColors.primary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Description / Remarks (विवरण)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      'Scrollable',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                height: 110,
+                                child: Scrollbar(
+                                  controller: _descScrollCtrl,
+                                  thumbVisibility: true,
+                                  child: TextField(
+                                    controller: _descCtrl,
+                                    scrollController: _descScrollCtrl,
+                                    maxLines: null,
+                                    expands: true,
+                                    textAlignVertical: TextAlignVertical.top,
+                                    keyboardType: TextInputType.multiline,
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _currentExtracted['description'] = val;
+                                      });
+                                    },
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.4,
+                                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Type or paste document description, inspection remarks, or notes here...',
+                                      hintStyle: TextStyle(
+                                        fontSize: 11,
+                                        color: isDark ? Colors.white38 : Colors.black38,
+                                      ),
+                                      filled: false,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      errorBorder: InputBorder.none,
+                                      focusedErrorBorder: InputBorder.none,
+                                      disabledBorder: InputBorder.none,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -3339,6 +5713,16 @@ class _ExtractedRow extends StatelessWidget {
                               borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
                             ),
                           ),
+                          inputFormatters: [LegacyHindiTextInputFormatter()],
+                          onChanged: (val) {
+                            if (LegacyHindiDecoder.isLegacyHindi(val)) {
+                              final dec = LegacyHindiDecoder.decode(val);
+                              editController.value = TextEditingValue(
+                                text: dec,
+                                selection: TextSelection.collapsed(offset: dec.length),
+                              );
+                            }
+                          },
                           onSubmitted: (_) => onSaveEdit(),
                         ),
                       ),
@@ -3352,7 +5736,7 @@ class _ExtractedRow extends StatelessWidget {
                       onPressed: () async {
                         final data = await Clipboard.getData('text/plain');
                         if (data != null && data.text != null && data.text!.isNotEmpty) {
-                          editController.text = data.text!;
+                          editController.text = LegacyHindiDecoder.decode(data.text!);
                         }
                       },
                     ),
@@ -3405,7 +5789,7 @@ class _ExtractedRow extends StatelessWidget {
           if (isManuallyEdited)
             IconButton(
               icon: const Icon(LucideIcons.undo2, size: 13, color: Color(0xFFF59E0B)),
-              tooltip: 'Revert to AI extracted: "$originalValue"',
+              tooltip: 'Revert to auto-extracted: "$originalValue"',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
               onPressed: onRevert,
@@ -3465,8 +5849,12 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
   Future<void> _save() async {
     setState(() => _saving = true);
     final data = {for (final e in _ctrls.entries) e.key: e.value.text.trim()};
+    final newStatus = _evaluateDocStatus(widget.doc.fieldsSchema, data);
     final updated = await ref.read(documentListProvider.notifier).updateExtractedData(
-      docId: widget.doc.id, title: _titleCtrl.text.trim(), extractedData: data,
+      docId: widget.doc.id,
+      title: _titleCtrl.text.trim(),
+      extractedData: data,
+      status: newStatus,
     );
     if (mounted) {
       setState(() => _saving = false);
@@ -3474,9 +5862,12 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
         Navigator.of(context, rootNavigator: true).pop();
       }
       final ok = updated != null;
+      final isComplete = newStatus == 'Completed';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? 'Changes saved.' : 'Failed to save.'),
-        backgroundColor: ok ? AppColors.success : AppColors.error,
+        content: Text(ok
+            ? (isComplete ? 'Changes saved! All fields complete — marked Completed.' : 'Changes saved! Some fields missing — marked Needs Review.')
+            : 'Failed to save.'),
+        backgroundColor: ok ? (isComplete ? AppColors.success : AppColors.warning) : AppColors.error,
         behavior: SnackBarBehavior.floating,
       ));
     }
@@ -3486,94 +5877,183 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final fields = widget.doc.fieldsSchema;
-    final fill = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-      borderSide: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFCBD5E1)));
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final inputBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final labelColor = isDark ? Colors.white54 : const Color(0xFF64748B);
+    final textColor = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF0F172A);
+    final borderNormal = BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFE2E8F0));
+    const focusedBorder = BorderSide(color: AppColors.primary, width: 1.5);
+
+    InputDecoration inputDeco(String hint) => InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: isDark ? Colors.white24 : const Color(0xFFCBD5E1), fontSize: 13),
+      filled: true,
+      fillColor: inputBg,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: borderNormal),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: borderNormal),
+      focusedBorder: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10)), borderSide: focusedBorder),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+    );
+
+    final allEntries = fields.isNotEmpty
+        ? fields.where((f) => _ctrls.containsKey(f.fieldKey)).toList()
+        : <ExtractionFieldModel>[];
+    final extraEntries = fields.isEmpty
+        ? _ctrls.entries.where((e) => !e.key.startsWith('_')).toList()
+        : <MapEntry<String, TextEditingController>>[];
 
     return Dialog(
-      backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      backgroundColor: cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 620),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const Icon(LucideIcons.edit2, color: AppColors.primary, size: 16),
-              const SizedBox(width: 8),
-              Text('Edit Extracted Data — ${widget.doc.docUniqueId}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-              const Spacer(),
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 680),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // ── Header ────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 18, 14, 16),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              border: Border(bottom: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
+            ),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(LucideIcons.edit2, color: AppColors.primary, size: 16),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Edit Extracted Data', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: textColor)),
+                Text(widget.doc.docUniqueId, style: TextStyle(fontSize: 11, color: labelColor)),
+              ])),
               IconButton(
-                icon: const Icon(LucideIcons.x, size: 16),
-                onPressed: () {
-                  if (Navigator.of(context, rootNavigator: true).canPop()) {
-                    Navigator.of(context, rootNavigator: true).pop();
-                  }
-                },
+                icon: Icon(LucideIcons.x, size: 16, color: labelColor),
+                onPressed: () { if (Navigator.of(context, rootNavigator: true).canPop()) Navigator.of(context, rootNavigator: true).pop(); },
               ),
             ]),
-            const Divider(height: 18),
-            Expanded(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Document Title', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary)),
-              const SizedBox(height: 4),
-              TextField(controller: _titleCtrl,
-                decoration: InputDecoration(filled: true, fillColor: fill, border: border, enabledBorder: border,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10))),
-              const SizedBox(height: 14),
-              const Text('Extracted Fields', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              const SizedBox(height: 8),
-              if (fields.isNotEmpty)
-                for (final f in fields) ...[
-                  if (_ctrls.containsKey(f.fieldKey)) ...[
-                    Text(f.fieldLabel,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                    const SizedBox(height: 4),
-                    TextField(
-                      controller: _ctrls[f.fieldKey]!,
-                      decoration: InputDecoration(
-                        hintText: f.typeLabel,
-                        filled: true, fillColor: fill, border: border, enabledBorder: border,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                ]
-              else
-                for (final e in _ctrls.entries) ...[
-                  Text(e.key, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                  const SizedBox(height: 4),
-                  TextField(controller: e.value,
-                    decoration: InputDecoration(filled: true, fillColor: fill, border: border, enabledBorder: border,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9))),
-                  const SizedBox(height: 10),
+          ),
+
+          // ── Body ────────────────────────────────────────
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Document Title', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: labelColor, letterSpacing: 0.3)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _titleCtrl,
+                  style: TextStyle(fontSize: 13, color: textColor, fontWeight: FontWeight.w600),
+                  decoration: inputDeco('Document title'),
+                ),
+                if (allEntries.isNotEmpty || extraEntries.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Row(children: [
+                    Container(width: 3, height: 16, decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2))),
+                    const SizedBox(width: 8),
+                    Text('Extracted Fields', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: textColor)),
+                  ]),
+                  const SizedBox(height: 12),
+                  _buildFieldGrid(allEntries.isNotEmpty
+                    ? allEntries.map((f) => _FieldPair(f.fieldLabel, _ctrls[f.fieldKey]!, f.typeLabel)).toList()
+                    : extraEntries.map((e) => _FieldPair(e.key, e.value, '')).toList(),
+                    textColor, labelColor, inputDeco),
                 ],
-            ]))),
-            const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(
-                onPressed: _saving
-                    ? null
-                    : () {
-                        if (Navigator.of(context, rootNavigator: true).canPop()) {
-                          Navigator.of(context, rootNavigator: true).pop();
-                        }
-                      },
+              ]),
+            ),
+          ),
+
+          // ── Footer ────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
+              border: Border(top: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              OutlinedButton(
+                onPressed: _saving ? null : () { if (Navigator.of(context, rootNavigator: true).canPop()) Navigator.of(context, rootNavigator: true).pop(); },
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: isDark ? Colors.white24 : const Color(0xFFCBD5E1)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
                 child: const Text('Cancel'),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
+              const SizedBox(width: 10),
+              FilledButton.icon(
                 onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-                child: Text(_saving ? 'Saving...' : 'Save Changes'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                ),
+                icon: _saving
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(LucideIcons.save, size: 14),
+                label: Text(_saving ? 'Saving...' : 'Save Changes'),
               ),
             ]),
-          ]),
-        ),
+          ),
+        ]),
       ),
     );
   }
+
+  Widget _buildFieldGrid(List<_FieldPair> pairs, Color textColor, Color labelColor, InputDecoration Function(String) inputDeco) {
+    final rows = <Widget>[];
+    for (var i = 0; i < pairs.length; i += 2) {
+      final left = pairs[i];
+      final right = (i + 1 < pairs.length) ? pairs[i + 1] : null;
+      rows.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: _singleField(left, textColor, labelColor, inputDeco)),
+        if (right != null) ...[const SizedBox(width: 14), Expanded(child: _singleField(right, textColor, labelColor, inputDeco))]
+        else const Expanded(child: SizedBox()),
+      ]));
+      rows.add(const SizedBox(height: 14));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
+
+  Widget _singleField(_FieldPair pair, Color textColor, Color labelColor, InputDecoration Function(String) inputDeco) {
+    final isEmpty = pair.ctrl.text.trim().isEmpty || pair.ctrl.text.trim().toLowerCase() == 'not found';
+    final emptyBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: Color(0xFFF59E0B), width: 1.2),
+    );
+    final deco = isEmpty
+        ? inputDeco(pair.hint).copyWith(
+            filled: true,
+            fillColor: const Color(0xFFFFFBEB),
+            border: emptyBorder,
+            enabledBorder: emptyBorder,
+            suffixIcon: const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFF59E0B)),
+          )
+        : inputDeco(pair.hint);
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Text(pair.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: isEmpty ? const Color(0xFFF59E0B) : labelColor, letterSpacing: 0.2)),
+        if (isEmpty) ...[
+          const SizedBox(width: 4),
+          const Text('Required', style: TextStyle(fontSize: 9, color: Color(0xFFF59E0B), fontWeight: FontWeight.w600)),
+        ],
+      ]),
+      const SizedBox(height: 5),
+      TextField(controller: pair.ctrl, style: TextStyle(fontSize: 13, color: textColor), decoration: deco),
+    ]);
+  }
+}
+
+class _FieldPair {
+  final String label;
+  final TextEditingController ctrl;
+  final String hint;
+  const _FieldPair(this.label, this.ctrl, this.hint);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -3610,56 +6090,77 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
   void _showCreateType() {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    bool _isSaving = false;
 
     showDialog(
       context: context,
       useRootNavigator: true,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(children: [
-          Icon(LucideIcons.filePlus2, color: AppColors.primary, size: 18),
-          SizedBox(width: 8),
-          Text('New Document Type', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        ]),
-        content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: nameCtrl,
-            decoration: const InputDecoration(labelText: 'Document Type Name *', hintText: 'e.g. Hospital Report'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: descCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Description', hintText: 'e.g. Medical laboratory and hospital reports'),
-          ),
-        ])),
-        actions: [
-          TextButton(
-            onPressed: () {
-              if (Navigator.of(ctx, rootNavigator: true).canPop()) {
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(children: [
+            Icon(LucideIcons.filePlus2, color: AppColors.primary, size: 18),
+            SizedBox(width: 8),
+            Text('New Document Type', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ]),
+          content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Document Type Name *', hintText: 'e.g. Hospital Report'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'Description', hintText: 'e.g. Medical laboratory and hospital reports'),
+            ),
+          ])),
+          actions: [
+            TextButton(
+              onPressed: _isSaving ? null : () {
                 Navigator.of(ctx, rootNavigator: true).pop();
-              }
-            },
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () async {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              if (Navigator.of(ctx, rootNavigator: true).canPop()) {
-                Navigator.of(ctx, rootNavigator: true).pop();
-              }
-              final created = await ref.read(documentTypesProvider.notifier).addType(
-                name: name, description: descCtrl.text.trim(),
-              );
-              if (created != null && mounted) {
-                setState(() => _openTypeId = created.id);
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed: _isSaving ? null : () async {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                setDialogState(() => _isSaving = true);
+                // ✅ Pehle API call karo, phir dialog close karo
+                final created = await ref.read(documentTypesProvider.notifier).addType(
+                  name: name, description: descCtrl.text.trim(),
+                );
+                if (ctx.mounted) {
+                  Navigator.of(ctx, rootNavigator: true).pop();
+                }
+                if (created != null && mounted) {
+                  setState(() => _openTypeId = created.id);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Document type "$name" created successfully!'),
+                      backgroundColor: const Color(0xFF10B981),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                } else if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to create document type "$name". Please check if engine is running.'),
+                      backgroundColor: const Color(0xFFEF4444),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              child: _isSaving
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Text('Create'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3710,7 +6211,7 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Document Settings', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
                 color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
-              Text('Document Types & Fields · Configure dynamic fields for automated AI extraction.',
+              Text('Document Types & Fields · Configure dynamic fields for automated extraction.',
                 style: TextStyle(fontSize: 12,
                   color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
             ])),
@@ -3762,7 +6263,7 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
             ),
             const SizedBox(width: 10),
 
-            // AI Vision Engine Setup Button
+            // OCR Engine Setup Button
             InkWell(
               onTap: _showAiSettings,
               borderRadius: BorderRadius.circular(30),
@@ -3784,7 +6285,7 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
                     Icon(LucideIcons.sparkles, size: 13, color: AppColors.primary),
                     SizedBox(width: 6),
                     Text(
-                      'AI Engine Setup',
+                      'OCR Engine Setup',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -3965,6 +6466,20 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
   bool _required = false;
   bool _searchable = true;
   bool _adding = false;
+  String? _keyError; // Shown when a non-ASCII label is entered but key is left blank
+  bool _hindiMode = false; // Toggle for Hinglish -> Hindi typing
+
+  static const List<({String label, String key, String type, String hint})> _presets = kDocumentFieldPresets;
+
+  void _applyPreset(({String label, String key, String type, String hint}) p) {
+    setState(() {
+      _labelCtrl.text = p.label;
+      _keyCtrl.text = p.key;
+      _fieldType = p.type;
+      _hintCtrl.text = p.hint;
+      _keyError = null;
+    });
+  }
 
   static const _types = [
     ('text', 'Text'), ('alphanumeric', 'Alphanumeric (Code / ID)'), ('number', 'Number'), ('date', 'Date'),
@@ -3978,15 +6493,37 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
     super.dispose();
   }
 
+  /// Returns true if [s] contains any character outside the printable ASCII range.
+  /// Used to detect Hindi / Unicode labels and skip ASCII-only key auto-generation.
+  bool _hasNonAscii(String s) => s.runes.any((r) => r > 127);
+
   Future<void> _add() async {
     final label = _labelCtrl.text.trim();
     String key = _keyCtrl.text.trim().toLowerCase().replaceAll(' ', '_');
-    if (key.isEmpty && label.isNotEmpty) {
-      key = label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').trim();
-    }
-    if (key.isEmpty || label.isEmpty) return;
 
-    setState(() => _adding = true);
+    // Auto-generate key from label if key is empty
+    if (key.isEmpty && label.isNotEmpty) {
+      if (!_hasNonAscii(label)) {
+        key = label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').trim();
+      } else {
+        key = HindiTransliteration.suggestFieldKey(label);
+      }
+    } else if (_hasNonAscii(key)) {
+      key = HindiTransliteration.suggestFieldKey(key);
+    }
+
+    // Clean key
+    key = key.replaceAll(RegExp(r'[^a-z0-9_]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+
+    // Label must not be empty
+    if (label.isEmpty) return;
+
+    // Fallback key if still empty
+    if (key.isEmpty) {
+      key = 'field_${DateTime.now().millisecondsSinceEpoch % 100000}';
+    }
+
+    setState(() { _adding = true; _keyError = null; });
     await ref.read(extractionFieldsFamily(widget.typeId).notifier).addField(
       fieldKey: key, fieldLabel: label, fieldType: _fieldType,
       descriptionHint: _hintCtrl.text.trim(),
@@ -3995,7 +6532,7 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
     await ref.read(documentTypesProvider.notifier).loadTypes();
     setState(() {
       _adding = false; _keyCtrl.clear(); _labelCtrl.clear(); _hintCtrl.clear();
-      _required = false; _searchable = true; _fieldType = 'text';
+      _keyError = null; _required = false; _searchable = true; _fieldType = 'text';
     });
   }
 
@@ -4016,7 +6553,7 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${t.name} — Fields', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold,
               color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
-            Text('AI will extract ONLY these configured fields when a document of this type is uploaded.',
+            Text('System will extract ONLY these configured fields when a document of this type is uploaded.',
               style: TextStyle(fontSize: 11, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
           ])),
         ]),
@@ -4031,17 +6568,148 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
             border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('+ Add Field', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppColors.primary)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('+ Add Field', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.primary)),
+                // Hindi typing mode toggle pill
+                InkWell(
+                  onTap: () => setState(() => _hindiMode = !_hindiMode),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _hindiMode
+                          ? AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.12)
+                          : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04)),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _hindiMode ? AppColors.primary : (isDark ? Colors.white24 : Colors.black12),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _hindiMode ? LucideIcons.languages : LucideIcons.type,
+                          size: 13,
+                          color: _hindiMode ? AppColors.primary : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _hindiMode ? 'A ➔ अ (Hindi Mode ON)' : 'A ➔ अ (Hinglish Mode)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: _hindiMode ? FontWeight.bold : FontWeight.normal,
+                            color: _hindiMode ? AppColors.primary : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
+
+            // Quick Preset Chips for 1-click field configuration
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Text(
+                    'Quick Presets: ',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                  ..._presets.map((p) => Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InkWell(
+                      onTap: () => _applyPreset(p),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: isDark ? Colors.white12 : const Color(0xFFBFDBFE),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(LucideIcons.plus, size: 10, color: AppColors.primary),
+                            const SizedBox(width: 3),
+                            Text(
+                              p.label,
+                              style: const TextStyle(fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+
             Row(children: [
               Expanded(flex: 3, child: TextField(
                 controller: _labelCtrl,
                 onChanged: (v) {
-                  if (_keyCtrl.text.isEmpty || _keyCtrl.text == v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')) {
-                    _keyCtrl.text = v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+                  // Clear any previous key validation error when the label changes.
+                  if (_keyError != null) setState(() => _keyError = null);
+
+                  // If Hindi Mode is active and word ends with space, transliterate to Devanagari
+                  if (_hindiMode && v.endsWith(' ')) {
+                    final transliterated = '${HindiTransliteration.transliterateText(v.trimRight())} ';
+                    if (transliterated != v) {
+                      _labelCtrl.value = TextEditingValue(
+                        text: transliterated,
+                        selection: TextSelection.collapsed(offset: transliterated.length),
+                      );
+                      // Auto-suggest key
+                      if (_keyCtrl.text.isEmpty || _hasNonAscii(_keyCtrl.text)) {
+                        final suggestedKey = HindiTransliteration.suggestFieldKey(transliterated);
+                        if (suggestedKey.isNotEmpty) {
+                          _keyCtrl.text = suggestedKey;
+                        }
+                      }
+                      return;
+                    }
+                  }
+
+                  // Auto-sync the key field ONLY for pure-ASCII (English) labels.
+                  if (!_hasNonAscii(v)) {
+                    final generated = v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+                    if (_keyCtrl.text.isEmpty || _keyCtrl.text == generated) {
+                      _keyCtrl.text = generated;
+                    }
+                  } else {
+                    // For Hindi / Unicode labels, auto-suggest ASCII key if key is empty
+                    if (_keyCtrl.text.isEmpty) {
+                      final suggestedKey = HindiTransliteration.suggestFieldKey(v);
+                      if (suggestedKey.isNotEmpty) {
+                        _keyCtrl.text = suggestedKey;
+                      }
+                    }
                   }
                 },
-                decoration: InputDecoration(labelText: 'Field Label *', hintText: 'e.g. Patient Name',
+                decoration: InputDecoration(
+                  labelText: 'Field Label *',
+                  hintText: _hindiMode ? 'Type "dinank " for "दिनांक"' : 'e.g. Patient Name or दिनांक',
+                  suffixIcon: _hindiMode
+                      ? const Tooltip(
+                          message: 'Hinglish to Hindi typing active. Press space after word.',
+                          child: Icon(LucideIcons.languages, size: 14, color: AppColors.primary),
+                        )
+                      : null,
                   filled: true, fillColor: fill, border: border, enabledBorder: border,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   isDense: true, labelStyle: const TextStyle(fontSize: 11)),
@@ -4050,7 +6718,11 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
               const SizedBox(width: 8),
               Expanded(flex: 3, child: TextField(
                 controller: _keyCtrl,
-                decoration: InputDecoration(labelText: 'Field Key', hintText: 'e.g. patient_name',
+                onChanged: (_) { if (_keyError != null) setState(() => _keyError = null); },
+                decoration: InputDecoration(
+                  labelText: 'Field Key', hintText: 'e.g. patient_name',
+                  errorText: _keyError,
+                  errorMaxLines: 2,
                   filled: true, fillColor: fill, border: border, enabledBorder: border,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   isDense: true, labelStyle: const TextStyle(fontSize: 11)),
@@ -4145,7 +6817,7 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
             Row(children: [
               Expanded(child: TextField(
                 controller: _hintCtrl,
-                decoration: InputDecoration(labelText: 'AI Hint (Optional)',
+                decoration: InputDecoration(labelText: 'Extraction Hint (Optional)',
                   hintText: 'e.g. Full patient name from report header',
                   filled: true, fillColor: fill, border: border, enabledBorder: border,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -4464,7 +7136,7 @@ class _EmptySettingsState extends StatelessWidget {
         Text('Create your first document type', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16,
           color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
         const SizedBox(height: 6),
-        Text('Document types define the schema for AI extraction. The system will automatically extract only the fields you define — no code changes needed.',
+        Text('Document types define the schema for extraction. The system will automatically extract only the fields you define — no code changes needed.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, height: 1.4,
             color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
@@ -4630,8 +7302,8 @@ class _AiSettingsModalState extends State<_AiSettingsModal> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('AI Vision Engine Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        Text('Google Gemini Multimodal & Local OCR Engine', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        Text('OCR Engine Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                        Text('Windows OCR Engine (Offline Mode)', style: TextStyle(fontSize: 11, color: Colors.grey)),
                       ],
                     ),
                   ),

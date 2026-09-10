@@ -1,4 +1,3 @@
-import '../utils/firebase_stub.dart';
 
 class PaymentHistoryEntry {
   final DateTime date;
@@ -15,7 +14,9 @@ class PaymentHistoryEntry {
 
   factory PaymentHistoryEntry.fromMap(Map<String, dynamic> map) {
     return PaymentHistoryEntry(
-      date: (map['date'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      date: map['date'] != null 
+          ? DateTime.tryParse(map['date'].toString()) ?? DateTime.now()
+          : DateTime.now(),
       amount: (map['amount'] ?? 0).toDouble(),
       method: map['method'] ?? 'Bank Transfer',
       note: map['note'],
@@ -24,7 +25,7 @@ class PaymentHistoryEntry {
 
   Map<String, dynamic> toMap() {
     return {
-      'date': Timestamp.fromDate(date),
+      'date': date.toIso8601String(),
       'amount': amount,
       'method': method,
       'note': note,
@@ -61,13 +62,12 @@ class PaymentModel {
 
   double get pendingAmount => totalAmount - receivedAmount;
 
-  factory PaymentModel.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data();
+  factory PaymentModel.fromMap(Map<String, dynamic> data, String docId) {
     final histList = (data['paymentHistory'] as List<dynamic>? ?? [])
         .map((e) => PaymentHistoryEntry.fromMap(e as Map<String, dynamic>))
         .toList();
     return PaymentModel(
-      id: doc.id,
+      id: docId,
       invoiceNumber: data['invoiceNumber'] ?? '',
       invoiceId: data['invoiceId'] ?? '',
       leadId: data['leadId'] ?? '',
@@ -77,11 +77,13 @@ class PaymentModel {
       receivedAmount: (data['receivedAmount'] ?? 0).toDouble(),
       status: data['status'] ?? 'Pending',
       paymentHistory: histList,
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: data['createdAt'] != null
+          ? DateTime.tryParse(data['createdAt'].toString()) ?? DateTime.now()
+          : DateTime.now(),
     );
   }
 
-  Map<String, dynamic> toFirestore() {
+  Map<String, dynamic> toMap() {
     return {
       'invoiceNumber': invoiceNumber,
       'invoiceId': invoiceId,
@@ -92,7 +94,7 @@ class PaymentModel {
       'receivedAmount': receivedAmount,
       'status': status,
       'paymentHistory': paymentHistory.map((e) => e.toMap()).toList(),
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': createdAt.toIso8601String(),
     };
   }
 }

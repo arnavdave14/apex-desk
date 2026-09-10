@@ -250,7 +250,8 @@ class SmartFieldResolver:
             "concept": "Document / Invoice Date",
             "aliases": [
                 "date", "invoice date", "bill date", "issue date", "date of invoice",
-                "document date", "dated", "billing date", "txn date", "report date"
+                "document date", "dated", "billing date", "txn date", "report date",
+                "दिनांक", "तारीख", "सत्यापन दिनांक", "जारी दिनांक"
             ],
             "default_type": "date",
             "priority": 90
@@ -259,7 +260,8 @@ class SmartFieldResolver:
             "concept": "Payment Due / Expiry Date",
             "aliases": [
                 "due date", "payment due date", "payment due", "pay by", "due by",
-                "valid till", "expiry date", "valid upto", "due on"
+                "valid till", "expiry date", "valid upto", "due on",
+                "अगले सत्यापन का दिनांक", "अगला सत्यापन", "वैधता दिनांक", "समाप्ति दिनांक"
             ],
             "default_type": "date",
             "priority": 92
@@ -667,6 +669,9 @@ class SmartFieldResolver:
     def detect_date_candidates(cls, text: str, lines: List[str]) -> List[ExtractedCandidate]:
         """Detects dates in various Indian formats with and without prefixes."""
         candidates: List[ExtractedCandidate] = []
+        # Exclude digital signatures and verification technical stamps from date extraction
+        clean_text = re.sub(r'Digitally\s+signed\s+by[\s\S]*?(?:Reason:|$)', '', text, flags=re.I)
+        clean_text = re.sub(r'Signature\s+Not\s+Verified[\s\S]*', '', clean_text, flags=re.I)
         date_patterns = [
             r'\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})\b', # YYYY-MM-DD
             r'\b(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b', # DD/MM/YYYY
@@ -674,12 +679,12 @@ class SmartFieldResolver:
         ]
 
         for p in date_patterns:
-            for m in re.finditer(p, text, re.IGNORECASE):
+            for m in re.finditer(p, clean_text, re.IGNORECASE):
                 raw_d = m.group(1).strip()
                 clean_d = cls._standardize_date(raw_d)
                 # Check for nearby label
-                has_label = bool(re.search(rf'(?:date|dated|invoice\s*date|bill\s*date)[:.\s]*{re.escape(raw_d)}', text, re.IGNORECASE))
-                is_due_date = bool(re.search(rf'(?:due\s*date|valid\s*till|expiry)[:.\s]*{re.escape(raw_d)}', text, re.IGNORECASE))
+                has_label = bool(re.search(rf'(?:date|dated|invoice\s*date|bill\s*date|दिनांक|तारीख)[:.\s]*{re.escape(raw_d)}', clean_text, re.IGNORECASE))
+                is_due_date = bool(re.search(rf'(?:due\s*date|valid\s*till|expiry|अगले\s*सत्यापन|अगला\s*सत्यापन)[:.\s]*{re.escape(raw_d)}', clean_text, re.IGNORECASE))
 
                 method = "label+pattern" if has_label else "pattern"
                 conf = 0.98 if has_label else 0.88
@@ -1402,16 +1407,5 @@ class SmartFieldResolver:
 
     @staticmethod
     def _standardize_date(date_str: str) -> str:
-        """Converts varied date strings into standardized YYYY-MM-DD or DD-MM-YYYY."""
-        if not date_str:
-            return date_str
-        cleaned = date_str.replace("/", "-").replace(".", "-").strip()
-        month_map = {
-            "jan": "01", "feb": "02", "mar": "03", "apr": "04", "may": "05", "jun": "06",
-            "jul": "07", "aug": "08", "sep": "09", "oct": "10", "nov": "11", "dec": "12"
-        }
-        for m_name, m_num in month_map.items():
-            if m_name in cleaned.lower():
-                cleaned = re.sub(rf'\b{m_name}[a-z]*\b', m_num, cleaned, flags=re.IGNORECASE)
-                break
-        return cleaned
+        """Preserves date format as printed in document."""
+        return date_str.strip() if date_str else ""

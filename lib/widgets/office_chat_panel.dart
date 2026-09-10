@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
-import '../utils/firebase_stub.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,7 +74,7 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
   late AnimationController _sendBtnAnimCtrl;
 
   String get _currentUid =>
-      FirebaseAuth.instance.currentUser.uid;
+      ref.read(profileProvider).employeeId.isNotEmpty ? ref.read(profileProvider).employeeId : 'EMP001';
 
   bool _isMe(ChatMessageModel msg) => msg.senderId == _currentUid;
 

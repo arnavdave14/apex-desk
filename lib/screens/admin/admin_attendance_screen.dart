@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import '../../utils/firebase_stub.dart';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -793,23 +793,9 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
         )
         .toList();
 
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('attendance')
-          .where('monthYear', isEqualTo: _monthYearDocId)
-          .snapshots(),
-      builder: (context, attSnapshot) {
-        Map<String, Map<String, dynamic>> attendanceMap = {};
-        if (attSnapshot.hasData) {
-          for (var doc in attSnapshot.data!.docs) {
-            final data = doc.data();
-            final empId = data['employeeId'] ?? '';
-            final daysMap = data['days'] as Map<String, dynamic>? ?? {};
-            attendanceMap[empId] = daysMap;
-          }
-        }
+    final Map<String, Map<String, dynamic>> attendanceMap = {};
 
-        int totalPresent = 0, totalAbsent = 0, totalLeave = 0, totalLate = 0;
+    int totalPresent = 0, totalAbsent = 0, totalLeave = 0, totalLate = 0;
 
         for (var emp in employeesList) {
           final empId = emp['id'] as String;
@@ -1388,8 +1374,6 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
             ],
           ),
         );
-      },
-    );
   }
 
   Widget _attendanceCell(

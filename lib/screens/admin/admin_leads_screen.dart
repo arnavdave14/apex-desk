@@ -4984,7 +4984,6 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
               const SizedBox(height: 8),
               Material(
                 color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                   side: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),

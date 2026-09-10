@@ -1,4 +1,3 @@
-import '../utils/firebase_stub.dart';
 
 enum MessageType { text, image, file, document }
 
@@ -131,39 +130,5 @@ class ChatMessageModel {
     );
   }
 
-  factory ChatMessageModel.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>? ?? {};
-    final ts = data['timestamp'];
-    DateTime date = DateTime.now();
-    if (ts is Timestamp) {
-      date = ts.toDate();
-    } else if (ts is String) {
-      date = DateTime.tryParse(ts) ?? DateTime.now();
-    }
 
-    return ChatMessageModel(
-      id: doc.id,
-      senderId: data['senderId'] ?? '',
-      senderName: data['senderName'] ?? 'User',
-      senderAvatar: data['senderAvatar'],
-      receiverId: data['receiverId'] ?? '',
-      text: data['text'] ?? '',
-      timestamp: date,
-      messageType: MessageType.values.firstWhere(
-        (e) => e.name == data['messageType'],
-        orElse: () => MessageType.text,
-      ),
-      deliveryStatus: DeliveryStatus.values.firstWhere(
-        (e) => e.name == data['deliveryStatus'],
-        orElse: () => DeliveryStatus.sent,
-      ),
-      mediaUrl: data['mediaUrl'],
-      fileName: data['fileName'],
-      fileSize: data['fileSize'],
-      replyToId: data['replyToId'],
-      replyToText: data['replyToText'],
-      replyToSenderName: data['replyToSenderName'],
-      isEdited: data['isEdited'] ?? false,
-    );
-  }
 }

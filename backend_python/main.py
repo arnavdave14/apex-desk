@@ -1,3 +1,10 @@
+import os
+# Prevent OpenBLAS, OpenCV, and OpenMP thread pools from allocating excessive memory
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
 # pyrefly: ignore [missing-import]
 from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Request
 from fastapi.exceptions import RequestValidationError
@@ -47,95 +54,96 @@ try:
     models.Base.metadata.create_all(bind=engine)
     logging.info("Database tables initialized successfully.")
     
-    # Safe schema additions for attendance_logs & office_settings
-    with engine.connect() as conn:
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS working_minutes INTEGER DEFAULT 0;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS break_minutes INTEGER DEFAULT 0;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS late_minutes INTEGER DEFAULT 0;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS overtime_minutes INTEGER DEFAULT 0;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS scheduled_start VARCHAR(10);"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS scheduled_end VARCHAR(10);"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS grace_minutes INTEGER;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_weekoff BOOLEAN DEFAULT FALSE;"))
-        conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_holiday BOOLEAN DEFAULT FALSE;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS timezone VARCHAR(50) DEFAULT 'Asia/Kolkata';"))
-        conn.execute(text("ALTER TABLE impersonation_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"))
-        
-        # Lead management additions
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS handler_type VARCHAR DEFAULT 'ADMIN';"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS requirements TEXT;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS budget DOUBLE PRECISION DEFAULT 0.0;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS expected_delivery TIMESTAMP WITH TIME ZONE;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS next_followup TIMESTAMP WITH TIME ZONE;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS notes TEXT;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_id VARCHAR;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS source VARCHAR;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
-        conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+    # Safe schema additions for attendance_logs & office_settings (PostgreSQL only)
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS working_minutes INTEGER DEFAULT 0;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS break_minutes INTEGER DEFAULT 0;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS late_minutes INTEGER DEFAULT 0;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS overtime_minutes INTEGER DEFAULT 0;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS scheduled_start VARCHAR(10);"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS scheduled_end VARCHAR(10);"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS grace_minutes INTEGER;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_weekoff BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_holiday BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS timezone VARCHAR(50) DEFAULT 'Asia/Kolkata';"))
+            conn.execute(text("ALTER TABLE impersonation_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"))
+            
+            # Lead management additions
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS handler_type VARCHAR DEFAULT 'ADMIN';"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS requirements TEXT;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS budget DOUBLE PRECISION DEFAULT 0.0;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS expected_delivery TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS next_followup TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS notes TEXT;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_id VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS source VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
 
-        conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS followup_type VARCHAR DEFAULT 'Call';"))
-        conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS is_completed BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS followup_type VARCHAR DEFAULT 'Call';"))
+            conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS is_completed BOOLEAN DEFAULT FALSE;"))
 
-        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS lead_id INTEGER;"))
-        conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+            conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS lead_id INTEGER;"))
+            conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
 
-        conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_type VARCHAR;"))
-        conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_id VARCHAR;"))
-        
-        # Employee & Admin avatar / profile / security / preferences
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS max_concurrent_sessions INTEGER DEFAULT 2;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS notification_alerts BOOLEAN DEFAULT TRUE;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notifications BOOLEAN DEFAULT TRUE;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_alerts BOOLEAN DEFAULT TRUE;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_alerts BOOLEAN DEFAULT TRUE;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS dob VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS about TEXT;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS joining_date VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS education VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS experience VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS skills TEXT;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS require_otp_login BOOLEAN DEFAULT TRUE;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_linkedin VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_github VARCHAR;"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_instagram VARCHAR;"))
-        
-        # Project management additions
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS client_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS lead_id INTEGER;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_id VARCHAR;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget DOUBLE PRECISION DEFAULT 0.0;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS deadline TIMESTAMP WITH TIME ZONE;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'Pending';"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS description TEXT;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS progress DOUBLE PRECISION DEFAULT 0.0;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
-        conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
-        conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
-        conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
-        
-        # Office settings branding migrations
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_name VARCHAR DEFAULT 'ApexDesk Technologies';"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_short_name VARCHAR DEFAULT 'ApexDesk';"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_short_name VARCHAR DEFAULT 'ApexDesk';"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_tagline VARCHAR DEFAULT 'Smart Enterprise Desktop Operating System.';"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_logo_url TEXT;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS contact_email VARCHAR;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS support_phone VARCHAR;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_address VARCHAR;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
-        conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
+            conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_type VARCHAR;"))
+            conn.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS entity_id VARCHAR;"))
+            
+            # Employee & Admin avatar / profile / security / preferences
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS max_concurrent_sessions INTEGER DEFAULT 2;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS notification_alerts BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notifications BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_alerts BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_alerts BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS dob VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS about TEXT;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS joining_date VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS education VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS experience VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS skills TEXT;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS require_otp_login BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_linkedin VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_github VARCHAR;"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS social_instagram VARCHAR;"))
+            
+            # Project management additions
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS client_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS lead_id INTEGER;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_id VARCHAR;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS budget DOUBLE PRECISION DEFAULT 0.0;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS deadline TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'Pending';"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS description TEXT;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS progress DOUBLE PRECISION DEFAULT 0.0;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+            conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_employee_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR DEFAULT 'Medium';"))
+            
+            # Office settings branding migrations
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_name VARCHAR DEFAULT 'ApexDesk Technologies';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_short_name VARCHAR DEFAULT 'ApexDesk';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_short_name VARCHAR DEFAULT 'ApexDesk';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_tagline VARCHAR DEFAULT 'Smart Enterprise Desktop Operating System.';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_logo_url TEXT;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS contact_email VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS support_phone VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_address VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
 
-        conn.commit()
+            conn.commit()
 
 except Exception as e:
     logging.warning(f"Could not initialize database tables or columns: {e}")
@@ -235,17 +243,23 @@ def _create_admin_session_and_revoke_others(
     db.commit()
 
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            for rev_id in revoked_session_ids:
-                loop.create_task(session_manager.broadcast_revocation(user_id, except_session_id=new_session_id))
+        global global_main_loop
+        if global_main_loop and global_main_loop.is_running() and revoked_session_ids:
+            asyncio.run_coroutine_threadsafe(
+                session_manager.broadcast_revocation(user_id, except_session_id=new_session_id),
+                global_main_loop
+            )
     except Exception as e:
         logging.warning(f"Failed to broadcast session revocation: {e}")
 
     return new_session_id
 
+global_main_loop: Optional[asyncio.AbstractEventLoop] = None
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global global_main_loop
+    global_main_loop = asyncio.get_running_loop()
     # ── STARTUP ──────────────────────────────────────────────────────────────
     # 1. Initialize predefined admin
     admin_email = os.getenv("ADMIN_EMAIL", "admin@apexdesk.com").lower().strip()
@@ -278,7 +292,10 @@ async def lifespan(app: FastAPI):
         else:
             if existing_admin.role.upper() != "ADMIN":
                 existing_admin.role = "ADMIN"
-                db.commit()
+            if admin_password and not verify_password(admin_password, existing_admin.password_hash):
+                existing_admin.password_hash = hash_password(admin_password)
+                logging.info("Synchronized predefined Admin password with ADMIN_PASSWORD from .env.")
+            db.commit()
     except Exception as e:
         db.rollback()
         logging.error(f"Failed to initialize predefined admin: {e}")
@@ -374,10 +391,11 @@ async def favicon():
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 # ── Register modular routers immediately after app creation ──
-from routers import attendance, core_modules, documents as doc_router
+from routers import attendance, core_modules, documents as doc_router, ledger
 app.include_router(attendance.router)
 app.include_router(core_modules.router)
 app.include_router(doc_router.router, prefix="/api")
+app.include_router(ledger.router)
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
@@ -416,9 +434,22 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"detail": str(exc), "message": str(exc)}
     )
 
-# Mount uploads directory for profile images and attachments
-os.makedirs("uploads/avatars", exist_ok=True)
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+# Mount uploads directory for profile images, documents and attachments
+def _resolve_main_uploads_dir() -> str:
+    try:
+        user_uploads = os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads")
+        os.makedirs(user_uploads, exist_ok=True)
+        os.makedirs(os.path.join(user_uploads, "avatars"), exist_ok=True)
+        os.makedirs(os.path.join(user_uploads, "documents"), exist_ok=True)
+        return user_uploads
+    except Exception:
+        pass
+    os.makedirs("uploads/avatars", exist_ok=True)
+    os.makedirs("uploads/documents", exist_ok=True)
+    return "uploads"
+
+_UPLOADS_DIR = _resolve_main_uploads_dir()
+app.mount("/uploads", StaticFiles(directory=_UPLOADS_DIR), name="uploads")
 
 # CORS middleware for Flutter Desktop / Web
 app.add_middleware(
@@ -442,6 +473,11 @@ app.add_middleware(
 @app.get("/")
 def read_root():
     return {"message": "ApexDesk FastAPI Backend is running", "status": "online"}
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
 
 @app.get("/health/database")
 def test_db_connection(db: Session = Depends(get_db)):
@@ -2908,6 +2944,15 @@ async def project_chat_websocket(
             project_ws_manager.disconnect(project_id, websocket)
     finally:
         db.close()
+
+
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+    import uvicorn
+    # In bundled mode, run uvicorn directly with app instance on port 8000
+    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info", access_log=False)
+
 
 
 

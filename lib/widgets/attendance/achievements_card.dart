@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../utils/firebase_stub.dart';
+
 import 'package:intl/intl.dart';
 
 import '../../animations/hover_scale_wrapper.dart';
@@ -101,76 +101,14 @@ class AchievementsCard extends ConsumerWidget {
               ),
             )
           else
-            StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('badges')
-                  .where('userId', whereIn: uids)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      "Failed to load achievements",
-                      style: TextStyle(color: kTextSecondary),
-                    ),
-                  );
-                }
-
-                var docs = snapshot.data?.docs ?? [];
-
-                if (docs.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: Text(
-                        "Keep up the great work to earn badges! 🏅",
-                        style: TextStyle(color: kTextSecondary),
-                      ),
-                    ),
-                  );
-                }
-
-                // Sort docs locally by dateAssigned descending
-                docs = docs.toList()
-                  ..sort((a, b) {
-                    final dataA = a.data();
-                    final dataB = b.data();
-                    final tsA = dataA['dateAssigned'] as Timestamp?;
-                    final tsB = dataB['dateAssigned'] as Timestamp?;
-                    if (tsA == null && tsB == null) return 0;
-                    if (tsA == null) return 1;
-                    if (tsB == null) return -1;
-                    return tsB.compareTo(tsA);
-                  });
-
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: docs.take(4).map((doc) {
-                    final data = doc.data();
-                    final iconId = data['iconId'] as String? ?? 'award';
-                    final title = data['title'] as String? ?? 'Achievement';
-                    final dateAssigned = data['dateAssigned'] as Timestamp?;
-                    final dateStr = dateAssigned != null
-                        ? DateFormat(
-                            'MMM dd, yyyy',
-                          ).format(dateAssigned.toDate())
-                        : 'Recently';
-
-                    return Expanded(
-                      child: _buildBadge(
-                        context,
-                        _getIcon(iconId),
-                        title,
-                        dateStr,
-                        _getColor(iconId),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8.0),
+                child: Text(
+                  "Keep up the great work to earn badges! 🏅",
+                  style: TextStyle(color: kTextSecondary),
+                ),
+              ),
             ),
         ],
       ),

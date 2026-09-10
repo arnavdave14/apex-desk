@@ -1,4 +1,5 @@
 import re
+# pyrefly: ignore [missing-import]
 from pydantic import BaseModel, EmailStr, Field, model_validator, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
@@ -154,6 +155,10 @@ class LoginInitiateResponse(BaseModel):
     requires_password_change: bool = False
     temp_token: Optional[str] = None
     email: Optional[str] = None
+    access_token: Optional[str] = None
+    token_type: Optional[str] = "bearer"
+    session_id: Optional[str] = None
+    user: Optional[UserResponse] = None
 
 class TokenResponse(BaseModel):
     success: bool = True
@@ -1031,4 +1036,80 @@ class ProjectFileUploadResponse(BaseModel):
     url: str
     filename: str
     size: str
+
+
+# ---------------------------------------------------------
+# ANNOUNCEMENTS & HOLIDAYS
+# ---------------------------------------------------------
+class AnnouncementBase(BaseModel):
+    title: str
+    description: Optional[str] = None
+    priority: Optional[str] = "NORMAL"
+
+class AnnouncementCreate(AnnouncementBase):
+    published_date: Optional[datetime] = None
+
+class AnnouncementResponse(AnnouncementBase):
+    id: int
+    published_date: datetime
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+class HolidayBase(BaseModel):
+    name: str
+    date: datetime
+    holiday_type: Optional[str] = "Public Holiday"
+    description: Optional[str] = None
+
+class HolidayCreate(HolidayBase):
+    pass
+
+class HolidayResponse(HolidayBase):
+    id: int
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+# ---------------- Ledger Schemas ----------------
+
+class LedgerTransactionBase(BaseModel):
+    type: str  # 'GAVE' or 'GOT'
+    amount: float
+    description: Optional[str] = None
+    attachment_url: Optional[str] = None
+    transaction_date: datetime
+
+class LedgerTransactionCreate(LedgerTransactionBase):
+    pass
+
+class LedgerTransactionUpdate(BaseModel):
+    type: Optional[str] = None
+    amount: Optional[float] = None
+    description: Optional[str] = None
+    attachment_url: Optional[str] = None
+    transaction_date: Optional[datetime] = None
+
+class LedgerTransactionResponse(LedgerTransactionBase):
+    id: int
+    party_id: int
+    created_at: datetime
+    updated_at: datetime
+    model_config = {"from_attributes": True}
+
+class PartyBase(BaseModel):
+    name: str
+    phone: Optional[str] = None
+
+class PartyCreate(PartyBase):
+    pass
+
+class PartyUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+
+class PartyResponse(PartyBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    balance: float = 0.0  # Computed as (total GAVE - total GOT)
+    model_config = {"from_attributes": True}
 

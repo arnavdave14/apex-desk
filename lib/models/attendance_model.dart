@@ -1,4 +1,3 @@
-import '../utils/firebase_stub.dart';
 
 class AttendanceRecord {
   final String id;
@@ -6,7 +5,7 @@ class AttendanceRecord {
   final DateTime date;
   final DateTime? clockInTime;
   final DateTime? clockOutTime;
-  final String status; // 'On Time', 'Late', 'Absent', 'Half Day'
+  final String status; // 'On Time','Late','Absent','Half Day'
   final Duration workingHours;
   final int lateMinutes;
   final int overtimeMinutes;
@@ -33,11 +32,7 @@ class AttendanceRecord {
     if (val == null) return null;
     if (val is DateTime) return val;
     if (val is String) return DateTime.tryParse(val);
-    try {
-      return (val as dynamic).toDate() as DateTime?;
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   factory AttendanceRecord.fromMap(Map<String, dynamic> map, String id) {
@@ -73,26 +68,20 @@ class AttendanceRecord {
       // Required fields
       'employeeId': userId,
       'userId': userId,
-      'date': Timestamp.fromDate(date),
-      'checkIn': clockInTime != null ? Timestamp.fromDate(clockInTime!) : null,
-      'checkOut': clockOutTime != null
-          ? Timestamp.fromDate(clockOutTime!)
-          : null,
+      'date': date.toIso8601String(),
+      'checkIn': clockInTime?.toIso8601String(),
+      'checkOut': clockOutTime?.toIso8601String(),
       'workingHours': workingHours.inMilliseconds,
       'breakDuration': breakDuration.inMilliseconds,
       'status': status,
       'lateMinutes': lateMinutes,
       'overtime': overtimeMinutes,
       'createdAt': createdAt != null
-          ? Timestamp.fromDate(createdAt!)
-          : Timestamp.now(),
+          ? createdAt!.toIso8601String()
+          : DateTime.now().toIso8601String(),
       // Legacy fields for existing UI compatibility
-      'clockInTime': clockInTime != null
-          ? Timestamp.fromDate(clockInTime!)
-          : null,
-      'clockOutTime': clockOutTime != null
-          ? Timestamp.fromDate(clockOutTime!)
-          : null,
+      'clockInTime': clockInTime?.toIso8601String(),
+      'clockOutTime': clockOutTime?.toIso8601String(),
       'workingHoursMs': workingHours.inMilliseconds,
       'overtimeMinutes': overtimeMinutes,
       'breaks': breaks.map((e) => e.toMap()).toList(),
@@ -108,15 +97,15 @@ class BreakRecord {
 
   factory BreakRecord.fromMap(Map<String, dynamic> map) {
     return BreakRecord(
-      startTime: (map['startTime'] as Timestamp).toDate(),
-      endTime: (map['endTime'] as Timestamp?)?.toDate(),
+      startTime: DateTime.tryParse(map['startTime'].toString()) ?? DateTime.now(),
+      endTime: map['endTime'] != null ? DateTime.tryParse(map['endTime'].toString()) : null,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
-      'startTime': Timestamp.fromDate(startTime),
-      'endTime': endTime != null ? Timestamp.fromDate(endTime!) : null,
+      'startTime': startTime.toIso8601String(),
+      'endTime': endTime?.toIso8601String(),
     };
   }
 }

@@ -12,3 +12,5 @@ pytesseract
 opencv-python
 PyMuPDF
 rapidfuzz
+winocr
+python-multipart

@@ -1,5 +1,16 @@
 import 'dart:convert';
 
+/// Backend se aane wale timestamps UTC mein hote hain lekin timezone info ke bina.
+/// Yeh helper 'Z' suffix add karta hai taaki Dart unhe sahi UTC samjhe
+/// aur .toLocal() se IST mein convert ho sake.
+DateTime? _parseUtc(String? s) {
+  if (s == null || s.isEmpty) return null;
+  // Agar tz info already hai (Z ya +XX:XX) toh seedha parse karo
+  if (s.endsWith('Z') || s.contains('+')) return DateTime.tryParse(s);
+  // Naive datetime — backend ki UTC value hai, force UTC
+  return DateTime.tryParse('${s}Z');
+}
+
 enum UploadStep { idle, uploading, ocr, extracting, saving, completed, failed }
 
 extension UploadStepExt on UploadStep {
@@ -56,7 +67,7 @@ class DocumentTypeModel {
       fieldsCount: (json['fields_count'] as num?)?.toInt() ?? 0,
       docsCount: (json['docs_count'] as num?)?.toInt() ?? 0,
       searchableFieldsCount: (json['searchable_fields_count'] as num?)?.toInt() ?? 0,
-      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      createdAt: _parseUtc(json['created_at']?.toString()),
     );
   }
 }
@@ -97,7 +108,7 @@ class ExtractionFieldModel {
       isRequired: json['is_required'] as bool? ?? false,
       isSearchable: json['is_searchable'] as bool? ?? true,
       displayOrder: (json['display_order'] as num?)?.toInt() ?? 0,
-      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      createdAt: _parseUtc(json['created_at']?.toString()),
     );
   }
 
@@ -211,8 +222,8 @@ class ProjectDocumentModel {
       fieldsSchema: schemaList,
       uploadedById: (json['uploaded_by_id'] as num?)?.toInt(),
       uploadedByName: json['uploaded_by_name']?.toString() ?? 'Admin',
-      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
-      updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
+      createdAt: _parseUtc(json['created_at']?.toString()),
+      updatedAt: _parseUtc(json['updated_at']?.toString()),
     );
   }
 

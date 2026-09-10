@@ -2666,11 +2666,16 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   }
 
   Widget _statusDropdown() => CustomOverlayDropdown<String>(
-    label: 'Status',
+    label: '',
+    hint: 'Status',
     value: _statusFilter,
     items: const ['All', 'Present', 'Late', 'Absent'],
     itemLabel: (s) => s,
-    showBorder: false,
+    width: 130,
+    height: 38,
+    borderRadius: BorderRadius.circular(10),
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    decoration: _controlDecoration,
     isDark: Theme.of(context).brightness == Brightness.dark,
     leadingBuilder: (s) {
       Color? dot;

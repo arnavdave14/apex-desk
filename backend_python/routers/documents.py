@@ -1,6 +1,12 @@
 import os
-import shutil
-import uuid
+
+# Limit thread creation in underlying C/C++ libraries (OpenBLAS, OpenCV, OMP)
+# to prevent memory allocation crashes in memory-constrained environments
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
 import re
 import logging
 from datetime import datetime, timezone
@@ -10,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_, desc, func, text, String, cast
+from sqlalchemy import or_, desc, func, String
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +31,18 @@ router = APIRouter(
     dependencies=[Depends(get_current_user)]
 )
 
-UPLOAD_BASE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads", "documents")
+def _resolve_upload_base_dir() -> str:
+    try:
+        user_docs_uploads = os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads", "documents")
+        os.makedirs(user_docs_uploads, exist_ok=True)
+        return user_docs_uploads
+    except Exception:
+        pass
+    fallback = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads", "documents")
+    os.makedirs(fallback, exist_ok=True)
+    return fallback
+
+UPLOAD_BASE_DIR = _resolve_upload_base_dir()
 MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
 ALLOWED_MIME_TYPES = {
     "application/pdf",
@@ -190,19 +207,24 @@ def _process_document_extraction(doc_id: int, db: Session):
         )
         doc.extracted_data = extracted
 
-        # Check if required fields are missing or any confidence is low -> "Needs Review"
+        # Dynamic Status Lifecycle: Check if any field is missing / 'Not found' -> Needs Review, else Completed
         needs_review = False
-        confidences = extracted.get("_confidence", {}) if isinstance(extracted, dict) else {}
-        for f in fields_schema:
-            k = f.get("field_key")
-            val = extracted.get(k)
-            req = f.get("is_required", False)
-            if req and (val is None or str(val).strip() in ["", "Not found"]):
-                needs_review = True
-                break
-            conf = confidences.get(k, 1.0)
-            if conf is not None and conf < 0.70 and str(val).strip() != "Not found":
-                needs_review = True
+        if fields_schema:
+            for f in fields_schema:
+                k = f.get("field_key")
+                val = extracted.get(k)
+                if val is None or str(val).strip() in ["", "Not found", "-"]:
+                    needs_review = True
+                    break
+        elif extracted:
+            for k, val in extracted.items():
+                if k.startswith("_"):
+                    continue
+                if val is None or str(val).strip() in ["", "Not found", "-"]:
+                    needs_review = True
+                    break
+        else:
+            needs_review = True
 
         doc.status = "Needs Review" if needs_review else "Completed"
         doc.error_message = None
@@ -360,9 +382,9 @@ def create_extraction_field(type_id: int, payload: ExtractionFieldCreate, db: Se
     if not doc_type:
         raise HTTPException(status_code=404, detail="Document Type not found")
 
-    clean_key = re.sub(r'[^a-zA-Z0-9_]', '_', payload.field_key.strip().lower())
+    clean_key = re.sub(r'[^a-zA-Z0-9_]', '_', payload.field_key.strip().lower()).strip('_')
     if not clean_key:
-        raise HTTPException(status_code=400, detail="Invalid field key")
+        clean_key = f"field_{secrets.token_hex(3)}"
 
     existing = db.query(models.DocumentExtractionField).filter(
         models.DocumentExtractionField.document_type_id == type_id,
@@ -492,6 +514,17 @@ async def upload_document(
 
     with open(final_file_path, "wb") as f:
         f.write(file_bytes)
+
+    # Clean up any stale preview cache for this doc_unique_id if reused
+    try:
+        for old_p in os.listdir(folder_path):
+            if doc_unique_id in old_p and ("_preview_" in old_p or "thumb_" in old_p):
+                try:
+                    os.remove(os.path.join(folder_path, old_p))
+                except Exception:
+                    pass
+    except Exception:
+        pass
 
     # 5. Generate Thumbnail for images
     thumb_path = None
@@ -644,7 +677,7 @@ def download_document_file(doc_id: int, db: Session = Depends(get_db)):
     )
 
 @router.get("/{doc_id}/preview")
-def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
+def get_document_preview(doc_id: int, page: int = 0, db: Session = Depends(get_db)):
     """
     Returns visual high-resolution preview image.
     For PDF documents, automatically renders Page 1 as high-res RGB image.
@@ -654,24 +687,33 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     if not doc or not os.path.exists(doc.file_path):
         raise HTTPException(status_code=404, detail="Document not found")
 
-    is_pdf = doc.mime_type == "application/pdf" or doc.file_path.lower().endswith(".pdf")
+    is_pdf = (doc.mime_type and "pdf" in doc.mime_type.lower()) or doc.file_path.lower().endswith(".pdf") or (doc.original_filename and doc.original_filename.lower().endswith(".pdf"))
     if not is_pdf:
         return FileResponse(doc.file_path, media_type=doc.mime_type or "image/jpeg")
 
-    # If already rasterized thumbnail exists, return it
-    if doc.thumbnail_path and os.path.exists(doc.thumbnail_path):
-        return FileResponse(doc.thumbnail_path, media_type="image/jpeg")
+    folder = os.path.dirname(doc.file_path)
+    base_stem = os.path.splitext(os.path.basename(doc.file_path))[0]
+    preview_path = os.path.join(folder, f"{base_stem}_preview_{page}.jpg")
+
+    # If preview exists and is fresher than the PDF file, serve it
+    if os.path.exists(preview_path):
+        try:
+            if os.path.getmtime(preview_path) >= os.path.getmtime(doc.file_path):
+                return FileResponse(preview_path, media_type="image/jpeg")
+            else:
+                os.remove(preview_path)
+        except Exception:
+            return FileResponse(preview_path, media_type="image/jpeg")
 
     # Rasterize PDF on the fly
     try:
         from services.ocr_engine import PdfRasterizer
-        page_img = PdfRasterizer.rasterize_page(doc.file_path, page_index=0, dpi=200)
+        page_img = PdfRasterizer.rasterize_page(doc.file_path, page_index=page, dpi=200)
         if page_img:
-            folder = os.path.dirname(doc.file_path)
-            preview_path = os.path.join(folder, f"{doc.doc_unique_id}_preview.jpg")
             page_img.save(preview_path, "JPEG", quality=90)
-            doc.thumbnail_path = preview_path
-            db.commit()
+            if page == 0:
+                doc.thumbnail_path = preview_path
+                db.commit()
             return FileResponse(preview_path, media_type="image/jpeg")
     except Exception as e:
         logger.warning(f"Could not rasterize PDF for preview: {e}")
@@ -680,7 +722,7 @@ def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     return FileResponse(doc.file_path, media_type=doc.mime_type)
 
 @router.get("/{doc_id}/ocr-words")
-def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
+def get_document_ocr_words(doc_id: int, page: int = 0, db: Session = Depends(get_db)):
     """
     Returns word-level OCR bounding boxes and coordinates for interactive Google-Lens style selection.
     Uses PyMuPDF native words for digital PDFs and WinOCR for scanned PDFs and images.
@@ -704,29 +746,64 @@ def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
         if is_pdf:
             try:
                 pdf = fitz.open(doc.file_path)
-                page = pdf[0]
-                rect = page.rect
-                pdf_words = page.get_text("words")
+                if page < len(pdf):
+                    pdf_page = pdf[page]
+                    rect = pdf_page.rect
+                    pdf_words = pdf_page.get_text("words")
                 if pdf_words and len(pdf_words) > 5:
+                    from services.hindi_font_converter import HindiFontConverter
                     img_width = int(rect.width)
                     img_height = int(rect.height)
-                    for w in pdf_words:
-                        words_list.append({
-                            "text": str(w[4]),
-                            "x": float(w[0]),
-                            "y": float(w[1]),
-                            "w": float(w[2] - w[0]),
-                            "h": float(w[3] - w[1]),
-                            "line_id": int(w[6]),
-                            "block_id": int(w[5]),
-                        })
+
+                    # Spatially sort words into visual reading order (top-to-bottom, left-to-right)
+                    raw_sorted = sorted(pdf_words, key=lambda item: (item[1], item[0]))
+                    visual_lines = []
+                    current_line = []
+                    current_y = None
+
+                    for item in raw_sorted:
+                        mid_y = (item[1] + item[3]) / 2.0
+                        line_h = max(8.0, item[3] - item[1])
+                        if current_y is None or abs(mid_y - current_y) <= (line_h * 0.45):
+                            current_line.append(item)
+                            if current_y is None:
+                                current_y = mid_y
+                            else:
+                                current_y = (current_y + mid_y) / 2.0
+                        else:
+                            current_line.sort(key=lambda x: x[0])
+                            visual_lines.append(current_line)
+                            current_line = [item]
+                            current_y = mid_y
+
+                    if current_line:
+                        current_line.sort(key=lambda x: x[0])
+                        visual_lines.append(current_line)
+
+                    line_seq = 0
+                    for vline in visual_lines:
+                        for w in vline:
+                            raw_w = str(w[4])
+                            clean_w = HindiFontConverter.decode_glyph_text(raw_w)
+                            words_list.append({
+                                "text": clean_w if clean_w.strip() else raw_w,
+                                "x": float(w[0]),
+                                "y": float(w[1]),
+                                "w": float(w[2] - w[0]),
+                                "h": float(w[3] - w[1]),
+                                "line_id": line_seq,
+                                "block_id": int(w[5]),
+                            })
+                        line_seq += 1
             except Exception as e:
                 logger.info(f"PyMuPDF words extraction error: {e}")
 
         # 2. If no words yet (scanned PDF or Image file), run WinOCR on rasterized image / image file
         if not words_list:
-            if is_pdf:
-                img = PdfRasterizer.rasterize_page(doc.file_path, page_index=0, dpi=150)
+            if page == 0 and doc.thumbnail_path and os.path.exists(doc.thumbnail_path):
+                img = Image.open(doc.thumbnail_path)
+            elif is_pdf:
+                img = PdfRasterizer.rasterize_page(doc.file_path, page_index=page, dpi=200)
             else:
                 img = Image.open(doc.file_path)
 
@@ -742,10 +819,10 @@ def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
                         line_idx += 1
                         for w in line.get("words", []):
                             bbox = w.get("bounding_rect", {})
-                            text = str(w.get("text", "")).strip()
-                            if text:
+                            word_text = str(w.get("text", "")).strip()
+                            if word_text:
                                 words_list.append({
-                                    "text": text,
+                                    "text": word_text,
                                     "x": float(bbox.get("x", 0)),
                                     "y": float(bbox.get("y", 0)),
                                     "w": float(bbox.get("width", 0)),
@@ -764,6 +841,25 @@ def get_document_ocr_words(doc_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         logger.warning(f"Could not extract OCR word boxes: {e}")
         return {"words": [], "width": 0, "height": 0, "raw_text": doc.raw_ocr_text or ""}
+
+@router.get("/{doc_id}/page-count")
+def get_document_page_count(doc_id: int, db: Session = Depends(get_db)):
+    """Returns the total number of pages in the document (1 for images, N for PDFs)"""
+    doc = db.query(models.ProjectDocument).filter(models.ProjectDocument.id == doc_id).first()
+    if not doc or not os.path.exists(doc.file_path):
+        return {"page_count": 1}
+    
+    is_pdf = (doc.mime_type and "pdf" in doc.mime_type.lower()) or doc.file_path.lower().endswith(".pdf") or (doc.original_filename and doc.original_filename.lower().endswith(".pdf"))
+    if is_pdf:
+        try:
+            import fitz
+            pdf = fitz.open(doc.file_path)
+            count = len(pdf)
+            pdf.close()
+            return {"page_count": count}
+        except Exception:
+            return {"page_count": 1}
+    return {"page_count": 1}
 
 @router.get("/{doc_id}/thumbnail")
 def get_document_thumbnail(doc_id: int, db: Session = Depends(get_db)):
@@ -796,10 +892,34 @@ def update_document_extracted_data(doc_id: int, payload: DocumentDataUpdate, db:
     if payload.document_type_id is not None:
         doc.document_type_id = payload.document_type_id
 
-    if payload.status is not None:
+    # Dynamic Status Lifecycle: Check if all fields are filled
+    fields_schema = _get_fields_schema(db, doc.document_type_id)
+    needs_review = False
+    if fields_schema:
+        for f in fields_schema:
+            k = f.get("field_key")
+            val = payload.extracted_data.get(k)
+            if val is None or str(val).strip() in ["", "Not found", "-"]:
+                needs_review = True
+                break
+    elif payload.extracted_data:
+        for k, val in payload.extracted_data.items():
+            if k.startswith("_"):
+                continue
+            if val is None or str(val).strip() in ["", "Not found", "-"]:
+                needs_review = True
+                break
+    else:
+        needs_review = True
+
+    computed_status = "Needs Review" if needs_review else "Completed"
+
+    if payload.status in ("Completed", "Needs Review"):
         doc.status = payload.status
-    elif doc.status in ("Needs Review", "Processing", "Failed"):
-        doc.status = "Verified"
+    elif payload.status is not None:
+        doc.status = payload.status
+    else:
+        doc.status = computed_status
 
     doc.extracted_data = payload.extracted_data
     doc.updated_at = datetime.now(timezone.utc)
@@ -874,17 +994,27 @@ def delete_document(doc_id: int, db: Session = Depends(get_db)):
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    # Delete physical file
-    if os.path.exists(doc.file_path):
+    # Delete physical file & all associated previews
+    if doc.file_path and os.path.exists(doc.file_path):
+        folder = os.path.dirname(doc.file_path)
         try:
             os.remove(doc.file_path)
-        except Exception as e:
+        except Exception:
+            pass
+        try:
+            for fname in os.listdir(folder):
+                if doc.doc_unique_id in fname and ("_preview_" in fname or "thumb_" in fname):
+                    try:
+                        os.remove(os.path.join(folder, fname))
+                    except Exception:
+                        pass
+        except Exception:
             pass
 
     if doc.thumbnail_path and os.path.exists(doc.thumbnail_path):
         try:
             os.remove(doc.thumbnail_path)
-        except:
+        except Exception:
             pass
 
     db.delete(doc)
@@ -987,7 +1117,7 @@ def update_ai_config(payload: AiConfigPayload):
                 content += f"\nGEMINI_API_KEY={new_key}\n"
             with open(env_path, "w", encoding="utf-8") as f:
                 f.write(content)
-        except Exception as e:
+        except Exception:
             pass
 
     test_res = DocumentAIService.test_gemini_connection(new_key)
