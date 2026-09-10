@@ -75,7 +75,7 @@ class _ApplicationInformationSettingsTabState
   @override
   void initState() {
     super.initState();
-    _subTabController = TabController(length: 8, vsync: this);
+    _subTabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -198,9 +198,6 @@ class _ApplicationInformationSettingsTabState
                           Tab(text: "Help Center"),
                           Tab(text: "FAQ Management"),
                           Tab(text: "Keyboard Shortcuts"),
-                          Tab(text: "Support Settings"),
-                          Tab(text: "Feedback Settings"),
-                          Tab(text: "Visibility Settings"),
                         ],
                       ),
                     ),
@@ -217,9 +214,6 @@ class _ApplicationInformationSettingsTabState
                             _buildHelpCenterTab(help),
                             _buildFaqTab(),
                             _buildShortcutsTab(),
-                            _buildSupportTab(supp),
-                            _buildFeedbackTab(fb),
-                            _buildVisibilityTab(visAsync),
                           ],
                         ),
                       ),
@@ -309,114 +303,122 @@ class _ApplicationInformationSettingsTabState
   // 2. About
   Widget _buildAboutTab(AboutInformationModel about) {
     return _buildSettingsCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader("About Information (sqflite)"),
-          const SizedBox(height: 16),
-          _buildField("Application Description", _aboutDescCtrl, maxLines: 3),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _buildField(
-                  "Mission Statement",
-                  _aboutMissionCtrl,
-                  maxLines: 2,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildField(
-                  "Vision Statement",
-                  _aboutVisionCtrl,
-                  maxLines: 2,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _buildField("History", _aboutHistoryCtrl, maxLines: 2),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(child: _buildField("Version String", _aboutVersionCtrl)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildField("Copyright Text", _aboutCopyrightCtrl),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () async {
-              final updated = about.copyWith(
-                appDescription: _aboutDescCtrl.text.trim(),
-                mission: _aboutMissionCtrl.text.trim(),
-                vision: _aboutVisionCtrl.text.trim(),
-                history: _aboutHistoryCtrl.text.trim(),
-                version: _aboutVersionCtrl.text.trim(),
-                copyright: _aboutCopyrightCtrl.text.trim(),
-              );
-              await ref
-                  .read(aboutInformationNotifierProvider.notifier)
-                  .updateAbout(updated);
-              _showToast("About Information saved to SQLite!");
-            },
-            icon: const Icon(LucideIcons.save, size: 16),
-            label: const Text("Save About Info"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF6366F1),
-              foregroundColor: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const SizedBox(height: 24),
+            Icon(
+              LucideIcons.monitor,
+              size: 64,
+              color: const Color(0xFF6366F1),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            const Text(
+              "ApexDesk Enterprise",
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              "v2.5.0-Enterprise",
+              style: TextStyle(
+                fontSize: 14,
+                color: Colors.grey,
+              ),
+            ),
+            const SizedBox(height: 32),
+            const Text(
+              "A production-ready Windows desktop application built to empower modern enterprise teams with lightning-fast desktop management tools.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16),
+            ),
+            const SizedBox(height: 32),
+            const Divider(),
+            const SizedBox(height: 16),
+            const Text(
+              "Built by",
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              "ApexDesk Technologies",
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              "Founded in 2024 to revolutionize enterprise office administration.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14),
+            ),
+            const Spacer(),
+            const Text(
+              "© 2026 ApexDesk Technologies. All rights reserved.",
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
       ),
     );
   }
 
   // 3. Help Center
   Widget _buildHelpCenterTab(HelpCenterModel help) {
+    final issueCtrl = TextEditingController();
     return _buildSettingsCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeader("Help Center Guides (sqflite)"),
-          const SizedBox(height: 16),
-          _buildField("Employee Guide Text", _helpEmpGuideCtrl, maxLines: 3),
-          const SizedBox(height: 16),
-          _buildField("Admin Guide Text", _helpAdminGuideCtrl, maxLines: 3),
-          const SizedBox(height: 16),
+          _buildHeader("Support Center / Contact Us"),
+          const SizedBox(height: 8),
+          const Text(
+            "Facing an issue? Fill out the form below to contact the ApexDesk support team directly.",
+            style: TextStyle(color: Colors.grey),
+          ),
+          const SizedBox(height: 24),
           Row(
             children: [
               Expanded(
-                child: _buildField("Documentation Links URL", _helpDocsUrlCtrl),
+                child: _buildField(
+                  "Mobile Number", 
+                  TextEditingController(text: "9893224689"),
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: _buildField("PDF Manual Asset Path", _helpPdfPathCtrl),
+                child: _buildField(
+                  "Email ID", 
+                  TextEditingController(text: "aaravyaenterprises1@gmail.com"),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          _buildField("Video Tutorial Links", _helpTutorialsCtrl),
+          _buildField("Address", TextEditingController()),
+          const SizedBox(height: 16),
+          _buildField("Reason / Issue Description", issueCtrl, maxLines: 5),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () async {
-              final updated = help.copyWith(
-                employeeGuide: _helpEmpGuideCtrl.text.trim(),
-                adminGuide: _helpAdminGuideCtrl.text.trim(),
-                documentationLinks: _helpDocsUrlCtrl.text.trim(),
-                documentationPdfPath: _helpPdfPathCtrl.text.trim(),
-                tutorialLinks: _helpTutorialsCtrl.text.trim(),
-              );
-              await ref
-                  .read(helpCenterNotifierProvider.notifier)
-                  .updateHelp(updated);
-              _showToast("Help Center Guides saved to SQLite!");
+            onPressed: () {
+              _showToast("Enquiry submitted successfully to Aaravya Enterprises Support!");
+              issueCtrl.clear();
             },
-            icon: const Icon(LucideIcons.save, size: 16),
-            label: const Text("Save Help Center Settings"),
+            icon: const Icon(LucideIcons.send, size: 16),
+            label: const Text("Submit Enquiry"),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF6366F1),
               foregroundColor: Colors.white,
@@ -438,7 +440,7 @@ class _ApplicationInformationSettingsTabState
           children: [
             _buildHeader("FAQ Management"),
             ElevatedButton.icon(
-              onPressed: () => _showFaqDialog(context),
+              onPressed: null,
               icon: const Icon(LucideIcons.plus, size: 16),
               label: const Text("Add FAQ"),
               style: ElevatedButton.styleFrom(
@@ -463,7 +465,7 @@ class _ApplicationInformationSettingsTabState
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     color: widget.isDark ? AppColors.surfaceDark : Colors.white,
-                    child: ListTile(
+                    child: ExpansionTile(
                       title: Text(
                         item.question,
                         style: TextStyle(
@@ -474,42 +476,51 @@ class _ApplicationInformationSettingsTabState
                         ),
                       ),
                       subtitle: Text(
-                        "Role: ${item.role} • Order: ${item.displayOrder} • Status: ${item.status}",
+                        "Status: ${item.status} • Role: ${item.role}",
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              isHidden ? LucideIcons.eyeOff : LucideIcons.eye,
-                              size: 18,
-                              color: isHidden ? Colors.amber : Colors.green,
+                      childrenPadding: const EdgeInsets.all(16.0),
+                      expandedAlignment: Alignment.centerLeft,
+                      children: [
+                        Text(item.answer),
+                        const SizedBox(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton.icon(
+                              icon: Icon(
+                                isHidden ? LucideIcons.eyeOff : LucideIcons.eye,
+                                size: 16,
+                              ),
+                              label: Text(isHidden ? "Unhide" : "Hide"),
+                              onPressed: () {
+                                ref
+                                    .read(faqListNotifierProvider.notifier)
+                                    .updateFaqStatus(
+                                      item.id,
+                                      isHidden ? 'Active' : 'Hidden',
+                                    );
+                              },
                             ),
-                            onPressed: () {
-                              ref
+                            TextButton.icon(
+                              icon: const Icon(LucideIcons.edit3, size: 16),
+                              label: const Text("Edit"),
+                              onPressed: () => _showFaqDialog(context, faq: item),
+                            ),
+                            TextButton.icon(
+                              icon: const Icon(
+                                LucideIcons.trash2,
+                                size: 16,
+                                color: AppColors.error,
+                              ),
+                              label: const Text("Delete", style: TextStyle(color: AppColors.error)),
+                              onPressed: () => ref
                                   .read(faqListNotifierProvider.notifier)
-                                  .updateFaqStatus(
-                                    item.id,
-                                    isHidden ? 'Active' : 'Hidden',
-                                  );
-                            },
-                          ),
-                          IconButton(
-                            icon: const Icon(LucideIcons.edit3, size: 18),
-                            onPressed: () => _showFaqDialog(context, faq: item),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              LucideIcons.trash2,
-                              size: 18,
-                              color: AppColors.error,
+                                  .deleteFaq(item.id),
                             ),
-                            onPressed: () => ref
-                                .read(faqListNotifierProvider.notifier)
-                                .deleteFaq(item.id),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -535,7 +546,7 @@ class _ApplicationInformationSettingsTabState
           children: [
             _buildHeader("Keyboard Shortcuts Management"),
             ElevatedButton.icon(
-              onPressed: () => _showShortcutDialog(context),
+              onPressed: null,
               icon: const Icon(LucideIcons.plus, size: 16),
               label: const Text("Add Shortcut"),
               style: ElevatedButton.styleFrom(
@@ -558,34 +569,63 @@ class _ApplicationInformationSettingsTabState
                 itemCount: shortcuts.length,
                 itemBuilder: (context, index) {
                   final item = shortcuts[index];
+                  // Parse keys if separated by '+'
+                  final keys = item.shortcutKey.split('+').map((s) => s.trim()).toList();
+
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     color: widget.isDark ? AppColors.surfaceDark : Colors.white,
-                    child: ListTile(
-                      title: Text(
-                        "${item.action} (${item.shortcutKey})",
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(
-                        "Role: ${item.role} • ${item.description}",
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                      child: Row(
                         children: [
-                          IconButton(
-                            icon: const Icon(LucideIcons.edit3, size: 18),
-                            onPressed: () =>
-                                _showShortcutDialog(context, shortcut: item),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              LucideIcons.trash2,
-                              size: 18,
-                              color: AppColors.error,
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.action,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.description,
+                                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ],
                             ),
-                            onPressed: () => ref
-                                .read(shortcutListNotifierProvider.notifier)
-                                .deleteShortcut(item.id),
+                          ),
+                          Expanded(
+                            flex: 1,
+                            child: Wrap(
+                              spacing: 4,
+                              children: keys.map((k) => Chip(
+                                label: Text(k, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                backgroundColor: widget.isDark ? Colors.grey[800] : Colors.grey[200],
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                              )).toList(),
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(LucideIcons.edit3, size: 18),
+                                onPressed: () =>
+                                    _showShortcutDialog(context, shortcut: item),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  LucideIcons.trash2,
+                                  size: 18,
+                                  color: AppColors.error,
+                                ),
+                                onPressed: () => ref
+                                    .read(shortcutListNotifierProvider.notifier)
+                                    .deleteShortcut(item.id),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -669,25 +709,25 @@ class _ApplicationInformationSettingsTabState
             title: const Text("Enable Star Rating"),
             value: _fbEnableRating,
             activeThumbColor: const Color(0xFF6366F1),
-            onChanged: (val) => setState(() => _fbEnableRating = val),
+            onChanged: null,
           ),
           SwitchListTile(
             title: const Text("Enable Comments"),
             value: _fbEnableComments,
             activeThumbColor: const Color(0xFF6366F1),
-            onChanged: (val) => setState(() => _fbEnableComments = val),
+            onChanged: null,
           ),
           SwitchListTile(
             title: const Text("Allow Screenshots"),
             value: _fbAllowScreenshot,
             activeThumbColor: const Color(0xFF6366F1),
-            onChanged: (val) => setState(() => _fbAllowScreenshot = val),
+            onChanged: null,
           ),
           SwitchListTile(
             title: const Text("Allow Anonymous Feedback"),
             value: _fbAnonymous,
             activeThumbColor: const Color(0xFF6366F1),
-            onChanged: (val) => setState(() => _fbAnonymous = val),
+            onChanged: null,
           ),
           const SizedBox(height: 16),
           _buildField("Feedback Categories", _fbCatsCtrl),
@@ -740,66 +780,42 @@ class _ApplicationInformationSettingsTabState
               subtitle: const Text("Display About option in footer menu"),
               value: vis.showAbout,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showAbout: val));
-              },
+              onChanged: null,
             ),
             SwitchListTile(
               title: const Text("Show Help Center"),
               subtitle: const Text("Display Help Center option in footer menu"),
               value: vis.showHelpCenter,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showHelpCenter: val));
-              },
+              onChanged: null,
             ),
             SwitchListTile(
               title: const Text("Show FAQ"),
               subtitle: const Text("Display FAQ option in footer menu"),
               value: vis.showFAQ,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showFAQ: val));
-              },
+              onChanged: null,
             ),
             SwitchListTile(
               title: const Text("Show Keyboard Shortcuts"),
               subtitle: const Text("Display Shortcuts option in footer menu"),
               value: vis.showKeyboardShortcuts,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showKeyboardShortcuts: val));
-              },
+              onChanged: null,
             ),
             SwitchListTile(
               title: const Text("Show Support"),
               subtitle: const Text("Display Support option in footer menu"),
               value: vis.showSupport,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showSupport: val));
-              },
+              onChanged: null,
             ),
             SwitchListTile(
               title: const Text("Show Feedback"),
               subtitle: const Text("Display Feedback option in footer menu"),
               value: vis.showFeedback,
               activeThumbColor: const Color(0xFF6366F1),
-              onChanged: (val) {
-                ref
-                    .read(visibilitySettingsNotifierProvider.notifier)
-                    .updateVisibility(vis.copyWith(showFeedback: val));
-              },
+              onChanged: null,
             ),
           ],
         ),
@@ -989,6 +1005,7 @@ class _ApplicationInformationSettingsTabState
   }) {
     return TextField(
       controller: controller,
+      readOnly: true,
       maxLines: maxLines,
       decoration: InputDecoration(
         labelText: label,
@@ -1056,3 +1073,4 @@ class _HoverCardContainerState extends State<_HoverCardContainer> {
     );
   }
 }
+

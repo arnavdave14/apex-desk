@@ -12,7 +12,6 @@ import '../../widgets/project/project_chat_drawer.dart';
 import '../../providers/profile_provider.dart';
 import '../../animations/fade_slide_transition.dart';
 import '../shared/project_documents_screen.dart';
-import '../../utils/workspace_utils.dart';
 import '../../widgets/project/project_kanban_board.dart';
 
 class EmployeeProjectDetailScreen extends ConsumerStatefulWidget {
@@ -592,17 +591,6 @@ class _EmployeeProjectDetailScreenState
         return AppColors.warning;
       default:
         return Colors.grey;
-    }
-  }
-
-  Color _priorityColor(String priority) {
-    switch (priority) {
-      case 'High':
-        return AppColors.error;
-      case 'Medium':
-        return AppColors.warning;
-      default:
-        return AppColors.info;
     }
   }
 }

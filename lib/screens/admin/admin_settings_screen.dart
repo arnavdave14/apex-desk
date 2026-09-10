@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +38,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   // General tab controllers
   final _companyNameController = TextEditingController();
+  final _companyTaglineController = TextEditingController();
   final _companyShortNameController = TextEditingController();
   final _appShortNameController = TextEditingController();
   final _loginTaglineController = TextEditingController();
@@ -100,6 +100,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     _tabController.dispose();
     _focusNode.dispose();
     _companyNameController.dispose();
+    _companyTaglineController.dispose();
     _companyShortNameController.dispose();
     _appShortNameController.dispose();
     _loginTaglineController.dispose();
@@ -115,6 +116,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   void _populateFields(CompanySettings settings) {
     _companyNameController.text = settings.companyName;
+    _companyTaglineController.text = settings.companyTagline;
     _companyShortNameController.text = settings.companyShortName;
     _appShortNameController.text = settings.appShortName;
     _loginTaglineController.text = settings.loginTagline;
@@ -156,19 +158,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     }
   }
 
-  Future<void> _pickLogo() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.image,
-      withData: true,
-    );
 
-    if (result != null && result.files.isNotEmpty) {
-      setState(() {
-        _pickedLogoFile = result.files.first;
-        _hasChanges = true;
-      });
-    }
-  }
 
   Future<void> _selectTime(BuildContext context, bool isStart) async {
     final initialTimeStr = isStart ? _workingHoursStart : _workingHoursEnd;
@@ -227,6 +217,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     try {
       final updatedSettings = CompanySettings(
         companyName: _companyNameController.text.trim(),
+        companyTagline: _companyTaglineController.text.trim(),
         companyShortName: _companyShortNameController.text.trim(),
         appShortName: _appShortNameController.text.trim(),
         loginTagline: _loginTaglineController.text.trim(),
@@ -820,16 +811,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(LucideIcons.paintbrush, size: 18),
-                          SizedBox(width: 8),
-                          Text("Company Branding"),
-                        ],
-                      ),
-                    ),
-                    const Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
                           Icon(
                             LucideIcons.shieldCheck,
                             size: 18,
@@ -859,7 +840,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                     _buildAnnouncementsTab(isDark),
                     _buildHolidaysTab(isDark),
                     ApplicationInformationSettingsTab(isDark: isDark),
-                    _buildBrandingTab(isDark),
                     _isSecurityUnlocked
                         ? _buildSecurityTab(isDark)
                         : _buildLockedSecurityTab(isDark),
@@ -972,76 +952,55 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                        const SizedBox(height: 16),
-                        Container(
-                          width: 140,
-                          height: 140,
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? AppColors.backgroundDark
-                                : Colors.grey.shade100,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: Colors.grey.withValues(alpha: 0.2),
+                        if (_logoUrl.isNotEmpty)
+                          Container(
+                            width: 140,
+                            height: 140,
+                            decoration: BoxDecoration(
+                              
+                              color: isDark
+                                  ? AppColors.backgroundDark
+                                  : Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.grey.withValues(alpha: 0.2),
+                              ),
                             ),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: _pickedLogoFile != null
-                                ? (_pickedLogoFile!.bytes != null
-                                      ? Image.memory(
-                                          _pickedLogoFile!.bytes!,
-                                          fit: BoxFit.cover,
-                                        )
-                                      : Image.file(
-                                          File(_pickedLogoFile!.path!),
-                                          fit: BoxFit.cover,
-                                        ))
-                                : (_logoUrl.isNotEmpty
-                                      ? UniversalImage(
-                                          _logoUrl,
-                                          fit: BoxFit.cover,
-                                          errorBuilder:
-                                              (context, error, stackTrace) =>
-                                                  const Center(
-                                                    child: Icon(
-                                                      LucideIcons.imageOff,
-                                                      size: 36,
-                                                    ),
-                                                  ),
-                                        )
-                                      : const Center(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: UniversalImage(
+                                _logoUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder:
+                                    (context, error, stackTrace) =>
+                                        const Center(
                                           child: Icon(
-                                            LucideIcons.image,
+                                            LucideIcons.imageOff,
                                             size: 36,
-                                            color: Colors.grey,
                                           ),
-                                        )),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _pickLogo,
-                            icon: const Icon(LucideIcons.uploadCloud, size: 16),
-                            label: const Text("Choose Logo File"),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
+                                        ),
+                              ),
                             ),
-                          ),
-                        ),
-                        if (_pickedLogoFile != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(
-                              _pickedLogoFile!.name,
-                              style: const TextStyle(
-                                fontSize: 12,
+                          )
+                        else
+                          Container(
+                            width: 140,
+                            height: 140,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.backgroundDark
+                                  : Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.grey.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                LucideIcons.image,
+                                size: 36,
                                 color: Colors.grey,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                       ],
@@ -1081,10 +1040,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "Company Full Name",
                                 hint: "E.g. Acme Corporation",
                                 icon: LucideIcons.building,
-                                validator: (val) =>
-                                    val == null || val.trim().isEmpty
-                                    ? "Required"
-                                    : null,
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -1095,13 +1050,17 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "Short Name (Logo Text)",
                                 hint: "E.g. ACME",
                                 icon: LucideIcons.fileText,
-                                validator: (val) =>
-                                    val == null || val.trim().isEmpty
-                                    ? "Required"
-                                    : null,
+
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 16),
+                        _buildTextField(
+                          controller: _companyTaglineController,
+                          label: "Company Tagline",
+                          hint: "E.g. Smart Enterprise Operations Suite",
+                          icon: LucideIcons.quote,
                         ),
                         const SizedBox(height: 16),
                         Row(
@@ -1112,6 +1071,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "Corporate Contact Email",
                                 hint: "info@company.com",
                                 icon: LucideIcons.mail,
+
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -1121,6 +1081,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "Support Phone Number",
                                 hint: "+1 (555) 019-2834",
                                 icon: LucideIcons.phone,
+
                               ),
                             ),
                           ],
@@ -1135,6 +1096,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "HQ Office Address",
                                 hint: "123 Business Rd, Suite 400",
                                 icon: LucideIcons.mapPin,
+
                               ),
                             ),
                             const SizedBox(width: 16),
@@ -1145,6 +1107,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                 label: "GSTIN / Tax ID",
                                 hint: "27AAAAA1111A1Z1",
                                 icon: LucideIcons.percent,
+
                               ),
                             ),
                           ],
@@ -2114,6 +2077,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     required String hint,
     required IconData icon,
     bool isNumeric = false,
+    bool readOnly = false,
     String? Function(String?)? validator,
   }) {
     return Column(
@@ -2126,6 +2090,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         const SizedBox(height: 8),
         TextFormField(
           controller: controller,
+          readOnly: readOnly,
           keyboardType: isNumeric
               ? const TextInputType.numberWithOptions(decimal: true)
               : null,
@@ -2555,429 +2520,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
               ],
             );
           },
-        );
-      },
-    );
-  }
-
-  // ─── COMPANY BRANDING TAB ─────────────────────────────────────────────────
-  Widget _buildBrandingTab(bool isDark) {
-    final companyAsync = ref.watch(companyProfileNotifierProvider);
-
-    return companyAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Error loading branding: $e')),
-      data: (company) {
-        // Pre-fill controllers from live company profile data
-        final nameCtrl = TextEditingController(text: company.companyName);
-        final taglineCtrl = TextEditingController(text: company.tagline);
-        final websiteCtrl = TextEditingController(text: company.website ?? '');
-        final emailCtrl = TextEditingController(text: company.email);
-        final phoneCtrl = TextEditingController(text: company.phone);
-        final addressCtrl = TextEditingController(text: company.address);
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Section Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      LucideIcons.paintbrush,
-                      color: Theme.of(context).colorScheme.primary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Company Branding',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Changes reflect in Sidebar, Hero Banner, and About Dialog immediately.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? Colors.white54 : Colors.black45,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Core Identity Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: Colors.grey.withValues(alpha: 0.15)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Core Identity',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: nameCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Company Name',
-                                hintText: 'e.g. ApexDesk Technologies',
-                                prefixIcon: Icon(
-                                  LucideIcons.building2,
-                                  size: 18,
-                                ),
-                              ),
-                              onChanged: (_) => _markChanged(),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: TextFormField(
-                              controller: taglineCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Company Tagline',
-                                hintText:
-                                    'e.g. Smart Enterprise Operations Suite',
-                                prefixIcon: Icon(LucideIcons.quote, size: 18),
-                              ),
-                              onChanged: (_) => _markChanged(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: websiteCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Website URL',
-                          hintText: 'https://yourcompany.com',
-                          prefixIcon: Icon(LucideIcons.globe, size: 18),
-                        ),
-                        onChanged: (_) => _markChanged(),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Contact Information Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: Colors.grey.withValues(alpha: 0.15)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Contact Information',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: emailCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Support Email',
-                                hintText: 'support@yourcompany.com',
-                                prefixIcon: Icon(LucideIcons.mail, size: 18),
-                              ),
-                              onChanged: (_) => _markChanged(),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: TextFormField(
-                              controller: phoneCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Support Phone',
-                                hintText: '+1 (800) 555-0199',
-                                prefixIcon: Icon(LucideIcons.phone, size: 18),
-                              ),
-                              onChanged: (_) => _markChanged(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: addressCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Office Address',
-                          hintText: '100 Business Tower, Tech Park, City',
-                          prefixIcon: Icon(LucideIcons.mapPin, size: 18),
-                          alignLabelWithHint: true,
-                        ),
-                        onChanged: (_) => _markChanged(),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Theme Color Card (reuses existing color preset data)
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: Colors.grey.withValues(alpha: 0.15)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Primary Theme Color',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'This color controls sidebar accents, button styles, and focus highlights across the entire app.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? Colors.white54 : Colors.black45,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: _colorPresets.map((preset) {
-                          final colorValue =
-                              int.tryParse(preset['value'] as String) ??
-                              0xFF4F46E5;
-                          final color = Color(colorValue);
-                          final isSelected =
-                              _primaryAccentColor == preset['value'];
-                          return GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                _primaryAccentColor = preset['value'] as String;
-                                _hasChanges = true;
-                              });
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: color,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                  width: 3,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: color.withValues(
-                                      alpha: isSelected ? 0.6 : 0.2,
-                                    ),
-                                    blurRadius: isSelected ? 12 : 4,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: isSelected
-                                  ? const Icon(
-                                      LucideIcons.check,
-                                      color: Colors.white,
-                                      size: 18,
-                                    )
-                                  : null,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Coming Soon Placeholders
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: Colors.amber.withValues(alpha: 0.3),
-                    style: BorderStyle.solid,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          LucideIcons.sparkles,
-                          color: Colors.amber,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'More Branding Options Coming Soon',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Dashboard background image, login splash logo, and custom favicon will be available in a future update.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: isDark ? Colors.white54 : Colors.black45,
-                                height: 1.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: Colors.amber.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: const Text(
-                          'Coming Soon',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.amber,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Save Branding Button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final updatedProfile = company.copyWith(
-                      companyName: nameCtrl.text.trim(),
-                      tagline: taglineCtrl.text.trim(),
-                      website: websiteCtrl.text.trim(),
-                      email: emailCtrl.text.trim(),
-                      phone: phoneCtrl.text.trim(),
-                      address: addressCtrl.text.trim(),
-                      updatedAt: DateTime.now().toIso8601String(),
-                    );
-
-                    await ref
-                        .read(companyProfileNotifierProvider.notifier)
-                        .updateProfile(updatedProfile);
-
-                    // Also update primary accent color in company settings
-                    await ref
-                        .read(companySettingsProvider.notifier)
-                        .updateSettings(
-                          ref
-                              .read(companySettingsProvider)
-                              .copyWith(
-                                primaryAccentColor: _primaryAccentColor,
-                              ),
-                        );
-
-                    if (mounted) {
-                      setState(() => _hasChanges = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Row(
-                            children: [
-                              Icon(
-                                LucideIcons.checkCircle,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                              SizedBox(width: 10),
-                              Text('Company Branding saved successfully!'),
-                            ],
-                          ),
-                          backgroundColor: Color(0xFF22C55E),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(LucideIcons.save, size: 18),
-                  label: const Text(
-                    'Save Branding',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         );
       },
     );

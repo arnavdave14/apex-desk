@@ -35,7 +35,7 @@ class PanelHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  config.companyName,
+                  "Apexdesk Technologies",
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,

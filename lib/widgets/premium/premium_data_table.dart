@@ -103,22 +103,13 @@ class _PremiumDataTableState extends State<PremiumDataTable> {
               columnSpacing: 24,
             ),
           ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Only disable fixed left columns on very small screen widths (< 350px)
-              final int effectiveFixedCols =
-                  constraints.maxWidth < 350
-                      ? 0
-                      : widget.fixedLeftColumns;
-              return DataTable2(
-                showCheckboxColumn: false,
-                columns: widget.columns,
-                rows: widget.rows,
-                minWidth: widget.minWidth,
-                fixedLeftColumns: effectiveFixedCols,
-                scrollController: _verticalController,
-              );
-            },
+          child: DataTable2(
+            showCheckboxColumn: false,
+            columns: widget.columns,
+            rows: widget.rows,
+            minWidth: widget.minWidth,
+            fixedLeftColumns: widget.fixedLeftColumns,
+            scrollController: _verticalController,
           ),
         ),
       ),

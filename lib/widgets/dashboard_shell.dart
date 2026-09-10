@@ -386,8 +386,6 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
     final isDesktop = size.width > 800;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final currentUser = ref.watch(currentUserProvider).asData?.value;
-    final companyAsync = ref.watch(companyProfileNotifierProvider);
-    final companySettings = ref.watch(companySettingsProvider);
     final notifications = ref.watch(notificationProvider);
     final unreadNotifCount = notifications.where((n) => !n.isRead).length;
 
@@ -397,19 +395,9 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
 
     final initials = _getInitials(currentUser?.name ?? displayName);
 
-    final companyName = companyAsync.value?.companyName.isNotEmpty == true
-        ? companyAsync.value!.companyName
-        : (companySettings.companyName.isNotEmpty
-              ? companySettings.companyName
-              : "ApexDesk");
-
-    final companyTagline = companyAsync.value?.tagline.isNotEmpty == true
-        ? companyAsync.value!.tagline
-        : "Smart Office Solution";
-
-    final logoUrl = companyAsync.value?.logoUrl?.isNotEmpty == true
-        ? companyAsync.value!.logoUrl!
-        : companySettings.companyLogoUrl;
+    final companyName = "Apexdesk Technologies";
+    final companyTagline = "Smart Office Solution";
+    final logoUrl = "";
 
     return NotificationListener<OpenSearchNotification>(
       onNotification: (_) {

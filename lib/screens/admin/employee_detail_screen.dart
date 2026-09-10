@@ -677,28 +677,24 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     required VoidCallback onTap,
     bool isDestructive = false,
   }) {
-    return Tooltip(
-      message: tooltip,
-      preferBelow: false,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: isDestructive
+              ? _kError.withValues(alpha: 0.1)
+              : color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
             color: isDestructive
-                ? _kError.withValues(alpha: 0.1)
-                : color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: isDestructive
-                  ? _kError.withValues(alpha: 0.25)
-                  : color.withValues(alpha: 0.2),
-            ),
+                ? _kError.withValues(alpha: 0.25)
+                : color.withValues(alpha: 0.2),
           ),
-          child: Icon(icon, size: 17, color: isDestructive ? _kError : color),
         ),
+        child: Icon(icon, size: 17, color: isDestructive ? _kError : color),
       ),
     );
   }
@@ -1333,12 +1329,7 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
           ],
         ),
         const SizedBox(height: 16),
-        AnimatedSize(
-          duration: _kSpawnDuration,
-          curve: _kCurve,
-          alignment: Alignment.topCenter,
-          child: _buildCardStack(),
-        ),
+        _buildCardStack(),
       ],
     );
   }
@@ -1585,7 +1576,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
           ),
           hoveredIndex: _hoveredMonthlyIndex,
           selectedIndex: _selectedMonthlyIndex,
-          onHover: (i) => setState(() => _hoveredMonthlyIndex = i),
+          onHover: (i) {
+            if (_hoveredMonthlyIndex != i) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => _hoveredMonthlyIndex = i);
+              });
+            }
+          },
           onSelect: (i) => setState(() => _selectedMonthlyIndex = i),
           isTop: true,
         );
@@ -1607,7 +1604,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
               data: overviewData,
               hoveredIndex: _hoveredLineIndex,
               selectedIndex: _selectedLineIndex,
-              onHover: (i) => setState(() => _hoveredLineIndex = i),
+              onHover: (i) {
+                if (_hoveredLineIndex != i) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _hoveredLineIndex = i);
+                  });
+                }
+              },
               onSelect: (i) => setState(() => _selectedLineIndex = i),
               isTop: true,
             ),
@@ -1616,7 +1619,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
               sublabel: 'Monthly Summary',
               hoveredIndex: _hoveredMonthlyIndex,
               selectedIndex: _selectedMonthlyIndex,
-              onHover: (i) => setState(() => _hoveredMonthlyIndex = i),
+              onHover: (i) {
+                if (_hoveredMonthlyIndex != i) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _hoveredMonthlyIndex = i);
+                  });
+                }
+              },
               onSelect: (i) => setState(() => _selectedMonthlyIndex = i),
             ),
             _analyticsSubCard(
@@ -1624,7 +1633,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
               sublabel: 'Weekly Breakdown',
               hoveredIndex: _hoveredBarIndex,
               selectedIndex: _selectedBarIndex,
-              onHover: (i) => setState(() => _hoveredBarIndex = i),
+              onHover: (i) {
+                if (_hoveredBarIndex != i) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _hoveredBarIndex = i);
+                  });
+                }
+              },
               onSelect: (i) => setState(() => _selectedBarIndex = i),
             ),
           ],
@@ -1634,7 +1649,13 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
           data: dynamicWeeklyData,
           hoveredIndex: _hoveredBarIndex,
           selectedIndex: _selectedBarIndex,
-          onHover: (i) => setState(() => _hoveredBarIndex = i),
+          onHover: (i) {
+            if (_hoveredBarIndex != i) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => _hoveredBarIndex = i);
+              });
+            }
+          },
           onSelect: (i) => setState(() => _selectedBarIndex = i),
           isTop: true,
         );
@@ -1908,16 +1929,10 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                 ),
         ),
 
-        // Animated hover detail card — unique per card via its own hoveredIndex & selectedIndex
-        AnimatedSize(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _buildHoverCard(
-            data: data,
-            hoveredIndex: hoveredIndex,
-            selectedIndex: selectedIndex,
-          ),
+        _buildHoverCard(
+          data: data,
+          hoveredIndex: hoveredIndex,
+          selectedIndex: selectedIndex,
         ),
       ],
     );
@@ -2665,28 +2680,31 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     );
   }
 
-  Widget _statusDropdown() => CustomOverlayDropdown<String>(
-    label: 'Status',
-    value: _statusFilter,
-    items: const ['All', 'Present', 'Late', 'Absent'],
-    itemLabel: (s) => s,
-    showBorder: false,
-    isDark: Theme.of(context).brightness == Brightness.dark,
-    leadingBuilder: (s) {
-      Color? dot;
-      if (s == 'Present' || s == 'On Time') dot = _kSuccess;
-      if (s == 'Late') dot = _kWarning;
-      if (s == 'Absent') dot = _kError;
-      if (dot != null) {
-        return Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-        );
-      }
-      return const SizedBox.shrink();
-    },
-    onChanged: (v) => setState(() => _statusFilter = v),
+  Widget _statusDropdown() => SizedBox(
+    width: 140,
+    child: CustomOverlayDropdown<String>(
+      label: 'Status',
+      value: _statusFilter,
+      items: const ['All', 'Present', 'Late', 'Absent'],
+      itemLabel: (s) => s,
+      showBorder: false,
+      isDark: Theme.of(context).brightness == Brightness.dark,
+      leadingBuilder: (s) {
+        Color? dot;
+        if (s == 'Present' || s == 'On Time') dot = _kSuccess;
+        if (s == 'Late') dot = _kWarning;
+        if (s == 'Absent') dot = _kError;
+        if (dot != null) {
+          return Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          );
+        }
+        return const SizedBox.shrink();
+      },
+      onChanged: (v) => setState(() => _statusFilter = v),
+    ),
   );
 
   Widget _searchBox() => Container(

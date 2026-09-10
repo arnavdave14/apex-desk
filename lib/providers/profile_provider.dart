@@ -36,7 +36,8 @@ class ProfileData {
     this.bankAccount = '5010023456789',
     this.ifsc = 'HDFC0000128',
     this.emergencyPhone = '+91 98765 00112',
-    this.address = 'Flat 402, Green Valley Towers, Sector 62, Noida, UP - 201301',
+    this.address =
+        'Flat 402, Green Valley Towers, Sector 62, Noida, UP - 201301',
     this.imagePath,
     this.imageBytes,
     this.skills = const [],
@@ -102,44 +103,51 @@ class ProfileNotifier extends StateNotifier<ProfileData> {
 // ── Admin profile: isolated dataset for Administrator role ─────────────────────
 final adminProfileProvider =
     StateNotifierProvider<ProfileNotifier, ProfileData>((ref) {
-      return ProfileNotifier(
-        const ProfileData(
-          name: 'Admin',
-          email: 'admin@example.com',
-          phone: '',
-          position: 'Administrator',
-          bio: 'System Administrator',
-          skills: ['Administration', 'Security', 'Management'],
-          socialLinks: {
-            'twitter': '',
-            'linkedin': '',
-            'github': '',
-            'instagram': '',
-          },
-        ),
-      );
-    });
+  return ProfileNotifier(
+    const ProfileData(
+      name: 'Admin',
+      email: 'admin@example.com',
+      phone: '',
+      position: 'Administrator',
+      bio: 'System Administrator',
+      skills: ['Administration', 'Security', 'Management'],
+      socialLinks: {
+        'twitter': '',
+        'linkedin': '',
+        'github': '',
+        'instagram': '',
+      },
+    ),
+  );
+});
 
 // ── Employee profile: isolated dataset for Employee role ──────────────────────
 final employeeProfileProvider =
     StateNotifierProvider<ProfileNotifier, ProfileData>((ref) {
-      return ProfileNotifier(
-        const ProfileData(
-          name: 'Aarav Sharma',
-          email: 'aarav.sharma@apexdesk.io',
-          phone: '+91 98260 11201',
-          position: 'Senior Software Engineer',
-          bio: 'Senior Flutter Desktop & Full Stack engineer leading offline SQLite architecture and core client modules at ApexDesk Technologies.',
-          skills: ['Flutter & Dart', 'SQLite Desktop', 'REST & Sockets', 'Riverpod', 'UI/UX Design'],
-          socialLinks: {
-            'twitter': 'https://twitter.com/aarav_dev',
-            'linkedin': 'https://linkedin.com/in/aarav-sharma-tech',
-            'github': 'https://github.com/aaravsharma',
-            'instagram': 'https://instagram.com/aarav_codes',
-          },
-        ),
-      );
-    });
+  return ProfileNotifier(
+    const ProfileData(
+      name: 'Aarav Sharma',
+      email: 'aarav.sharma@apexdesk.io',
+      phone: '+91 98260 11201',
+      position: 'Senior Software Engineer',
+      bio:
+          'Senior Flutter Desktop & Full Stack engineer leading offline SQLite architecture and core client modules at ApexDesk Technologies.',
+      skills: [
+        'Flutter & Dart',
+        'SQLite Desktop',
+        'REST & Sockets',
+        'Riverpod',
+        'UI/UX Design'
+      ],
+      socialLinks: {
+        'twitter': 'https://twitter.com/aarav_dev',
+        'linkedin': 'https://linkedin.com/in/aarav-sharma-tech',
+        'github': 'https://github.com/aaravsharma',
+        'instagram': 'https://instagram.com/aarav_codes',
+      },
+    ),
+  );
+});
 
 // ── Legacy alias kept for widgets not yet migrated (points to employee) ───────
 final profileProvider = employeeProfileProvider;
