@@ -111,7 +111,37 @@ class ApplicationInformationRepositoryImpl
 
   @override
   Future<List<FaqModel>> getFaqs({String? roleFilter}) async {
-    return [];
+    final now = DateTime.now().toIso8601String();
+    return [
+      FaqModel(
+        id: 'faq_1',
+        question: 'How to connect with the support team?',
+        answer: 'You can connect with our support team by navigating to the Help Center tab and filling out the Support Contact Form. Alternatively, you can email us at aaravyaenterprises1@gmail.com or call 9893224689.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      FaqModel(
+        id: 'faq_2',
+        question: 'How do I add a new employee to the system?',
+        answer: 'Navigate to the Employees module from the sidebar, click on "Add Employee", fill in the required personal and professional details, and click save. They will receive an email with their login credentials.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      FaqModel(
+        id: 'faq_3',
+        question: 'Can I customize the working hours?',
+        answer: 'Yes, you can customize working hours for the entire organization or for specific departments under System Settings > Office Timings.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      FaqModel(
+        id: 'faq_4',
+        question: 'How do I generate a performance report?',
+        answer: 'Go to the Reports section, select Performance Reports, choose the date range and the employee or department, and click Generate. You can export this to PDF or Excel.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
   }
 
   @override
@@ -127,7 +157,49 @@ class ApplicationInformationRepositoryImpl
   Future<List<KeyboardShortcutModel>> getKeyboardShortcuts({
     String? roleFilter,
   }) async {
-    return [];
+    final now = DateTime.now().toIso8601String();
+    return [
+      KeyboardShortcutModel(
+        id: 'ks_1',
+        shortcutKey: 'Ctrl + S',
+        action: 'Save Current Form',
+        description: 'Saves the data in the currently active form or settings page.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      KeyboardShortcutModel(
+        id: 'ks_2',
+        shortcutKey: 'Ctrl + N',
+        action: 'New Employee / Record',
+        description: 'Opens the dialog to create a new employee or record depending on the active module.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      KeyboardShortcutModel(
+        id: 'ks_3',
+        shortcutKey: 'Ctrl + /',
+        action: 'Global Search',
+        description: 'Focuses the global search bar to quickly find employees, projects, or settings.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      KeyboardShortcutModel(
+        id: 'ks_4',
+        shortcutKey: 'Alt + H',
+        action: 'Open Help Center',
+        description: 'Quickly navigates to the Help Center from anywhere in the application.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+      KeyboardShortcutModel(
+        id: 'ks_5',
+        shortcutKey: 'Ctrl + Shift + D',
+        action: 'Toggle Dark Mode',
+        description: 'Switches the application theme between light and dark modes.',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
   }
 
   @override

@@ -12,6 +12,7 @@ class AppCompactDropdown<T> extends StatelessWidget {
   final String? hint;
   final IconData? prefixIcon;
   final Widget Function(T)? leadingBuilder;
+  final String Function(T)? subtitleBuilder;
 
   const AppCompactDropdown({
     super.key,
@@ -24,6 +25,7 @@ class AppCompactDropdown<T> extends StatelessWidget {
     this.hint,
     this.prefixIcon,
     this.leadingBuilder,
+    this.subtitleBuilder,
   });
 
   @override
@@ -80,17 +82,35 @@ class AppCompactDropdown<T> extends StatelessWidget {
                         const SizedBox(width: 8),
                       ],
                       Expanded(
-                        child: Text(
-                          text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                            color: isCurrent
-                                ? AppColors.primary
-                                : (isDark ? Colors.white : const Color(0xFF1E293B)),
-                          ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                                color: isCurrent
+                                    ? AppColors.primary
+                                    : (isDark ? Colors.white : const Color(0xFF1E293B)),
+                              ),
+                            ),
+                            if (subtitleBuilder != null) ...[
+                              const SizedBox(height: 1),
+                              Text(
+                                subtitleBuilder!(item),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                ),
+                              ),
+                            ]
+                          ],
                         ),
                       ),
                       if (isCurrent)

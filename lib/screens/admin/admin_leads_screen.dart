@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../widgets/common/custom_overlay_dropdown.dart';
+import '../../utils/formatters.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:project_office/providers/settings_provider.dart';
@@ -12,6 +13,7 @@ import 'package:intl/intl.dart';
 import '../../theme/app_colors.dart';
 import '../../providers/inquiry_provider.dart';
 import '../../providers/employees_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../services/inquiry_service.dart';
 import '../../models/inquiry_model.dart';
 import '../../utils/pdf_generator.dart';
@@ -3195,6 +3197,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   String? _preferredContactMethod = 'WhatsApp';
   String? _lostReason;
   DateTime? _expectedCompletionDate;
+  final List<String> _expectedDateTodos = [];
+  final TextEditingController _todoController = TextEditingController();
 
   // Assignment mode: 'myself' or 'employee'
   String _assignmentMode = 'myself';
@@ -3224,6 +3228,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
     _detailsC.dispose();
     _assignmentNoteC.dispose();
     _customLostReasonC.dispose();
+    _todoController.dispose();
     for (var c in _phoneControllers) {
       c.dispose();
     }
@@ -3351,6 +3356,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
 
     final isAssignToMyself = _assignmentMode == 'myself';
 
+    String? finalNotes;
+    if (_expectedCompletionDate != null && _expectedDateTodos.isNotEmpty) {
+      final dateStr = DateFormat('dd MMM yyyy').format(_expectedCompletionDate!);
+      final listStr = _expectedDateTodos.map((t) => '• $t').join('\n');
+      finalNotes = '--- Tasks for $dateStr ---\n$listStr';
+    }
+
     final lead = InquiryModel(
       id: '',
       clientName: _nameC.text.trim(),
@@ -3372,6 +3384,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       preferredContactMethod: _preferredContactMethod,
       requirementType: _requirementType,
       expectedDecisionDate: _expectedCompletionDate,
+      notes: finalNotes,
       nextFollowup: null,
       lostReason: effectiveLostReason,
       createdBy: currentUserName,
@@ -3409,6 +3422,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
+    final projects = ref.watch(dynamicProjectsProvider);
     final currentUser = ref.watch(currentUserProvider).asData?.value;
     final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
         ? currentUser.name
@@ -3543,6 +3557,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             hint: 'e.g. 50000',
                             isDark: isDark,
                             keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              IndianCurrencyFormatter(),
+                            ],
                           ),
                         ),
                       ],
@@ -3571,6 +3589,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                 hint: 'e.g. 9876543210',
                                 isDark: isDark,
                                 keyboardType: TextInputType.phone,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(10),
+                                ],
                                 errorText: index == 0 ? _phoneError : null,
                                 onChanged: (_) {
                                   if (_phoneError != null) setState(() => _phoneError = null);
@@ -3760,15 +3782,22 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             Row(
                               children: [
                                 Expanded(
-                                  child: AppCompactDropdown<String>(
+                                  child: AppCompactDropdown<EmployeeModel>(
                                     label: 'Select Active Employee *',
-                                    value: _assignedEmployeeName,
-                                    items: employees.map((e) => e.name).toList(),
-                                    itemLabel: (v) => v,
-                                    onChanged: (v) {
-                                      final emp = employees.firstWhere((e) => e.name == v, orElse: () => employees.first);
+                                    value: employees.where((e) => e.name == _assignedEmployeeName).firstOrNull,
+                                    items: employees,
+                                    itemLabel: (emp) => emp.name,
+                                    subtitleBuilder: (emp) {
+                                      final count = projects.where((p) => 
+                                        p.managerId == emp.id || 
+                                        p.teamMembers.contains(emp.name) || 
+                                        p.members.any((m) => m.employeeId == emp.id)
+                                      ).length;
+                                      return '${emp.department} • $count active project${count == 1 ? '' : 's'}';
+                                    },
+                                    onChanged: (emp) {
                                       setState(() {
-                                        _assignedEmployeeName = v;
+                                        _assignedEmployeeName = emp.name;
                                         _assignedEmployeeId = emp.employeeId;
                                       });
                                     },
@@ -3897,6 +3926,93 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                     ),
                                   ),
                                 ),
+                                if (_expectedCompletionDate != null) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Tasks for this Date',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: _compactField(
+                                          controller: _todoController,
+                                          label: '',
+                                          icon: LucideIcons.checkSquare,
+                                          hint: 'e.g. Follow up with client...',
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        onTap: () {
+                                          if (_todoController.text.trim().isNotEmpty) {
+                                            setState(() {
+                                              _expectedDateTodos.add(_todoController.text.trim());
+                                              _todoController.clear();
+                                            });
+                                          }
+                                        },
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Container(
+                                          height: 42,
+                                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.primary,
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: const Text('Add', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_expectedDateTodos.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+                                      ),
+                                      child: Column(
+                                        children: _expectedDateTodos.asMap().entries.map((entry) {
+                                          int idx = entry.key;
+                                          String todo = entry.value;
+                                          return Padding(
+                                            padding: EdgeInsets.only(bottom: idx == _expectedDateTodos.length - 1 ? 0 : 8),
+                                            child: Row(
+                                              children: [
+                                                const Icon(LucideIcons.checkCircle2, size: 14, color: AppColors.primary),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    todo,
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      color: isDark ? Colors.white : Colors.black87,
+                                                    ),
+                                                  ),
+                                                ),
+                                                GestureDetector(
+                                                  onTap: () => setState(() => _expectedDateTodos.removeAt(idx)),
+                                                  child: const Icon(LucideIcons.trash2, size: 14, color: AppColors.error),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ],
                             ),
                           ),
@@ -3973,6 +4089,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
     TextInputType? keyboardType,
     String? errorText,
     ValueChanged<String>? onChanged,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3991,6 +4108,7 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
           controller: controller,
           maxLines: maxLines,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           onChanged: onChanged,
           textAlignVertical: TextAlignVertical.center,
           style: const TextStyle(fontSize: 13.5),
@@ -4096,6 +4214,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
   String? _assignedEmployeeName;
   DateTime? _nextFollowupDate;
   DateTime? _expectedDecisionDate;
+  final List<String> _expectedDateTodos = [];
+  final TextEditingController _todoController = TextEditingController();
 
   String _assignmentMode = 'myself';
   bool _showMoreDetails = false;
@@ -4153,6 +4273,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     _detailsC.dispose();
     _assignmentNoteC.dispose();
     _customLostReasonC.dispose();
+    _todoController.dispose();
     super.dispose();
   }
 
@@ -4168,6 +4289,15 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
 
     final isAssignToMyself = _assignmentMode == 'myself';
 
+    String finalMessage = _detailsC.text.trim();
+    if (_expectedDecisionDate != null && _expectedDateTodos.isNotEmpty) {
+      final dateStr = DateFormat('dd MMM yyyy').format(_expectedDecisionDate!);
+      final listStr = _expectedDateTodos.map((t) => '• $t').join('\n');
+      finalMessage = finalMessage.isNotEmpty 
+          ? '$finalMessage\n\n--- Tasks for $dateStr ---\n$listStr'
+          : '--- Tasks for $dateStr ---\n$listStr';
+    }
+
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isSaving = true);
@@ -4179,7 +4309,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
         'phone': _phoneC.text.trim(),
         'email': _emailC.text.trim(),
         'subject': _projectNameC.text.trim().isNotEmpty ? _projectNameC.text.trim() : 'Project Inquiry',
-        'message': _detailsC.text.trim(),
+        'message': finalMessage,
+        'notes': finalMessage,
         'status': _status,
         'priority': _priority,
         'temperature': _temperature,
@@ -4216,6 +4347,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
+    final projects = ref.watch(dynamicProjectsProvider);
     final activeEmployees = employees.where((e) => e.status == 'Active').toList();
 
     return Dialog(
@@ -4336,6 +4468,10 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             icon: LucideIcons.indianRupee,
                             isDark: isDark,
                             keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              IndianCurrencyFormatter(),
+                            ],
                           ),
                         ),
                       ],
@@ -4354,6 +4490,10 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             icon: LucideIcons.phone,
                             isDark: isDark,
                             keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(10),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -4484,19 +4624,23 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                           ),
                           if (_assignmentMode == 'employee') ...[
                             const SizedBox(height: 10),
-                            AppCompactDropdown<String?>(
+                            AppCompactDropdown<EmployeeModel>(
                               label: 'Assign to Employee *',
-                              value: _assignedEmployeeId,
-                              items: activeEmployees.map((e) => e.employeeId).toList(),
+                              value: activeEmployees.where((e) => e.employeeId == _assignedEmployeeId).firstOrNull,
+                              items: activeEmployees,
                               isDark: isDark,
-                              itemLabel: (empId) {
-                                final emp = activeEmployees.firstWhere((e) => e.employeeId == empId, orElse: () => activeEmployees.first);
-                                return emp.designation.isNotEmpty ? '${emp.name} (${emp.designation})' : emp.name;
+                              itemLabel: (emp) => emp.name,
+                              subtitleBuilder: (emp) {
+                                final count = projects.where((p) => 
+                                  p.managerId == emp.id || 
+                                  p.teamMembers.contains(emp.name) || 
+                                  p.members.any((m) => m.employeeId == emp.id)
+                                ).length;
+                                return '${emp.department} • $count active project${count == 1 ? '' : 's'}';
                               },
-                              onChanged: (val) {
-                                final emp = activeEmployees.firstWhere((e) => e.employeeId == val);
+                              onChanged: (emp) {
                                 setState(() {
-                                  _assignedEmployeeId = val;
+                                  _assignedEmployeeId = emp.employeeId;
                                   _assignedEmployeeName = emp.name;
                                 });
                               },
@@ -4633,6 +4777,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     required bool isDark,
     TextInputType keyboardType = TextInputType.text,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4649,6 +4794,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
         TextField(
           controller: controller,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           maxLines: maxLines,
           textAlignVertical: TextAlignVertical.center,
           style: const TextStyle(fontSize: 13.5),

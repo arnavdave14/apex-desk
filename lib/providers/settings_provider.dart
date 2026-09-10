@@ -50,6 +50,7 @@ class CompanySettings {
   final String companyName;
   final String companyShortName;
   final String appShortName;
+  final String companyTagline;
   final String loginTagline;
   final String companyLogoUrl;
   final String contactEmail;
@@ -79,6 +80,7 @@ class CompanySettings {
     required this.companyName,
     required this.companyShortName,
     required this.appShortName,
+    required this.companyTagline,
     required this.loginTagline,
     required this.companyLogoUrl,
     required this.contactEmail,
@@ -109,6 +111,7 @@ class CompanySettings {
     String? companyName,
     String? companyShortName,
     String? appShortName,
+    String? companyTagline,
     String? loginTagline,
     String? companyLogoUrl,
     String? contactEmail,
@@ -138,6 +141,7 @@ class CompanySettings {
       companyName: companyName ?? this.companyName,
       companyShortName: companyShortName ?? this.companyShortName,
       appShortName: appShortName ?? this.appShortName,
+      companyTagline: companyTagline ?? this.companyTagline,
       loginTagline: loginTagline ?? this.loginTagline,
       companyLogoUrl: companyLogoUrl ?? this.companyLogoUrl,
       contactEmail: contactEmail ?? this.contactEmail,
@@ -175,6 +179,7 @@ class CompanySettings {
       'companyName': companyName,
       'companyShortName': companyShortName,
       'appShortName': appShortName,
+      'companyTagline': companyTagline,
       'loginTagline': loginTagline,
       'companyLogoUrl': companyLogoUrl,
       'contactEmail': contactEmail,
@@ -234,6 +239,7 @@ class CompanySettings {
       companyName: map['companyName']?.toString() ?? "Office Management System",
       companyShortName: map['companyShortName']?.toString() ?? "ApexDesk",
       appShortName: map['appShortName']?.toString() ?? "ApexDesk",
+      companyTagline: map['companyTagline']?.toString() ?? "Smart Office Solution",
       loginTagline:
           map['loginTagline']?.toString() ??
           "Manage Your\nOffice\nEffortlessly.",
@@ -282,6 +288,7 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
           companyName: "Office Management System",
           companyShortName: "ApexDesk",
           appShortName: "ApexDesk",
+          companyTagline: "Smart Office Solution",
           loginTagline: "Manage Your\nOffice\nEffortlessly.",
           companyLogoUrl: "",
           contactEmail: "",
@@ -375,6 +382,7 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
         companyName: "Office Management System",
         companyShortName: "ApexDesk",
         appShortName: "ApexDesk",
+        companyTagline: "Smart Office Solution",
         loginTagline: "Manage Your\nOffice\nEffortlessly.",
         companyLogoUrl: "",
         contactEmail: "",

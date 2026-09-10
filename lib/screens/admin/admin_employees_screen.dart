@@ -77,7 +77,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
 
   void _checkTargetId() {
     final targetId = widget.targetId;
-    if (targetId != null && targetId.isNotEmpty && targetId != _processedTargetId) {
+    if (targetId != null &&
+        targetId.isNotEmpty &&
+        targetId != _processedTargetId) {
       _processedTargetId = targetId;
       _search = '';
       _filterDept = 'All';
@@ -87,7 +89,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         if (!mounted) return;
         final employees = ref.read(employeesProvider);
         final emp = employees.firstWhere(
-          (e) => e.id == targetId || e.employeeId.toLowerCase() == targetId.toLowerCase(),
+          (e) =>
+              e.id == targetId ||
+              e.employeeId.toLowerCase() == targetId.toLowerCase(),
           orElse: () => EmployeeModel(
             id: '',
             employeeId: '',
@@ -171,7 +175,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                       children: [
                         Text(
                           'Employee Management',
-                          style: Theme.of(context).textTheme.headlineMedium
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
                               ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         Wrap(
@@ -179,9 +185,12 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                           runSpacing: 10,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            _filterChip('Active', activeCount, AppColors.success, isDark),
-                            _filterChip('On Leave', onLeaveCount, AppColors.warning, isDark),
-                            _filterChip('Inactive', inactiveCount, AppColors.error, isDark),
+                            _filterChip('Active', activeCount,
+                                AppColors.success, isDark),
+                            _filterChip('On Leave', onLeaveCount,
+                                AppColors.warning, isDark),
+                            _filterChip('Inactive', inactiveCount,
+                                AppColors.error, isDark),
                             _buildActionButton(
                               label: 'Add Employee',
                               icon: LucideIcons.userPlus,
@@ -197,10 +206,10 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                     Text(
                       'Manage your team members, roles, and departments.',
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
+                          ),
                     ),
                   ],
                 ),
@@ -210,9 +219,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           const SizedBox(height: 20),
 
           // ── Search & Filter Control Row ───────────────────────────────────
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 780;
+          Builder(
+            builder: (context) {
+              final isNarrow = MediaQuery.of(context).size.width < 780;
 
               if (isNarrow) {
                 return Column(
@@ -247,7 +256,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                             value: _filterStatus,
                             items: _statuses,
                             itemLabelBuilder: (v) => v,
-                            onChanged: (v) => setState(() => _filterStatus = v!),
+                            onChanged: (v) =>
+                                setState(() => _filterStatus = v!),
                             isDark: isDark,
                             height: 44,
                             borderRadius: 12,
@@ -319,25 +329,11 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
 
           // ── Employees Grid / Table with Smooth Transition ─────────────────
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              switchInCurve: Curves.easeIn,
-              switchOutCurve: Curves.easeOut,
-              layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
-                return Stack(
-                  alignment: Alignment.topCenter,
-                  children: <Widget>[
-                    ...previousChildren,
-                    if (currentChild != null) currentChild,
-                  ],
-                );
-              },
-              child: filtered.isEmpty
-                  ? _buildEmpty(isDark)
-                  : _isGridView
-                      ? _buildGrid(filtered, isDark)
-                      : _buildTable(filtered, isDark),
-            ),
+            child: filtered.isEmpty
+                ? _buildEmpty(isDark)
+                : _isGridView
+                    ? _buildGrid(filtered, isDark)
+                    : _buildTable(filtered, isDark),
           ),
         ],
       ),
@@ -398,9 +394,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         ? color.withValues(alpha: isDark ? 0.22 : 0.14)
         : color.withValues(alpha: isDark ? 0.08 : 0.06);
 
-    final borderColor = isSelected
-        ? color
-        : color.withValues(alpha: isDark ? 0.35 : 0.25);
+    final borderColor =
+        isSelected ? color : color.withValues(alpha: isDark ? 0.35 : 0.25);
 
     final textColor = isSelected
         ? (isDark ? Colors.white : color)
@@ -425,7 +420,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: borderColor, width: isSelected ? 1.5 : 1.0),
+            border:
+                Border.all(color: borderColor, width: isSelected ? 1.5 : 1.0),
             boxShadow: [
               if (isSelected)
                 BoxShadow(
@@ -479,7 +475,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
   // ── Compact Segmented View Toggle (Grid / List) ───────────────────────────
   Widget _buildSegmentedViewToggle(bool isDark) {
     final bgColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Container(
       height: 44,
@@ -606,13 +603,16 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
       minWidth: 950.0,
       columns: const [
         DataColumn(
-          label: Text('Employee', style: TextStyle(fontWeight: FontWeight.bold)),
+          label:
+              Text('Employee', style: TextStyle(fontWeight: FontWeight.bold)),
         ),
         DataColumn(
-          label: Text('Designation', style: TextStyle(fontWeight: FontWeight.bold)),
+          label: Text('Designation',
+              style: TextStyle(fontWeight: FontWeight.bold)),
         ),
         DataColumn(
-          label: Text('Department', style: TextStyle(fontWeight: FontWeight.bold)),
+          label:
+              Text('Department', style: TextStyle(fontWeight: FontWeight.bold)),
         ),
         DataColumn(
           label: Text('Contact', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -680,7 +680,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}',
+                          emp.employeeId.isNotEmpty
+                              ? emp.employeeId
+                              : 'EMP-${emp.id}',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: isDark
@@ -831,15 +833,15 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFF1F5F9),
+                color:
+                    isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 LucideIcons.users,
                 size: 48,
-                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                color:
+                    isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
               ),
             ),
             const SizedBox(height: 16),
@@ -848,7 +850,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
-                color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
+                color:
+                    isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
               ),
             ),
             const SizedBox(height: 6),
@@ -856,7 +859,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
               'Try changing your search or filters.',
               style: TextStyle(
                 fontSize: 13.5,
-                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                color:
+                    isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
               ),
             ),
           ],
@@ -870,7 +874,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     final confirmed = await showDeleteConfirmationDialog(
       context,
       title: 'Delete Employee?',
-      message: 'Are you sure you want to permanently delete ${emp.name} (${emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}'})?\n\nThis action will remove the employee and their associated records from PostgreSQL.',
+      message:
+          'Are you sure you want to permanently delete ${emp.name} (${emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}'})?\n\nThis action will remove the employee and their associated records from PostgreSQL.',
     );
 
     if (confirmed == true && mounted) {
@@ -942,243 +947,261 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF6366F1).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          existing == null
-                              ? LucideIcons.userPlus
-                              : LucideIcons.userCheck,
-                          color: const Color(0xFF6366F1),
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Text(
-                        existing == null ? 'Add New Employee' : 'Edit Employee',
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(LucideIcons.x, size: 18),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _dialogField('Full Name', nameC, LucideIcons.user),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _dialogField('Email', emailC, LucideIcons.mail, keyboardType: TextInputType.emailAddress),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _dialogField('Employee ID', empIdC, LucideIcons.badge, enabled: existing == null),
-                      ),
-                      const SizedBox(width: 14),
-                      if (existing == null)
-                        Expanded(
-                          child: TextFormField(
-                            controller: passwordC,
-                            obscureText: true,
-                            validator: (v) => (v?.isEmpty ?? true)
-                                ? 'Required'
-                                : (v!.length < 6 ? 'Min 6 chars' : null),
-                            decoration: InputDecoration(
-                              labelText: 'Initial Password',
-                              prefixIcon: const Icon(LucideIcons.lock, size: 18),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 14,
-                              ),
-                            ),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF6366F1).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        )
-                      else
-                        Expanded(
-                          child: _dialogField('Phone', phoneC, LucideIcons.phone, required: false),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      if (existing == null)
-                        Expanded(
-                          child: _dialogField('Phone', phoneC, LucideIcons.phone, required: false),
-                        )
-                      else
-                        Expanded(
-                          child: _dialogDropdown(
-                            'Status',
-                            _statuses.where((s) => s != 'All').toList(),
-                            status,
-                            (v) => setS(() => status = v!),
-                            LucideIcons.checkCircle,
-                          ),
-                        ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _dialogField('Designation', designationC, LucideIcons.briefcase),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _dialogDropdown(
-                          'Department',
-                          _departments.where((d) => d != 'All').toList(),
-                          dept,
-                          (v) => setS(() => dept = v!),
-                          LucideIcons.building2,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _dialogField(
-                          'Monthly Salary (₹)',
-                          salaryC,
-                          LucideIcons.dollarSign,
-                          keyboardType: TextInputType.number,
-                          required: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            if (formKey.currentState?.validate() ?? false) {
-                              final messenger = ScaffoldMessenger.of(context);
-                              final navigator = Navigator.of(ctx);
-                              try {
-                                if (existing == null) {
-                                  final auth = ref.read(employeeServiceProvider);
-                                  await auth.createEmployee({
-                                    'name': nameC.text.trim(),
-                                    'email': emailC.text.trim(),
-                                    'employee_id': empIdC.text.trim(),
-                                    'department': dept,
-                                    'designation': designationC.text.trim(),
-                                    'password': passwordC.text,
-                                    'phone': phoneC.text.trim(),
-                                    'salary':
-                                        double.tryParse(salaryC.text) ?? 0.0,
-                                    'status': status,
-                                    'avatar_id': avatarId,
-                                  });
-                                  ref.read(employeesProvider.notifier).refresh();
-                                } else {
-                                  final emp = Employee(
-                                    id: existing.id,
-                                    employeeId: existing.employeeId,
-                                    name: nameC.text.trim(),
-                                    email: emailC.text.trim(),
-                                    phone: phoneC.text.trim(),
-                                    role: existing.role,
-                                    designation: designationC.text.trim(),
-                                    department: dept,
-                                    status: status,
-                                    passwordStatus: existing.passwordStatus,
-                                    joinDate: existing.joinDate,
-                                    salary:
-                                        double.tryParse(salaryC.text) ?? 0.0,
-                                    avatarId: avatarId,
-                                  );
-                                  await ref
-                                      .read(employeesProvider.notifier)
-                                      .updateEmployee(emp);
-                                }
-                                navigator.pop();
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text(existing == null
-                                        ? 'Employee created successfully.'
-                                        : 'Employee updated successfully.'),
-                                    backgroundColor: Colors.green,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              } catch (e) {
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text(e
-                                        .toString()
-                                        .replaceAll('Exception: ', '')),
-                                    backgroundColor: Colors.red,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                          icon: Icon(
+                          child: Icon(
                             existing == null
                                 ? LucideIcons.userPlus
-                                : LucideIcons.check,
-                            size: 18,
+                                : LucideIcons.userCheck,
+                            color: const Color(0xFF6366F1),
+                            size: 20,
                           ),
-                          label: Text(
-                            existing == null ? 'Add Employee' : 'Save Changes',
+                        ),
+                        const SizedBox(width: 14),
+                        Text(
+                          existing == null
+                              ? 'Add New Employee'
+                              : 'Edit Employee',
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
                           ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4F46E5),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          icon: const Icon(LucideIcons.x, size: 18),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _dialogField(
+                              'Full Name', nameC, LucideIcons.user),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _dialogField('Email', emailC, LucideIcons.mail,
+                              keyboardType: TextInputType.emailAddress),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _dialogField(
+                              'Employee ID', empIdC, LucideIcons.badge,
+                              enabled: existing == null),
+                        ),
+                        const SizedBox(width: 14),
+                        if (existing == null)
+                          Expanded(
+                            child: TextFormField(
+                              controller: passwordC,
+                              obscureText: true,
+                              validator: (v) => (v?.isEmpty ?? true)
+                                  ? 'Required'
+                                  : (v!.length < 6 ? 'Min 6 chars' : null),
+                              decoration: InputDecoration(
+                                labelText: 'Initial Password',
+                                prefixIcon:
+                                    const Icon(LucideIcons.lock, size: 18),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 14,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Expanded(
+                            child: _dialogField(
+                                'Phone', phoneC, LucideIcons.phone,
+                                required: false),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        if (existing == null)
+                          Expanded(
+                            child: _dialogField(
+                                'Phone', phoneC, LucideIcons.phone,
+                                required: false),
+                          )
+                        else
+                          Expanded(
+                            child: _dialogDropdown(
+                              'Status',
+                              _statuses.where((s) => s != 'All').toList(),
+                              status,
+                              (v) => setS(() => status = v!),
+                              LucideIcons.checkCircle,
+                            ),
+                          ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _dialogField('Designation', designationC,
+                              LucideIcons.briefcase),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _dialogDropdown(
+                            'Department',
+                            _departments.where((d) => d != 'All').toList(),
+                            dept,
+                            (v) => setS(() => dept = v!),
+                            LucideIcons.building2,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _dialogField(
+                            'Monthly Salary (₹)',
+                            salaryC,
+                            LucideIcons.dollarSign,
+                            keyboardType: TextInputType.number,
+                            required: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () async {
+                              if (formKey.currentState?.validate() ?? false) {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final navigator = Navigator.of(ctx);
+                                try {
+                                  if (existing == null) {
+                                    final auth =
+                                        ref.read(employeeServiceProvider);
+                                    await auth.createEmployee({
+                                      'name': nameC.text.trim(),
+                                      'email': emailC.text.trim(),
+                                      'employee_id': empIdC.text.trim(),
+                                      'department': dept,
+                                      'designation': designationC.text.trim(),
+                                      'password': passwordC.text,
+                                      'phone': phoneC.text.trim(),
+                                      'salary':
+                                          double.tryParse(salaryC.text) ?? 0.0,
+                                      'status': status,
+                                      'avatar_id': avatarId,
+                                    });
+                                    ref
+                                        .read(employeesProvider.notifier)
+                                        .refresh();
+                                  } else {
+                                    final emp = Employee(
+                                      id: existing.id,
+                                      employeeId: existing.employeeId,
+                                      name: nameC.text.trim(),
+                                      email: emailC.text.trim(),
+                                      phone: phoneC.text.trim(),
+                                      role: existing.role,
+                                      designation: designationC.text.trim(),
+                                      department: dept,
+                                      status: status,
+                                      passwordStatus: existing.passwordStatus,
+                                      joinDate: existing.joinDate,
+                                      salary:
+                                          double.tryParse(salaryC.text) ?? 0.0,
+                                      avatarId: avatarId,
+                                    );
+                                    await ref
+                                        .read(employeesProvider.notifier)
+                                        .updateEmployee(emp);
+                                  }
+                                  navigator.pop();
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(existing == null
+                                          ? 'Employee created successfully.'
+                                          : 'Employee updated successfully.'),
+                                      backgroundColor: Colors.green,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                } catch (e) {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(e
+                                          .toString()
+                                          .replaceAll('Exception: ', '')),
+                                      backgroundColor: Colors.red,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                            icon: Icon(
+                              existing == null
+                                  ? LucideIcons.userPlus
+                                  : LucideIcons.check,
+                              size: 18,
+                            ),
+                            label: Text(
+                              existing == null
+                                  ? 'Add Employee'
+                                  : 'Save Changes',
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF4F46E5),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   Widget _dialogField(
     String label,

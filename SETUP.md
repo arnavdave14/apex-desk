@@ -21,7 +21,7 @@ This script will automatically:
 ## 📋 Manual Setup
 
 ### 1. Prerequisites
-- **Python 3.12+ / 3.13+** (Added to PATH)
+- **Python 3.10+ / 3.12+ / 3.13+** (Added to PATH)
 - **PostgreSQL 14+**
 - **Flutter SDK 3.x+**
 
@@ -53,6 +53,7 @@ This script will automatically:
    ```bash
    pip install --upgrade pip
    pip install -r requirements.txt
+   pip install "uvicorn[standard]" websockets
    ```
 4. Configure `.env` file (`backend_python/.env`):
    ```env
