@@ -7,14 +7,13 @@ import '../../providers/projects_provider.dart';
 import '../../providers/project_task_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../providers/employees_provider.dart';
-import '../../widgets/dashboard/hero_section.dart';
+import '../../providers/auth_provider.dart';
+import '../../theme/app_motion.dart';
 import '../../widgets/dashboard/overview_section.dart';
-import '../../widgets/dashboard/quick_actions_section.dart';
 import '../../widgets/dashboard/today_tasks_section.dart';
 import '../../widgets/dashboard/action_center_section.dart';
 import '../../widgets/dashboard/recent_activity_section.dart';
 import '../../widgets/dashboard/running_projects_section.dart';
-import '../../widgets/dashboard/office_status_section.dart';
 
 class OpenSearchNotification extends Notification {}
 
@@ -39,55 +38,73 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
   final List<Map<String, dynamic>> _navigationSearchItems = [
     {
       'title': 'Dashboard',
-      'subtitle': 'Overview & statistics',
+      'subtitle': 'Overview & statistics • Click to open',
       'route': '/admin',
       'icon': LucideIcons.layoutDashboard,
     },
     {
       'title': 'Employees',
-      'subtitle': 'Manage staff & team members',
+      'subtitle': 'Manage staff & team members • Click to open',
       'route': '/admin/employees',
       'icon': LucideIcons.users,
     },
     {
       'title': 'Attendance',
-      'subtitle': 'Track employee daily attendance',
+      'subtitle': 'Track employee daily attendance • Click to open',
       'route': '/admin/attendance',
       'icon': LucideIcons.calendar,
     },
     {
       'title': 'Leads & Inquiries',
-      'subtitle': 'Client inquiries & CRM status',
+      'subtitle': 'Client inquiries & CRM status • Click to open',
       'route': '/admin/leads',
       'icon': LucideIcons.userCheck,
     },
     {
       'title': 'Tasks & To-Dos',
-      'subtitle': 'Project tasks & action items',
+      'subtitle': 'Project tasks & action items • Click to open',
       'route': '/admin/tasks',
       'icon': LucideIcons.checkSquare,
     },
     {
-      'title': 'Payroll & Salary',
-      'subtitle': 'Employee salary structures',
-      'route': '/admin/payroll',
-      'icon': LucideIcons.dollarSign,
+      'title': 'Payments & Ledger',
+      'subtitle': 'Manage client khata & transactions • Click to open',
+      'route': '/admin/payments',
+      'icon': LucideIcons.creditCard,
     },
     {
-      'title': 'Quotation Generator',
-      'subtitle': 'Create & export PDF quotes',
-      'route': '/admin/quotation-generator',
+      'title': 'Accounting & Finance',
+      'subtitle': 'Financial summaries & reports • Click to open',
+      'route': '/admin/accounting',
+      'icon': LucideIcons.landmark,
+    },
+    {
+      'title': 'Quotations',
+      'subtitle': 'Create & export PDF quotes • Click to open',
+      'route': '/admin/quotations',
       'icon': LucideIcons.fileText,
     },
     {
       'title': 'Active Projects',
-      'subtitle': 'Track software client projects',
+      'subtitle': 'Track software client projects • Click to open',
       'route': '/admin/projects',
       'icon': LucideIcons.briefcase,
     },
     {
+      'title': 'Leave Requests',
+      'subtitle': 'Approve & track employee leaves • Click to open',
+      'route': '/admin/leave-requests',
+      'icon': LucideIcons.calendarOff,
+    },
+    {
+      'title': 'Documents & OCR',
+      'subtitle': 'Project files & invoices • Click to open',
+      'route': '/admin/documents',
+      'icon': LucideIcons.folderClosed,
+    },
+    {
       'title': 'Company Settings',
-      'subtitle': 'Theme & platform preferences',
+      'subtitle': 'Theme & platform preferences • Click to open',
       'route': '/admin/settings',
       'icon': LucideIcons.settings,
     },
@@ -109,45 +126,50 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
     super.dispose();
   }
 
-  String getGreeting() {
-    final now = DateTime.now().toUtc().add(
-      const Duration(hours: 5, minutes: 30),
-    );
-    var hour = now.hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Fetch real data from providers
+    // ── Data Sources ────────────────────────────────────────────────────────
     final inquiriesAsync = ref.watch(adminInquiriesProvider);
     final projects = ref.watch(dynamicProjectsProvider);
     ref.watch(projectTasksProvider); // keep subscription alive
     final employees = ref.watch(employeesProvider);
+    final taskStats = ref.watch(taskStatsProvider);
+    final currentUser = ref.watch(currentUserProvider).value;
 
+    // ── Leads Metrics ────────────────────────────────────────────────────────
     int totalLeads = 0;
-    int pendingFollowUps = 0;
+    int followUpDueCount = 0;
+    int hotLeadsCount = 0;
     inquiriesAsync.whenData((inquiries) {
       totalLeads = inquiries.length;
-      pendingFollowUps = inquiries.where((i) => i.status == 'Pending').length;
+      followUpDueCount = inquiries.where((i) => i.isFollowUpOverdue).length;
+      hotLeadsCount = inquiries.where((i) => i.isHot).length;
     });
 
-    final runningProjects = projects
-        .where((p) => p.status == 'In Progress' || p.status == 'Running')
-        .length;
+    // ── Projects Metrics ─────────────────────────────────────────────────────
+    final activeProjects =
+        projects.where((p) => !p.isArchived).toList();
+    final runningProjects = activeProjects
+        .where((p) =>
+            p.status == 'In Progress' ||
+            p.status == 'Running' ||
+            p.status == 'Planning')
+        .toList();
+    final runningCount = runningProjects.length;
+    final onTrackCount =
+        runningProjects.where((p) => !p.isOverdue && p.daysRemaining > 3).length;
+    final overdueCount = runningProjects.where((p) => p.isOverdue).length;
 
-    // Today's Tasks — reactive via taskStatsProvider
-    final taskStats = ref.watch(taskStatsProvider);
-    final pendingTasksCount =
-        taskStats.personalPending + taskStats.assignedPending;
-    final completedTasksCount = taskStats.completedCount;
-
+    // ── Employees Metrics ────────────────────────────────────────────────────
     final totalEmployees = employees.length;
-    final presentEmployees = employees
-        .where((e) => e.status == 'Active')
-        .length;
+    final activeEmployees =
+        employees.where((e) => e.status == 'Active').length;
+    final inactiveEmployees = totalEmployees - activeEmployees;
+
+    // ── Task Metrics ─────────────────────────────────────────────────────────
+    final totalTasks = taskStats.totalCount;
+    final completedTasksCount = taskStats.completedCount;
+    final pendingTasksCount = taskStats.personalPending + taskStats.assignedPending;
 
     return Shortcuts(
       shortcuts: {
@@ -175,65 +197,68 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Desktop Page Header ───────────────────────────────────
-                  HeroSection(
-                    searchController: _searchController,
-                    searchFocusNode: _searchFocusNode,
-                    searchQuery: _searchQuery,
-                    onSearchChanged: (val) {
-                      setState(() {
-                        _searchQuery = val.toLowerCase().trim();
-                      });
-                    },
-                    onSearchClear: () {
-                      _searchController.clear();
-                      _searchFocusNode.unfocus();
-                      setState(() {
-                        _searchQuery = '';
-                      });
-                    },
-                    searchItems: _navigationSearchItems,
+                  // ── 1. Overview Parent Card (Header + Search + Actions + Cards)
+                  StaggeredEntrance(
+                    index: 0,
+                    child: OverviewSection(
+                      // Metric data
+                      totalLeads: totalLeads,
+                      followUpDueCount: followUpDueCount,
+                      hotLeadsCount: hotLeadsCount,
+                      runningProjects: runningCount,
+                      onTrackProjects: onTrackCount,
+                      overdueProjects: overdueCount,
+                      totalEmployees: totalEmployees,
+                      activeEmployees: activeEmployees,
+                      inactiveEmployees: inactiveEmployees,
+                      totalTasks: totalTasks,
+                      completedTasksCount: completedTasksCount,
+                      pendingTasksCount: pendingTasksCount,
+                      // User identity
+                      currentUser: currentUser,
+                      // Search bar passthrough
+                      searchController: _searchController,
+                      searchFocusNode: _searchFocusNode,
+                      searchQuery: _searchQuery,
+                      onSearchChanged: (val) {
+                        setState(() {
+                          _searchQuery = val.toLowerCase().trim();
+                        });
+                      },
+                      onSearchClear: () {
+                        _searchController.clear();
+                        _searchFocusNode.unfocus();
+                        setState(() {
+                          _searchQuery = '';
+                        });
+                      },
+                      searchItems: _navigationSearchItems,
+                    ),
                   ),
                   const SizedBox(height: 24),
 
-                  // ── 1. Overview Cards ─────────────────────────────────────
-                  OverviewSection(
-                    totalLeads: totalLeads,
-                    pendingFollowUps: pendingFollowUps,
-                    pendingQuotations: pendingTasksCount,
-                    completedTasks: completedTasksCount,
-                    runningProjects: runningProjects,
-                    totalEmployees: totalEmployees,
-                    presentEmployees: presentEmployees,
-                    personalPendingCount: taskStats.personalPending,
-                    assignedPendingCount: taskStats.assignedPending,
+                  // ── 2 & 3. Today's Tasks & Action Center ──────────────────
+                  StaggeredEntrance(
+                    index: 1,
+                    child: _buildResponsiveRow(
+                      context,
+                      const TodayTasksSection(),
+                      const ActionCenterSection(),
+                      height: 380,
+                    ),
                   ),
                   const SizedBox(height: 24),
 
-                  // ── 2. Quick Actions ──────────────────────────────────────
-                  const QuickActionsSection(),
-                  const SizedBox(height: 24),
-
-                  // ── 3 & 4. Today's Tasks & Action Center ──────────────────
-                  _buildResponsiveRow(
-                    context,
-                    const TodayTasksSection(),
-                    const ActionCenterSection(),
-                    height: 380,
+                  // ── 4 & 5. Recent Activity & Running Projects ─────────────
+                  StaggeredEntrance(
+                    index: 2,
+                    child: _buildResponsiveRow(
+                      context,
+                      const RecentActivitySection(),
+                      const RunningProjectsSection(),
+                      height: 420,
+                    ),
                   ),
-                  const SizedBox(height: 24),
-
-                  // ── 5 & 6. Recent Activity & Running Projects ─────────────
-                  _buildResponsiveRow(
-                    context,
-                    const RecentActivitySection(),
-                    const RunningProjectsSection(),
-                    height: 420,
-                  ),
-                  const SizedBox(height: 24),
-
-                  // ── 7. Office Status ──────────────────────────────────────
-                  const OfficeStatusSection(),
                   const SizedBox(height: 24),
                 ],
               ),

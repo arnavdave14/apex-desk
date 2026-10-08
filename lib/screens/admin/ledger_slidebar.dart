@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../database/ledger_database.dart';
 import '../../models/ledger_models.dart';
 import '../../providers/ledger_provider.dart';
+import '../../services/whatsapp_template_service.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 // ─── Colour constants (keep in sync with AppColors if you prefer)-----------------------
 const _kGreen = Color(0xFF16A34A);
@@ -648,9 +650,12 @@ Future<void> sendWhatsAppReminderHelper({
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final bal = party.balance.abs().toStringAsFixed(2);
   final isDue = party.balance > 0;
-  final defaultMsg = isDue
-      ? 'Namaste ${party.name} ji, aapke Kanta / Weighbridge khate ka kul baaki ₹$bal hai. Kripya payment clear karein. - Sanjeev Joshi'
-      : 'Namaste ${party.name} ji, aapke Kanta / Weighbridge khate ka hisab clear hai. - Sanjeev Joshi';
+  final savedTemplate = await WhatsAppTemplateService.getLedgerTemplate(isDue: isDue);
+  final defaultMsg = WhatsAppTemplateService.formatLedgerTemplate(
+    savedTemplate,
+    clientName: party.name,
+    balance: bal,
+  );
 
   var initialPhone = (party.phone ?? '').trim();
   if (initialPhone.startsWith('+91')) {
@@ -662,132 +667,193 @@ Future<void> sendWhatsAppReminderHelper({
   final nameCtrl = TextEditingController(text: party.name);
   final phoneCtrl = TextEditingController(text: initialPhone);
   final msgCtrl = TextEditingController(text: defaultMsg);
+  bool isTemplateEditUnlocked = false;
 
+  if (!context.mounted) return;
   final sent = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (_, setState) {
-        return AlertDialog(
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          actionsAlignment: MainAxisAlignment.end,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF25D366).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 20),
+        return CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.keyM, control: true): () {
+              setState(() {
+                isTemplateEditUnlocked = true;
+              });
+            },
+          },
+          child: Focus(
+            autofocus: true,
+            child: AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+              actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              actionsAlignment: MainAxisAlignment.end,
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF25D366).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text('WhatsApp Reminder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('WhatsApp Reminder', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              content: SizedBox(
+                width: 440,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Client / Firm Name', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
-                          const SizedBox(height: 6),
-                          _StyledField(controller: nameCtrl, label: '', hintText: 'Client Name', icon: Icons.person_outline, isDark: isDark),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Phone Number', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
-                          const SizedBox(height: 6),
-                          _StyledField(
-                            controller: phoneCtrl,
-                            label: '',
-                            prefixText: '+91 ',
-                            hintText: '9827669137',
-                            icon: Icons.phone_outlined,
-                            isDark: isDark,
-                            keyboardType: TextInputType.phone,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Client / Firm Name', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
+                              const SizedBox(height: 6),
+                              _StyledField(controller: nameCtrl, label: '', hintText: 'Client Name', icon: Icons.person_outline, isDark: isDark),
+                            ],
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Phone Number', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
+                              const SizedBox(height: 6),
+                              _StyledField(
+                                controller: phoneCtrl,
+                                label: '',
+                                prefixText: '+91 ',
+                                hintText: '9827669137',
+                                icon: Icons.phone_outlined,
+                                isDark: isDark,
+                                keyboardType: TextInputType.phone,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    if (isTemplateEditUnlocked) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFF4F46E5).withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(LucideIcons.unlock, size: 14, color: Color(0xFF4F46E5)),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Default Template Edit Mode Unlocked (Ledger)',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4F46E5)),
+                              ),
+                            ),
+                            FilledButton.icon(
+                              onPressed: () async {
+                                final newTemplate = msgCtrl.text.trim();
+                                if (newTemplate.isNotEmpty) {
+                                  await WhatsAppTemplateService.saveLedgerTemplate(newTemplate);
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Ledger default WhatsApp template saved!'),
+                                        backgroundColor: Color(0xFF10B981),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(LucideIcons.save, size: 12),
+                              label: const Text('Save as Default', style: TextStyle(fontSize: 11)),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF4F46E5),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Message Preview', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
+                        Text('Editable', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : const Color(0xFF94A3B8), fontStyle: FontStyle.italic)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                      ),
+                      child: TextField(
+                        controller: msgCtrl,
+                        maxLines: 5,
+                        style: TextStyle(fontSize: 13, color: isDark ? const Color(0xDEFFFFFF) : const Color(0xFF334155)),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.all(12),
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Message Preview', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white54 : const Color(0xFF64748B))),
-                    Text('Editable', style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : const Color(0xFF94A3B8), fontStyle: FontStyle.italic)),
-                  ],
+              ),
+              actions: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: msgCtrl.text));
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Message copied!')));
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    side: BorderSide(color: isDark ? Colors.white24 : const Color(0xFFCBD5E1)),
+                    foregroundColor: isDark ? Colors.white : const Color(0xFF4F46E5),
+                  ),
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: const Text('Copy Message', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                 ),
-                const SizedBox(height: 6),
-                Container(
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF25D366),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    elevation: 0,
                   ),
-                  child: TextField(
-                    controller: msgCtrl,
-                    maxLines: 5,
-                    style: TextStyle(fontSize: 13, color: isDark ? const Color(0xDEFFFFFF) : const Color(0xFF334155)),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.all(12),
-                    ),
-                  ),
+                  icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 16, color: Colors.white),
+                  label: const Text('Open WhatsApp', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
                 ),
               ],
             ),
           ),
-          actions: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: msgCtrl.text));
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Message copied!')));
-                }
-              },
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                side: BorderSide(color: isDark ? Colors.white24 : const Color(0xFFCBD5E1)),
-                foregroundColor: isDark ? Colors.white : const Color(0xFF4F46E5),
-              ),
-              icon: const Icon(Icons.copy_rounded, size: 15),
-              label: const Text('Copy Message', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF25D366),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                elevation: 0,
-              ),
-              icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 16, color: Colors.white),
-              label: const Text('Open WhatsApp', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-            ),
-          ],
         );
       },
     ),
@@ -917,8 +983,8 @@ class _OutlinedIconBtnState extends State<_OutlinedIconBtn> {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
@@ -1454,31 +1520,29 @@ class _PartyDetailViewState extends ConsumerState<_PartyDetailView> {
         tapPosition.dx + 10,
         tapPosition.dy + 120,
       ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-      ),
+      shape: apexPopupMenuShape(isDark),
       color: isDark ? const Color(0xFF1E293B) : Colors.white,
       elevation: 8,
       items: [
         PopupMenuItem<String>(
           value: 'edit',
-          height: 42,
-          child: _MenuRow(
-            icon: Icons.edit_outlined,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: ApexMenuHoverTile(
             label: 'Edit',
-            color: isDark ? Colors.white70 : const Color(0xFF334155),
-            activeColor: const Color(0xFF6366F1),
+            icon: Icons.edit_outlined,
+            isDark: isDark,
           ),
         ),
         PopupMenuItem<String>(
           value: 'delete',
-          height: 42,
-          child: const _MenuRow(
-            icon: Icons.delete_outline,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: ApexMenuHoverTile(
             label: 'Delete',
-            color: _kRed,
-            activeColor: _kRed,
+            icon: Icons.delete_outline,
+            isDestructive: true,
+            isDark: isDark,
           ),
         ),
       ],
@@ -1838,8 +1902,8 @@ class _TxnActionBtnState extends State<_TxnActionBtn> {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
@@ -1893,8 +1957,8 @@ class _MenuRowState extends State<_MenuRow> {
   Widget build(BuildContext context) {
     final currentColor = _hovered ? widget.activeColor : widget.color;
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Column(

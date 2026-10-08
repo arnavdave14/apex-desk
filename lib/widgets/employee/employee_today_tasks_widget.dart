@@ -1,16 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/impersonation_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../models/today_task_model.dart';
-import '../dashboard/dialogs/add_today_task_dialog.dart';
-import '../dashboard/task_workspace_overlay.dart';
+import '../../theme/app_colors.dart';
 import '../dashboard/desktop_scroll_propagator.dart';
-import 'package:project_office/utils/workspace_utils.dart';
+import '../dashboard/dialogs/add_today_task_dialog.dart';
+import '../dashboard/today_tasks_section.dart' show TodayTaskTab, TodayTaskTabButton;
+import '../tasks/task_date_navigator.dart';
+import '../tasks/task_row_item.dart';
 
-/// Employee Today's Tasks Widget — displays max 5 visible tasks with fixed card
-/// height, DesktopScrollPropagator for unhandled mouse wheel events, checkbox animation,
-/// strike-through text, priority chips, assignment badges, and context menu.
+/// Refined Enterprise Employee Today's Tasks Card — Visual & Architecture Upgrade
+///
+/// Phase 5 Implementation:
+/// - Compact Execution Command Center.
+/// - Canonical [TaskRowItem] and [TaskDateNavigator] integration.
+/// - Zero loud badges/pills (checkbox is primary status control, subtle 6px priority dot).
+/// - Lightweight text action "+ Add Task" and "Workspace →" (no filled button).
+/// - Integrated completion progress bar with smooth 350ms fill.
+/// - Bounded carry-over: maximum 3 overdue tasks displayed before "+X more overdue · Workspace".
+/// - Responsive layout (desktop, tablet, mobile) with safe scroll viewport and bottom fade.
 class EmployeeTodayTasksWidget extends ConsumerStatefulWidget {
   const EmployeeTodayTasksWidget({super.key});
 
@@ -20,498 +31,528 @@ class EmployeeTodayTasksWidget extends ConsumerStatefulWidget {
 }
 
 class _EmployeeTodayTasksWidgetState
-    extends ConsumerState<EmployeeTodayTasksWidget> {
+    extends ConsumerState<EmployeeTodayTasksWidget>
+    with SingleTickerProviderStateMixin {
   final _scrollController = ScrollController();
+  TodayTaskTab _selectedTab = TodayTaskTab.personal;
+  late final AnimationController _cardAnimCtrl;
+  late final Animation<double> _cardFadeAnim;
+  late final Animation<Offset> _cardSlideAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _cardAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _cardFadeAnim = CurvedAnimation(
+      parent: _cardAnimCtrl,
+      curve: Curves.easeOutCubic,
+    );
+    _cardSlideAnim = Tween<Offset>(
+      begin: const Offset(0, 0.02),
+      end: Offset.zero,
+    ).animate(_cardFadeAnim);
+
+    _cardAnimCtrl.forward();
+  }
 
   @override
   void dispose() {
+    _cardAnimCtrl.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final tasks = ref.watch(todayTasksProvider);
+    final rawTasks = ref.watch(todayTasksProvider);
+    final isLoading = ref.watch(todayTasksLoadingProvider);
+    final error = ref.watch(todayTasksErrorProvider);
+    final selectedDate = ref.watch(todayTasksSelectedDateProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final pendingCount = tasks
-        .where((t) => t.isPending || t.isInProgress)
-        .length;
+    final impersonation = ref.watch(impersonationProvider);
+    final currentUser = ref.watch(currentUserProvider).value;
+    final isImpersonating = impersonation.isImpersonating;
+    final currentEmployeeId = isImpersonating
+        ? (impersonation.impersonatedEmployeeId ?? '')
+        : (currentUser?.employeeId ?? currentUser?.uid ?? '');
 
-    return Container(
-      width: double.infinity,
-      height: 320,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.05)
-              : Colors.black.withValues(alpha: 0.05),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header ────────────────────────────────────────────────────────
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        LucideIcons.checkSquare,
-                        color: Color(0xFF6366F1),
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        "Today's Tasks",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                  ],
+    // Strict canonical task work date matching and identity scoping
+    // Privacy Rule: Personal tasks are strictly private to their creator.
+    // An employee must NEVER see Admin's personal tasks or other employees' personal tasks.
+    final tasks = rawTasks.where((t) {
+      if (t.taskDate != null) {
+        final match = t.taskDate!.year == selectedDate.year &&
+            t.taskDate!.month == selectedDate.month &&
+            t.taskDate!.day == selectedDate.day;
+        if (!match) return false;
+      } else {
+        final match = t.createdAt.year == selectedDate.year &&
+            t.createdAt.month == selectedDate.month &&
+            t.createdAt.day == selectedDate.day;
+        if (!match) return false;
+      }
+
+      if (_selectedTab == TodayTaskTab.personal) {
+        // Only show personal task if it belongs to this employee
+        if (!t.isPersonalTask) return false;
+        if (currentEmployeeId.isEmpty) return false;
+        final isOwnPersonal = t.createdBy == currentEmployeeId ||
+            (t.assignedTo == currentEmployeeId && t.assignedAt == null);
+        return isOwnPersonal;
+      } else {
+        // Delegated task: only show if assigned to this employee
+        if (t.isPersonalTask && t.assignedAt == null) return false;
+        if (currentEmployeeId.isEmpty) return false;
+        return t.assignedTo == currentEmployeeId;
+      }
+    }).toList();
+
+    final completedCount = tasks.where((t) => t.isCompleted).length;
+    final totalCount = tasks.length;
+    final progressPct = totalCount > 0 ? (completedCount / totalCount) : 0.0;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 600;
+
+        return FadeTransition(
+          opacity: _cardFadeAnim,
+          child: SlideTransition(
+            position: _cardSlideAnim,
+            child: Container(
+              width: double.infinity,
+              height: 380, // Fixed 380px height for 0, 1, 2, 5, 10+ tasks
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.cardDark : AppColors.cardLight,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : Colors.black.withValues(alpha: 0.05),
+                  width: 1,
                 ),
-              ),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      "$pendingCount Active",
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF6366F1),
-                      ),
-                    ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
                   ),
-                  const SizedBox(width: 10),
-                  InkWell(
-                    onTap: () => showAddTodayTaskDialog(context),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ── 1. Header Tier ───────────────────────────────────────
+                  _buildHeader(
+                    context: context,
+                    isDark: isDark,
+                    isMobile: isMobile,
+                    totalCount: totalCount,
+                    completedCount: completedCount,
+                    progressPct: progressPct,
+                    selectedTab: _selectedTab,
+                    onTabChanged: (tab) {
+                      if (_selectedTab != tab) {
+                        setState(() => _selectedTab = tab);
+                      }
+                    },
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  // ── 2. Scrollable Tasks List Viewport ───────────────────
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOut,
+                      switchOutCurve: Curves.easeIn,
+                      child: KeyedSubtree(
+                        key: ValueKey('emp_tasks_${_selectedTab.name}_${selectedDate.year}_${selectedDate.month}_${selectedDate.day}'),
+                        child: _buildBody(
+                          context: context,
+                          tasks: tasks,
+                          selectedDate: selectedDate,
+                          isLoading: isLoading,
+                          error: error,
+                          isDark: isDark,
+                          isMobile: isMobile,
+                          selectedTab: _selectedTab,
                         ),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.3),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: const [
-                          Icon(LucideIcons.plus, size: 14, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text(
-                            'Add Task',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 16),
+        );
+      },
+    );
+  }
 
-          // ── Task List ──────────────────────────────────────────────────────
-          if (tasks.isEmpty)
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+  /// Compact header combining Title, Date Navigation, Tabs, and Progress
+  Widget _buildHeader({
+    required BuildContext context,
+    required bool isDark,
+    required bool isMobile,
+    required int totalCount,
+    required int completedCount,
+    required double progressPct,
+    required TodayTaskTab selectedTab,
+    required ValueChanged<TodayTaskTab> onTabChanged,
+  }) {
+    final titleColor = isDark ? Colors.white : const Color(0xFF1E293B);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Top Row: Title on Left, Date Navigator + Add Task together on Right
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Title with accent icon
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  LucideIcons.listTodo,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  "Today's Tasks",
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: titleColor,
+                  ),
+                ),
+              ],
+            ),
+
+            const Spacer(),
+
+            // Compact Date Navigator Capsule Pill (Left of Add Task)
+            TaskDateNavigator(isDark: isDark),
+
+            const SizedBox(width: 8),
+
+            // Add Task Capsule Pill (Styled to match the Date Navigator!)
+            InkWell(
+              onTap: () => showAddTodayTaskDialog(context, isEmployeeMode: true),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      LucideIcons.checkSquare,
-                      size: 36,
-                      color: isDark ? Colors.white24 : Colors.black26,
+                      LucideIcons.plus,
+                      size: 13,
+                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(width: 5),
                     Text(
-                      'All caught up for today!',
+                      'Add Task',
                       style: TextStyle(
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white54 : Colors.black54,
+                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        letterSpacing: -0.1,
                       ),
                     ),
                   ],
                 ),
               ),
-            )
-          else
-            Expanded(
-              child: DesktopScrollPropagator(
-                childController: _scrollController,
-                child: RawScrollbar(
-                  controller: _scrollController,
-                  thumbColor: isDark ? Colors.white24 : Colors.black26,
-                  radius: const Radius.circular(4),
-                  thickness: 4,
-                  child: ListView.separated(
-                    controller: _scrollController,
-                    physics: const ClampingScrollPhysics(),
-                    itemCount: tasks.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 5),
-                    itemBuilder: (context, index) => _TaskRow(
-                      key: ValueKey(tasks[index].id),
-                      task: tasks[index],
-                      isDark: isDark,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-          // ── Footer ────────────────────────────────────────────────────────
-          if (tasks.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${tasks.length} total tasks',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? Colors.white38 : Colors.black45,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => showTaskWorkspace(context),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: Row(
-                      children: [
-                        Text(
-                          'View Workspace',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          LucideIcons.arrowRight,
-                          size: 13,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _TaskRow extends ConsumerStatefulWidget {
-  final TodayTask task;
-  final bool isDark;
-
-  const _TaskRow({super.key, required this.task, required this.isDark});
-
-  @override
-  ConsumerState<_TaskRow> createState() => _TaskRowState();
-}
-
-class _TaskRowState extends ConsumerState<_TaskRow> {
-  bool _isHovered = false;
-
-  void _confirmDelete() {
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Task'),
-        content: Text(
-          'Are you sure you want to delete "${widget.task.title}"?',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              ref.read(todayTasksProvider.notifier).deleteTask(widget.task.id);
-              Navigator.pop(ctx);
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-  }
 
-  @override
-  Widget build(BuildContext context) {
-    final task = widget.task;
-    final isDark = widget.isDark;
-    final isCompleted = task.isCompleted;
-    final isInProgress = task.isInProgress;
+        const SizedBox(height: 12),
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: _isHovered
-              ? (isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : const Color(0xFFF8FAFC))
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+        // Tabs Row: Personal Tasks | Assigned Tasks
+        _buildTabRow(
+          selectedTab: selectedTab,
+          onTabChanged: onTabChanged,
+          isDark: isDark,
         ),
-        child: Row(
+
+        const SizedBox(height: 12),
+
+        // Sub-Row: Integrated Progress Summary & 3px Track
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Checkbox
-            InkWell(
-              onTap: () => ref
-                  .read(todayTasksProvider.notifier)
-                  .toggleTaskStatus(task.id),
-              borderRadius: BorderRadius.circular(5),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: isCompleted
-                      ? const Color(0xFF10B981)
-                      : isInProgress
-                      ? const Color(0xFF6366F1).withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                    color: isCompleted
-                        ? const Color(0xFF10B981)
-                        : (isDark ? Colors.white30 : Colors.black26),
-                  ),
-                ),
-                child: isCompleted
-                    ? const Icon(
-                        LucideIcons.check,
-                        size: 12,
-                        color: Colors.white,
-                      )
-                    : isInProgress
-                    ? const Icon(
-                        LucideIcons.minus,
-                        size: 12,
-                        color: Color(0xFF6366F1),
-                      )
-                    : null,
+            Text(
+              '$completedCount of $totalCount completed',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: isDark
+                    ? AppColors.textSecondaryDark
+                    : AppColors.textSecondaryLight,
               ),
             ),
-            const SizedBox(width: 10),
-
-            // Title
-            Expanded(
-              child: AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isCompleted
-                      ? (isDark ? Colors.white38 : Colors.black38)
-                      : (isDark ? Colors.white : const Color(0xFF1E293B)),
-                  decoration: isCompleted
-                      ? TextDecoration.lineThrough
-                      : TextDecoration.none,
-                ),
-                child: Text(
-                  task.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+            Text(
+              '${(progressPct * 100).toInt()}%',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF6366F1),
               ),
             ),
-            const SizedBox(width: 6),
-
-            // Badge
-            _Badge(
-              text: task.priority,
-              bgColor: task.priorityColor.withValues(alpha: 0.1),
-              textColor: task.priorityColor,
-            ),
-            const SizedBox(width: 6),
-
-            // Context Menu
-            _TaskMenu(task: task, isDark: isDark, onDelete: _confirmDelete),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  final String text;
-  final Color bgColor;
-  final Color textColor;
-
-  const _Badge({
-    required this.text,
-    required this.bgColor,
-    required this.textColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: textColor,
-        ),
-      ),
-    );
-  }
-}
-
-class _TaskMenu extends ConsumerWidget {
-  final TodayTask task;
-  final bool isDark;
-  final VoidCallback onDelete;
-
-  const _TaskMenu({
-    required this.task,
-    required this.isDark,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(todayTasksProvider.notifier);
-
-    return PopupMenuButton<String>(
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        LucideIcons.moreVertical,
-        size: 15,
-        color: isDark ? Colors.white38 : Colors.black38,
-      ),
-      tooltip: 'Options',
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'edit',
-          child: Row(
-            children: [
-              const Icon(LucideIcons.edit2, size: 14),
-              const SizedBox(width: 8),
-              const Text('Edit', style: TextStyle(fontSize: 12)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'complete',
-          child: Row(
-            children: [
-              const Icon(
-                LucideIcons.checkCircle,
-                size: 14,
-                color: Color(0xFF10B981),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                task.isCompleted ? 'Mark Pending' : 'Mark Complete',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: [
-              const Icon(
-                LucideIcons.trash2,
-                size: 14,
-                color: Color(0xFFEF4444),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Delete',
-                style: TextStyle(fontSize: 12, color: Color(0xFFEF4444)),
-              ),
-            ],
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: Container(
+            height: 3,
+            width: double.infinity,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.05),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: progressPct),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, _) {
+                return FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: value.clamp(0.0, 1.0),
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                         colors: [Color(0xFF6366F1), Color(0xFF10B981)],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ],
-      onSelected: (v) {
-        if (v == 'edit') {
-          showAddTodayTaskDialog(context, editTask: task);
-        } else if (v == 'complete') {
-          notifier.toggleTaskStatus(task.id);
-        } else if (v == 'delete') {
-          onDelete();
-        }
-      },
+    );
+  }
+
+  /// Two text-based tabs: Personal Tasks & Assigned Tasks
+  Widget _buildTabRow({
+    required TodayTaskTab selectedTab,
+    required ValueChanged<TodayTaskTab> onTabChanged,
+    required bool isDark,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.start,
+      children: [
+        TodayTaskTabButton(
+          label: 'Personal Tasks',
+          isSelected: selectedTab == TodayTaskTab.personal,
+          isDark: isDark,
+          onTap: () => onTabChanged(TodayTaskTab.personal),
+        ),
+        const SizedBox(width: 24),
+        TodayTaskTabButton(
+          label: 'Assigned Tasks',
+          isSelected: selectedTab == TodayTaskTab.assigned,
+          isDark: isDark,
+          onTap: () => onTabChanged(TodayTaskTab.assigned),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBody({
+    required BuildContext context,
+    required List<TodayTask> tasks,
+    required DateTime selectedDate,
+    required bool isLoading,
+    required String? error,
+    required bool isDark,
+    required bool isMobile,
+    required TodayTaskTab selectedTab,
+  }) {
+    // ── A. Loading Skeleton ────────────────────────────────────────────────
+    if (isLoading && tasks.isEmpty) {
+      return const _TaskSkeletonLoading();
+    }
+
+    // ── B. Error State ─────────────────────────────────────────────────────
+    if (error != null && tasks.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              LucideIcons.alertCircle,
+              size: 28,
+              color: Colors.amber.shade600,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              error,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => ref.read(todayTasksProvider.notifier).refresh(),
+              icon: const Icon(LucideIcons.refreshCw, size: 11),
+              label: const Text('Retry', style: TextStyle(fontSize: 11.5)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // ── C. Empty State ─────────────────────────────────────────────────────
+    if (tasks.isEmpty) {
+      final emptyMessage = selectedTab == TodayTaskTab.personal
+          ? 'No personal tasks scheduled for this date.'
+          : 'No assigned tasks scheduled for this date.';
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  LucideIcons.checkCircle2,
+                  size: 22,
+                  color: Color(0xFF10B981),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'All caught up for today!',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white : const Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                emptyMessage,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDark ? Colors.white38 : Colors.black45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // ── D. Clean Unified Tasks List ─────────────────────────────────────────
+    return Stack(
+      children: [
+        DesktopScrollPropagator(
+          childController: _scrollController,
+          child: RawScrollbar(
+            controller: _scrollController,
+            thumbColor: isDark ? Colors.white24 : Colors.black26,
+            radius: const Radius.circular(4),
+            thickness: 2.5,
+            child: ListView.builder(
+              controller: _scrollController,
+              shrinkWrap: false,
+              padding: const EdgeInsets.only(top: 2, bottom: 4),
+              physics: const ClampingScrollPhysics(),
+              itemCount: tasks.length,
+              itemBuilder: (context, index) {
+                final task = tasks[index];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: TaskRowItem(
+                    key: ValueKey(task.id),
+                    task: task,
+                    isDark: isDark,
+                    isMobile: isMobile,
+                    isEmployeeView: true,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+
+        // Subtle gradient fade at the bottom to indicate more items without bisecting
+        if (tasks.length > 4)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 16,
+            child: IgnorePointer(
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      (isDark ? AppColors.cardDark : AppColors.cardLight)
+                          .withValues(alpha: 0.0),
+                      (isDark ? AppColors.cardDark : AppColors.cardLight),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Lightweight Skeleton Loading Placeholder
+class _TaskSkeletonLoading extends StatelessWidget {
+  const _TaskSkeletonLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04);
+
+    return Column(
+      children: List.generate(
+        4,
+        (index) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Container(
+            height: 38,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

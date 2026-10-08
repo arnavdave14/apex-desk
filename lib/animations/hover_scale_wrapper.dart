@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 class HoverScaleWrapper extends StatefulWidget {
   final Widget child;
@@ -46,8 +46,8 @@ class _HoverScaleWrapperState extends State<HoverScaleWrapper>
   @override
   Widget build(BuildContext context) {
     Widget content = MouseRegion(
-      onEnter: (_) => _controller.forward(),
-      onExit: (_) => _controller.reverse(),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _controller.forward(); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _controller.reverse(); }); },
       child: AnimatedBuilder(
         animation: _animation,
         builder: (context, child) {

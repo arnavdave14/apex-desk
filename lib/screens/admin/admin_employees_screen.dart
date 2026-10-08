@@ -6,11 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/premium/premium_search_field.dart';
-import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/premium/premium_data_table.dart';
-
-import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../widgets/dialogs/add_edit_employee_dialog.dart';
 import '../../providers/employees_provider.dart';
 
 export '../../providers/employees_provider.dart';
@@ -66,6 +64,11 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(employeesProvider.notifier).refresh();
+      }
+    });
     _checkTargetId();
   }
 
@@ -138,6 +141,14 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     final employees = ref.watch(employeesProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    bool isClockedIn(EmployeeModel e) {
+      return e.isClockedIn;
+    }
+
+    final activeCount = employees.where((e) => isClockedIn(e)).length;
+    final onLeaveCount = employees.where((e) => e.status == 'On Leave').length;
+    final inactiveCount = (employees.length - activeCount - onLeaveCount).clamp(0, employees.length);
+
     final filtered = employees.where((e) {
       final query = _search.trim().toLowerCase();
       final matchSearch = query.isEmpty ||
@@ -147,13 +158,18 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           e.designation.toLowerCase().contains(query) ||
           e.department.toLowerCase().contains(query);
       final matchDept = _filterDept == 'All' || e.department == _filterDept;
-      final matchStatus = _filterStatus == 'All' || e.status == _filterStatus;
+
+      bool matchStatus = true;
+      if (_filterStatus == 'Active') {
+        matchStatus = isClockedIn(e);
+      } else if (_filterStatus == 'On Leave') {
+        matchStatus = e.status == 'On Leave';
+      } else if (_filterStatus == 'Inactive') {
+        matchStatus = !isClockedIn(e) && e.status != 'On Leave';
+      }
+
       return matchSearch && matchDept && matchStatus;
     }).toList();
-
-    final activeCount = employees.where((e) => e.status == 'Active').length;
-    final onLeaveCount = employees.where((e) => e.status == 'On Leave').length;
-    final inactiveCount = employees.where((e) => e.status == 'Inactive').length;
 
     return Padding(
       padding: const EdgeInsets.all(24.0),
@@ -161,46 +177,41 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ── Header ────────────────────────────────────────────────────────
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isHeaderNarrow = constraints.maxWidth < 840;
+
+              final chips = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: [
+                  _filterChip('Active', activeCount, AppColors.success, isDark),
+                  _filterChip(
+                      'On Leave', onLeaveCount, AppColors.warning, isDark),
+                  _filterChip(
+                      'Inactive', inactiveCount, AppColors.error, isDark),
+                  _buildActionButton(
+                    label: 'Add Employee',
+                    icon: LucideIcons.userPlus,
+                    isDark: isDark,
+                    isPrimary: true,
+                    onTap: () => _showEmployeeDialog(context),
+                  ),
+                ],
+              );
+
+              if (isHeaderNarrow) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Employee Management',
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            _filterChip('Active', activeCount,
-                                AppColors.success, isDark),
-                            _filterChip('On Leave', onLeaveCount,
-                                AppColors.warning, isDark),
-                            _filterChip('Inactive', inactiveCount,
-                                AppColors.error, isDark),
-                            _buildActionButton(
-                              label: 'Add Employee',
-                              icon: LucideIcons.userPlus,
-                              isDark: isDark,
-                              isPrimary: true,
-                              onTap: () => _showEmployeeDialog(context),
-                            ),
-                          ],
-                        ),
-                      ],
+                    Text(
+                      'Employee Management',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -211,10 +222,44 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                                 : AppColors.textSecondaryLight,
                           ),
                     ),
+                    const SizedBox(height: 12),
+                    chips,
                   ],
-                ),
-              ),
-            ],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Employee Management',
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Manage your team members, roles, and departments.',
+                          style:
+                              Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.textSecondaryLight,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  chips,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 20),
 
@@ -229,11 +274,11 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                     PremiumSearchField(
                       hintText: 'Search employees...',
                       isDark: isDark,
-                      height: 44,
-                      borderRadius: 22,
+                      height: 38,
+                      borderRadius: 999,
                       onChanged: (v) => setState(() => _search = v),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -244,8 +289,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                             itemLabelBuilder: (v) => v,
                             onChanged: (v) => setState(() => _filterDept = v!),
                             isDark: isDark,
-                            height: 44,
-                            borderRadius: 12,
+                            height: 38,
+                            borderRadius: 999,
                             prefixIcon: LucideIcons.building2,
                           ),
                         ),
@@ -259,8 +304,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                             onChanged: (v) =>
                                 setState(() => _filterStatus = v!),
                             isDark: isDark,
-                            height: 44,
-                            borderRadius: 12,
+                            height: 38,
+                            borderRadius: 999,
                             prefixIcon: LucideIcons.filter,
                           ),
                         ),
@@ -281,15 +326,15 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                     child: PremiumSearchField(
                       hintText: 'Search employees...',
                       isDark: isDark,
-                      height: 44,
-                      borderRadius: 22,
+                      height: 38,
+                      borderRadius: 999,
                       onChanged: (v) => setState(() => _search = v),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   // Department Dropdown
                   SizedBox(
-                    width: 180,
+                    width: 155,
                     child: PremiumFilterDropdown<String>(
                       hint: 'Department',
                       value: _filterDept,
@@ -297,15 +342,15 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                       itemLabelBuilder: (v) => v,
                       onChanged: (v) => setState(() => _filterDept = v!),
                       isDark: isDark,
-                      height: 44,
-                      borderRadius: 12,
+                      height: 38,
+                      borderRadius: 999,
                       prefixIcon: LucideIcons.building2,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   // Status Dropdown
                   SizedBox(
-                    width: 140,
+                    width: 125,
                     child: PremiumFilterDropdown<String>(
                       hint: 'Status',
                       value: _filterStatus,
@@ -313,12 +358,12 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                       itemLabelBuilder: (v) => v,
                       onChanged: (v) => setState(() => _filterStatus = v!),
                       isDark: isDark,
-                      height: 44,
-                      borderRadius: 12,
+                      height: 38,
+                      borderRadius: 999,
                       prefixIcon: LucideIcons.filter,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   // Grid / List Segmented Toggle
                   _buildSegmentedViewToggle(isDark),
                 ],
@@ -332,8 +377,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             child: filtered.isEmpty
                 ? _buildEmpty(isDark)
                 : _isGridView
-                    ? _buildGrid(filtered, isDark)
-                    : _buildTable(filtered, isDark),
+                    ? _buildGrid(filtered, isDark, isClockedIn)
+                    : _buildTable(filtered, isDark, isClockedIn),
           ),
         ],
       ),
@@ -348,35 +393,36 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     bool isPrimary = false,
   }) {
     final primaryColor = const Color(0xFF6366F1);
-    final bgColor = primaryColor.withValues(alpha: 0.1);
-    final borderColor = primaryColor.withValues(alpha: 0.3);
+    final bgColor = primaryColor.withValues(alpha: isDark ? 0.08 : 0.05);
+    final borderColor = primaryColor.withValues(alpha: isDark ? 0.25 : 0.18);
     final textColor = primaryColor;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(18),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: 35,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: borderColor),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: borderColor, width: 1.0),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: textColor),
-              const SizedBox(width: 8),
+              Icon(icon, size: 15, color: textColor),
+              const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   color: textColor,
                   fontWeight: isPrimary ? FontWeight.w700 : FontWeight.w600,
-                  fontSize: 13.5,
+                  fontSize: 12.5,
                 ),
               ),
             ],
@@ -391,11 +437,12 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     final isSelected = _filterStatus == label;
 
     final bgColor = isSelected
-        ? color.withValues(alpha: isDark ? 0.22 : 0.14)
-        : color.withValues(alpha: isDark ? 0.08 : 0.06);
+        ? color.withValues(alpha: isDark ? 0.12 : 0.04)
+        : color.withValues(alpha: isDark ? 0.05 : 0.02);
 
-    final borderColor =
-        isSelected ? color : color.withValues(alpha: isDark ? 0.35 : 0.25);
+    final borderColor = isSelected
+        ? color.withValues(alpha: isDark ? 0.55 : 0.38)
+        : color.withValues(alpha: isDark ? 0.18 : 0.12);
 
     final textColor = isSelected
         ? (isDark ? Colors.white : color)
@@ -411,23 +458,24 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             _filterStatus = isSelected ? 'All' : label;
           });
         },
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(18),
         mouseCursor: SystemMouseCursors.click,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: 35,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(18),
             border:
-                Border.all(color: borderColor, width: isSelected ? 1.5 : 1.0),
+                Border.all(color: borderColor, width: 1.0),
             boxShadow: [
               if (isSelected)
                 BoxShadow(
-                  color: color.withValues(alpha: 0.18),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+                  color: color.withValues(alpha: 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
                 ),
             ],
           ),
@@ -435,24 +483,26 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: 6,
+                height: 6,
                 decoration: BoxDecoration(
                   color: dotColor,
                   shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 '$label: ',
                 style: TextStyle(
                   color: textColor,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 12.0,
+                  height: 1.15,
+                  leadingDistribution: TextLeadingDistribution.even,
                 ),
               ),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 250),
+                duration: const Duration(milliseconds: 200),
                 transitionBuilder: (child, anim) =>
                     ScaleTransition(scale: anim, child: child),
                 child: Text(
@@ -461,7 +511,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                   style: TextStyle(
                     color: textColor,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 12.0,
+                    height: 1.15,
+                    leadingDistribution: TextLeadingDistribution.even,
                   ),
                 ),
               ),
@@ -479,11 +531,11 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
     return Container(
-      height: 44,
-      padding: const EdgeInsets.all(4),
+      height: 38,
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: borderColor, width: 1.0),
       ),
       child: Row(
@@ -496,7 +548,7 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             onTap: () => setState(() => _isGridView = true),
             isDark: isDark,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 3),
           _buildSegmentButton(
             label: 'List',
             icon: LucideIcons.list,
@@ -516,8 +568,10 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
     required VoidCallback onTap,
     required bool isDark,
   }) {
-    final activeBgColor = const Color(0xFF6366F1);
-    final activeTextColor = Colors.white;
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    final activeBgColor = primaryColor.withValues(alpha: isDark ? 0.12 : 0.04);
+    final activeBorderColor = primaryColor.withValues(alpha: isDark ? 0.55 : 0.38);
+    final activeTextColor = isDark ? Colors.white : primaryColor;
     final inactiveTextColor =
         isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
@@ -528,16 +582,19 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
           decoration: BoxDecoration(
             color: isSelected ? activeBgColor : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(999),
+            border: isSelected
+                ? Border.all(color: activeBorderColor, width: 1.0)
+                : null,
             boxShadow: isSelected
                 ? [
                     BoxShadow(
-                      color: activeBgColor.withValues(alpha: 0.25),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+                      color: primaryColor.withValues(alpha: 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
                     ),
                   ]
                 : null,
@@ -547,14 +604,14 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
             children: [
               Icon(
                 icon,
-                size: 16,
+                size: 15,
                 color: isSelected ? activeTextColor : inactiveTextColor,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                   color: isSelected ? activeTextColor : inactiveTextColor,
                 ),
@@ -567,7 +624,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
   }
 
   // ── Employee Grid View ────────────────────────────────────────────────────
-  Widget _buildGrid(List<Employee> list, bool isDark) {
+  Widget _buildGrid(
+      List<Employee> list, bool isDark, bool Function(EmployeeModel) isClockedIn) {
     return GridView.builder(
       key: const ValueKey('grid_view'),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -584,6 +642,7 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           emp: emp,
           index: i,
           isDark: isDark,
+          isClockedIn: isClockedIn(emp),
           isDeleting: _deletingIds.contains(emp.id),
           onTap: () => context.push('/admin/employees/${emp.id}', extra: emp),
           onDelete: () => _confirmDelete(context, emp),
@@ -593,7 +652,8 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
   }
 
   // ── Employee Table View ───────────────────────────────────────────────────
-  Widget _buildTable(List<Employee> list, bool isDark) {
+  Widget _buildTable(
+      List<Employee> list, bool isDark, bool Function(EmployeeModel) isClockedIn) {
     final currencyFormat = NumberFormat.currency(symbol: '₹', decimalDigits: 0);
 
     return PremiumDataTable(
@@ -628,11 +688,16 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
         ),
       ],
       rows: list.map((emp) {
-        final statusColor = emp.status == 'Active'
+        final clockedIn = isClockedIn(emp);
+        final statusText = emp.status == 'On Leave'
+            ? 'On Leave'
+            : (clockedIn ? 'Active' : 'Inactive');
+
+        final statusColor = statusText == 'Active'
             ? AppColors.success
-            : emp.status == 'On Leave'
+            : statusText == 'On Leave'
                 ? AppColors.warning
-                : Colors.grey;
+                : AppColors.error;
 
         final isDeleting = _deletingIds.contains(emp.id);
 
@@ -762,7 +827,7 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      emp.status,
+                      statusText,
                       style: TextStyle(
                         color: statusColor,
                         fontSize: 11.5,
@@ -878,7 +943,7 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           'Are you sure you want to permanently delete ${emp.name} (${emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}'})?\n\nThis action will remove the employee and their associated records from PostgreSQL.',
     );
 
-    if (confirmed == true && mounted) {
+    if (confirmed == true && context.mounted) {
       setState(() => _deletingIds.add(emp.id));
       final messenger = ScaffoldMessenger.of(context);
 
@@ -915,336 +980,7 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
 
   // ── Add / Edit Employee Dialog ────────────────────────────────────────────
   void _showEmployeeDialog(BuildContext context, [Employee? existing]) {
-    final nameC = TextEditingController(text: existing?.name);
-    final emailC = TextEditingController(text: existing?.email);
-    final phoneC = TextEditingController(text: existing?.phone);
-    final designationC =
-        TextEditingController(text: existing?.designation ?? existing?.role);
-    final empIdC = TextEditingController(text: existing?.employeeId ?? '');
-    final passwordC = TextEditingController(text: '');
-    final salaryC = TextEditingController(
-      text: existing?.salary.toStringAsFixed(0),
-    );
-    String dept = existing?.department ?? 'Engineering';
-    String status = existing?.status ?? 'Active';
-    String? avatarId = existing?.avatarId;
-    final formKey = GlobalKey<FormState>();
-
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: SingleChildScrollView(
-            child: Container(
-              width: 520,
-              padding: const EdgeInsets.all(28),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF6366F1).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            existing == null
-                                ? LucideIcons.userPlus
-                                : LucideIcons.userCheck,
-                            color: const Color(0xFF6366F1),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          existing == null
-                              ? 'Add New Employee'
-                              : 'Edit Employee',
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: const Icon(LucideIcons.x, size: 18),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _dialogField(
-                              'Full Name', nameC, LucideIcons.user),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: _dialogField('Email', emailC, LucideIcons.mail,
-                              keyboardType: TextInputType.emailAddress),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _dialogField(
-                              'Employee ID', empIdC, LucideIcons.badge,
-                              enabled: existing == null),
-                        ),
-                        const SizedBox(width: 14),
-                        if (existing == null)
-                          Expanded(
-                            child: TextFormField(
-                              controller: passwordC,
-                              obscureText: true,
-                              validator: (v) => (v?.isEmpty ?? true)
-                                  ? 'Required'
-                                  : (v!.length < 6 ? 'Min 6 chars' : null),
-                              decoration: InputDecoration(
-                                labelText: 'Initial Password',
-                                prefixIcon:
-                                    const Icon(LucideIcons.lock, size: 18),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Expanded(
-                            child: _dialogField(
-                                'Phone', phoneC, LucideIcons.phone,
-                                required: false),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        if (existing == null)
-                          Expanded(
-                            child: _dialogField(
-                                'Phone', phoneC, LucideIcons.phone,
-                                required: false),
-                          )
-                        else
-                          Expanded(
-                            child: _dialogDropdown(
-                              'Status',
-                              _statuses.where((s) => s != 'All').toList(),
-                              status,
-                              (v) => setS(() => status = v!),
-                              LucideIcons.checkCircle,
-                            ),
-                          ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: _dialogField('Designation', designationC,
-                              LucideIcons.briefcase),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _dialogDropdown(
-                            'Department',
-                            _departments.where((d) => d != 'All').toList(),
-                            dept,
-                            (v) => setS(() => dept = v!),
-                            LucideIcons.building2,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: _dialogField(
-                            'Monthly Salary (₹)',
-                            salaryC,
-                            LucideIcons.dollarSign,
-                            keyboardType: TextInputType.number,
-                            required: true,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text('Cancel'),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () async {
-                              if (formKey.currentState?.validate() ?? false) {
-                                final messenger = ScaffoldMessenger.of(context);
-                                final navigator = Navigator.of(ctx);
-                                try {
-                                  if (existing == null) {
-                                    final auth =
-                                        ref.read(employeeServiceProvider);
-                                    await auth.createEmployee({
-                                      'name': nameC.text.trim(),
-                                      'email': emailC.text.trim(),
-                                      'employee_id': empIdC.text.trim(),
-                                      'department': dept,
-                                      'designation': designationC.text.trim(),
-                                      'password': passwordC.text,
-                                      'phone': phoneC.text.trim(),
-                                      'salary':
-                                          double.tryParse(salaryC.text) ?? 0.0,
-                                      'status': status,
-                                      'avatar_id': avatarId,
-                                    });
-                                    ref
-                                        .read(employeesProvider.notifier)
-                                        .refresh();
-                                  } else {
-                                    final emp = Employee(
-                                      id: existing.id,
-                                      employeeId: existing.employeeId,
-                                      name: nameC.text.trim(),
-                                      email: emailC.text.trim(),
-                                      phone: phoneC.text.trim(),
-                                      role: existing.role,
-                                      designation: designationC.text.trim(),
-                                      department: dept,
-                                      status: status,
-                                      passwordStatus: existing.passwordStatus,
-                                      joinDate: existing.joinDate,
-                                      salary:
-                                          double.tryParse(salaryC.text) ?? 0.0,
-                                      avatarId: avatarId,
-                                    );
-                                    await ref
-                                        .read(employeesProvider.notifier)
-                                        .updateEmployee(emp);
-                                  }
-                                  navigator.pop();
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(existing == null
-                                          ? 'Employee created successfully.'
-                                          : 'Employee updated successfully.'),
-                                      backgroundColor: Colors.green,
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                } catch (e) {
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(e
-                                          .toString()
-                                          .replaceAll('Exception: ', '')),
-                                      backgroundColor: Colors.red,
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                            icon: Icon(
-                              existing == null
-                                  ? LucideIcons.userPlus
-                                  : LucideIcons.check,
-                              size: 18,
-                            ),
-                            label: Text(
-                              existing == null
-                                  ? 'Add Employee'
-                                  : 'Save Changes',
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF4F46E5),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _dialogField(
-    String label,
-    TextEditingController c,
-    IconData icon, {
-    TextInputType? keyboardType,
-    bool required = true,
-    bool enabled = true,
-  }) {
-    return TextFormField(
-      controller: c,
-      keyboardType: keyboardType,
-      enabled: enabled,
-      validator:
-          required ? (v) => (v?.isEmpty ?? true) ? 'Required' : null : null,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, size: 18),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-      ),
-    );
-  }
-
-  Widget _dialogDropdown(
-    String label,
-    List<String> items,
-    String value,
-    void Function(String?) onChanged,
-    IconData icon,
-  ) {
-    return CustomOverlayDropdown<String>(
-      label: label,
-      value: value,
-      items: items,
-      itemLabel: (i) => i,
-      prefixIcon: icon,
-      isDark: Theme.of(context).brightness == Brightness.dark,
-      onChanged: onChanged,
-    );
+    showAddEditEmployeeDialog(context, existing: existing);
   }
 }
 
@@ -1256,6 +992,7 @@ class _AnimatedEmployeeCard extends StatefulWidget {
   final Employee emp;
   final int index;
   final bool isDark;
+  final bool isClockedIn;
   final bool isDeleting;
   final VoidCallback onTap;
   final VoidCallback onDelete;
@@ -1265,6 +1002,7 @@ class _AnimatedEmployeeCard extends StatefulWidget {
     required this.emp,
     required this.index,
     required this.isDark,
+    required this.isClockedIn,
     required this.isDeleting,
     required this.onTap,
     required this.onDelete,
@@ -1282,11 +1020,15 @@ class _AnimatedEmployeeCardState extends State<_AnimatedEmployeeCard> {
     final emp = widget.emp;
     final isDark = widget.isDark;
 
-    final statusColor = emp.status == 'Active'
+    final effectiveStatus = emp.status == 'On Leave'
+        ? 'On Leave'
+        : (widget.isClockedIn ? 'Active' : 'Inactive');
+
+    final statusColor = effectiveStatus == 'Active'
         ? AppColors.success
-        : emp.status == 'On Leave'
+        : effectiveStatus == 'On Leave'
             ? AppColors.warning
-            : Colors.grey;
+            : AppColors.error;
 
     final colors = _employeeAvatarGradient(emp.avatarId, emp.name);
 
@@ -1308,8 +1050,16 @@ class _AnimatedEmployeeCardState extends State<_AnimatedEmployeeCard> {
         );
       },
       child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+        onEnter: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = true);
+          });
+        },
+        onExit: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = false);
+          });
+        },
         cursor: SystemMouseCursors.click,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -1472,7 +1222,7 @@ class _AnimatedEmployeeCardState extends State<_AnimatedEmployeeCard> {
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
-                                    emp.status,
+                                    effectiveStatus,
                                     style: TextStyle(
                                       color: statusColor,
                                       fontSize: 10.5,
@@ -1609,9 +1359,11 @@ class _AnimatedEmployeeCardState extends State<_AnimatedEmployeeCard> {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              const Text(
-                                '92%',
-                                style: TextStyle(
+                              Text(
+                                emp.status == 'Inactive' || emp.attendancePercentage == null
+                                    ? '--'
+                                    : '${emp.attendancePercentage!.toStringAsFixed(0)}%',
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.success,
@@ -1632,9 +1384,11 @@ class _AnimatedEmployeeCardState extends State<_AnimatedEmployeeCard> {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              const Text(
-                                '18 / 20',
-                                style: TextStyle(
+                              Text(
+                                (emp.status == 'Inactive' || emp.presentDays == null || emp.totalWorkingDays == null)
+                                    ? '--'
+                                    : '${emp.presentDays! % 1 == 0 ? emp.presentDays!.toInt().toString() : emp.presentDays!.toString()} / ${emp.totalWorkingDays}',
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: Color(0xFF6366F1),

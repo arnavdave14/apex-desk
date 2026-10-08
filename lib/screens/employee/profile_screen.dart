@@ -1,13 +1,16 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart' show StateNotifierProvider;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
+import '../../services/api_config.dart';
 import '../../utils/form_validators.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
@@ -21,158 +24,150 @@ class ProfilePage extends ConsumerStatefulWidget {
 class _ProfilePageState extends ConsumerState<ProfilePage> {
   final _formKey = GlobalKey<FormState>();
 
-  StateNotifierProvider<ProfileNotifier, ProfileData> get _provider =>
-      widget.userRole.toLowerCase().contains('admin')
-          ? adminProfileProvider
-          : employeeProfileProvider;
-
   // Personal
-  late TextEditingController _nameCtrl;
-  late TextEditingController _emailCtrl;
-  late TextEditingController _phoneCtrl;
-  late TextEditingController _emergencyPhoneCtrl;
-  late TextEditingController _addressCtrl;
-  late TextEditingController _bioCtrl;
-
-  // Professional
-  late TextEditingController _positionCtrl;
-  late TextEditingController _departmentCtrl;
-  late TextEditingController _employeeIdCtrl;
-  late TextEditingController _joiningDateCtrl;
-
-  // Financial & KYC
-  late TextEditingController _panCtrl;
-  late TextEditingController _aadhaarCtrl;
-  late TextEditingController _bankAccountCtrl;
-  late TextEditingController _ifscCtrl;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _dobCtrl;
+  late final TextEditingController _aboutCtrl;
 
   // Social Links
-  late TextEditingController _twitterCtrl;
-  late TextEditingController _instagramCtrl;
-  late TextEditingController _linkedInCtrl;
-  late TextEditingController _githubCtrl;
+  late final TextEditingController _linkedInCtrl;
+  late final TextEditingController _githubCtrl;
+  late final TextEditingController _instagramCtrl;
 
   // Skills
   List<String> _skills = [];
   final TextEditingController _skillInputCtrl = TextEditingController();
 
-  // Security / Password
-  final TextEditingController _currentPasswordCtrl = TextEditingController();
-  final TextEditingController _newPasswordCtrl = TextEditingController();
-  final TextEditingController _confirmPasswordCtrl = TextEditingController();
-
-  Uint8List? _imageBytes;
-  String? _imagePath;
-
-  bool _hasUnsavedChanges = false;
+  bool _isInitialized = false;
   bool _isSaving = false;
-  int _selectedTab = 0; // 0: Personal, 1: Professional, 2: Financial, 3: Skills & Social, 4: Security
+  bool _isUploadingPhoto = false;
 
   @override
   void initState() {
     super.initState();
-    final profile = ref.read(_provider);
-    final currentUser = ref.read(currentUserProvider).asData?.value;
+    _nameCtrl = TextEditingController();
+    _phoneCtrl = TextEditingController();
+    _dobCtrl = TextEditingController();
+    _aboutCtrl = TextEditingController();
 
-    final initialName =
-        (currentUser != null && currentUser.name.trim().isNotEmpty)
-            ? currentUser.name.trim()
-            : profile.name;
-    final initialEmail =
-        (currentUser != null && currentUser.email.trim().isNotEmpty)
-            ? currentUser.email.trim()
-            : profile.email;
+    _linkedInCtrl = TextEditingController();
+    _githubCtrl = TextEditingController();
+    _instagramCtrl = TextEditingController();
 
-    _nameCtrl = TextEditingController(text: initialName);
-    _emailCtrl = TextEditingController(text: initialEmail);
-    _phoneCtrl = TextEditingController(text: profile.phone);
-    _emergencyPhoneCtrl = TextEditingController(text: profile.emergencyPhone);
-    _addressCtrl = TextEditingController(text: profile.address);
-    _bioCtrl = TextEditingController(text: profile.bio);
-
-    _positionCtrl = TextEditingController(text: profile.position);
-    _departmentCtrl = TextEditingController(text: profile.department);
-    _employeeIdCtrl = TextEditingController(text: profile.employeeId);
-    _joiningDateCtrl = TextEditingController(text: profile.joiningDate);
-
-    _panCtrl = TextEditingController(text: profile.pan);
-    _aadhaarCtrl = TextEditingController(text: profile.aadhaar);
-    _bankAccountCtrl = TextEditingController(text: profile.bankAccount);
-    _ifscCtrl = TextEditingController(text: profile.ifsc);
-
-    _twitterCtrl =
-        TextEditingController(text: profile.socialLinks['twitter'] ?? '');
-    _instagramCtrl =
-        TextEditingController(text: profile.socialLinks['instagram'] ?? '');
-    _linkedInCtrl =
-        TextEditingController(text: profile.socialLinks['linkedin'] ?? '');
-    _githubCtrl =
-        TextEditingController(text: profile.socialLinks['github'] ?? '');
-
-    _skills = List.from(profile.skills);
-    _imagePath = profile.imagePath;
-    _imageBytes = profile.imageBytes;
-
-    void markUnsaved() {
-      if (!_hasUnsavedChanges) setState(() => _hasUnsavedChanges = true);
+    // Listeners to update dirty state
+    void onFieldChanged() {
+      if (mounted) setState(() {});
     }
 
-    _nameCtrl.addListener(markUnsaved);
-    _emailCtrl.addListener(markUnsaved);
-    _phoneCtrl.addListener(markUnsaved);
-    _emergencyPhoneCtrl.addListener(markUnsaved);
-    _addressCtrl.addListener(markUnsaved);
-    _bioCtrl.addListener(markUnsaved);
-    _positionCtrl.addListener(markUnsaved);
-    _departmentCtrl.addListener(markUnsaved);
-    _employeeIdCtrl.addListener(markUnsaved);
-    _joiningDateCtrl.addListener(markUnsaved);
-    _panCtrl.addListener(markUnsaved);
-    _aadhaarCtrl.addListener(markUnsaved);
-    _bankAccountCtrl.addListener(markUnsaved);
-    _ifscCtrl.addListener(markUnsaved);
-    _twitterCtrl.addListener(markUnsaved);
-    _instagramCtrl.addListener(markUnsaved);
-    _linkedInCtrl.addListener(markUnsaved);
-    _githubCtrl.addListener(markUnsaved);
+    _nameCtrl.addListener(onFieldChanged);
+    _phoneCtrl.addListener(onFieldChanged);
+    _dobCtrl.addListener(onFieldChanged);
+    _aboutCtrl.addListener(onFieldChanged);
+    _linkedInCtrl.addListener(onFieldChanged);
+    _githubCtrl.addListener(onFieldChanged);
+    _instagramCtrl.addListener(onFieldChanged);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(currentUserProvider.notifier).fetchCurrentUser(silent: true);
+    });
+  }
+
+  void _initFromUser(UserModel user) {
+    _nameCtrl.text = user.name;
+    _phoneCtrl.text = user.phone ?? '';
+    _dobCtrl.text = user.dob ?? '';
+    _aboutCtrl.text = user.about ?? '';
+    _linkedInCtrl.text = user.socialLinkedin ?? '';
+    _githubCtrl.text = user.socialGithub ?? '';
+    _instagramCtrl.text = user.socialInstagram ?? '';
+    _skills = List<String>.from(user.skills);
+    _isInitialized = true;
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _emailCtrl.dispose();
     _phoneCtrl.dispose();
-    _emergencyPhoneCtrl.dispose();
-    _addressCtrl.dispose();
-    _bioCtrl.dispose();
-    _positionCtrl.dispose();
-    _departmentCtrl.dispose();
-    _employeeIdCtrl.dispose();
-    _joiningDateCtrl.dispose();
-    _panCtrl.dispose();
-    _aadhaarCtrl.dispose();
-    _bankAccountCtrl.dispose();
-    _ifscCtrl.dispose();
-    _twitterCtrl.dispose();
-    _instagramCtrl.dispose();
+    _dobCtrl.dispose();
+    _aboutCtrl.dispose();
     _linkedInCtrl.dispose();
     _githubCtrl.dispose();
+    _instagramCtrl.dispose();
     _skillInputCtrl.dispose();
-    _currentPasswordCtrl.dispose();
-    _newPasswordCtrl.dispose();
-    _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
-    final result = await FilePicker.pickFiles(type: FileType.image);
-    if (result != null && result.files.isNotEmpty) {
-      final file = result.files.first;
-      setState(() {
-        _imageBytes = file.bytes;
-        _imagePath = file.path;
-        _hasUnsavedChanges = true;
-      });
+  bool _hasUnsavedChanges(UserModel? user) {
+    if (user == null || !_isInitialized) return false;
+    if (_nameCtrl.text.trim() != user.name.trim()) return true;
+    if (_phoneCtrl.text.trim() != (user.phone ?? '').trim()) return true;
+    if (_dobCtrl.text.trim() != (user.dob ?? '').trim()) return true;
+    if (_aboutCtrl.text.trim() != (user.about ?? '').trim()) return true;
+    if (_linkedInCtrl.text.trim() != (user.socialLinkedin ?? '').trim()) {
+      return true;
+    }
+    if (_githubCtrl.text.trim() != (user.socialGithub ?? '').trim()) {
+      return true;
+    }
+    if (_instagramCtrl.text.trim() != (user.socialInstagram ?? '').trim()) {
+      return true;
+    }
+    if (!listEquals(_skills, user.skills)) return true;
+    return false;
+  }
+
+  void _discardChanges(UserModel user) {
+    _initFromUser(user);
+    setState(() {});
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      );
+      if (result.isNotEmpty) {
+        final file = result.first;
+        final bytes = await file.readAsBytes();
+        setState(() => _isUploadingPhoto = true);
+
+        final authService = ref.read(authServiceProvider);
+        final updatedUser = await authService.uploadProfileAvatar(
+          bytes: bytes,
+          filePath: file.path,
+          filename: file.name,
+        );
+
+        ref.read(currentUserProvider.notifier).updateUserLocally(updatedUser);
+
+        if (mounted) {
+          setState(() => _isUploadingPhoto = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Row(
+                children: [
+                  Icon(LucideIcons.checkCircle2, color: Colors.white, size: 20),
+                  SizedBox(width: 10),
+                  Text('Profile photo updated successfully!'),
+                ],
+              ),
+              backgroundColor: Color(0xFF10B981),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploadingPhoto = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
     }
   }
 
@@ -189,172 +184,522 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
     setState(() => _isSaving = true);
 
-    final updated = ProfileData(
-      name: _nameCtrl.text.trim(),
-      email: _emailCtrl.text.trim(),
-      phone: _phoneCtrl.text.trim(),
-      emergencyPhone: _emergencyPhoneCtrl.text.trim(),
-      address: _addressCtrl.text.trim(),
-      position: _positionCtrl.text.trim(),
-      department: _departmentCtrl.text.trim(),
-      employeeId: _employeeIdCtrl.text.trim(),
-      joiningDate: _joiningDateCtrl.text.trim(),
-      bio: _bioCtrl.text.trim(),
-      pan: _panCtrl.text.trim().toUpperCase(),
-      aadhaar: _aadhaarCtrl.text.trim(),
-      bankAccount: _bankAccountCtrl.text.trim(),
-      ifsc: _ifscCtrl.text.trim().toUpperCase(),
-      imagePath: _imagePath,
-      imageBytes: _imageBytes,
-      skills: _skills,
-      socialLinks: {
-        'twitter': _twitterCtrl.text.trim(),
-        'instagram': _instagramCtrl.text.trim(),
-        'linkedin': _linkedInCtrl.text.trim(),
-        'github': _githubCtrl.text.trim(),
+    try {
+      final authService = ref.read(authServiceProvider);
+      final updatedUser = await authService.updateEmployeeProfile(
+        name: _nameCtrl.text.trim(),
+        phone: _phoneCtrl.text.trim(),
+        about: _aboutCtrl.text.trim(),
+        dob: _dobCtrl.text.trim(),
+        skills: _skills,
+        socialLinkedin: _linkedInCtrl.text.trim(),
+        socialGithub: _githubCtrl.text.trim(),
+        socialInstagram: _instagramCtrl.text.trim(),
+      );
+
+      ref.read(currentUserProvider.notifier).updateUserLocally(updatedUser);
+      ref.read(employeeProfileProvider.notifier).updateProfile(
+            ProfileData(
+              name: updatedUser.name,
+              email: updatedUser.email,
+              phone: updatedUser.phone ?? '',
+              position: updatedUser.designation ?? '',
+              bio: updatedUser.about ?? '',
+              department: updatedUser.department ?? '',
+              employeeId: updatedUser.employeeId ?? '',
+              joiningDate: updatedUser.joiningDate ?? '',
+              skills: updatedUser.skills,
+              socialLinks: {
+                'linkedin': updatedUser.socialLinkedin ?? '',
+                'github': updatedUser.socialGithub ?? '',
+                'instagram': updatedUser.socialInstagram ?? '',
+              },
+            ),
+          );
+
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _initFromUser(updatedUser);
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(LucideIcons.checkCircle2, color: Colors.white, size: 20),
+                SizedBox(width: 10),
+                Text('Profile changes saved successfully!'),
+              ],
+            ),
+            backgroundColor: Color(0xFF10B981),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _pickDateOfBirth() async {
+    DateTime initialDate = DateTime(1998, 1, 1);
+    if (_dobCtrl.text.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(_dobCtrl.text.trim());
+      if (parsed != null) initialDate = parsed;
+    }
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(1950),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: isDark
+                ? const ColorScheme.dark(
+                    primary: Color(0xFF6366F1),
+                    surface: Color(0xFF1E293B),
+                  )
+                : const ColorScheme.light(
+                    primary: Color(0xFF6366F1),
+                    surface: Colors.white,
+                  ),
+          ),
+          child: child!,
+        );
       },
     );
-
-    await Future.delayed(const Duration(milliseconds: 600));
-    ref.read(_provider.notifier).updateProfile(updated);
-
-    if (mounted) {
+    if (picked != null) {
       setState(() {
-        _isSaving = false;
-        _hasUnsavedChanges = false;
+        _dobCtrl.text = DateFormat('dd MMM yyyy').format(picked);
       });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(
-            children: [
-              Icon(LucideIcons.checkCircle2, color: Colors.white, size: 20),
-              SizedBox(width: 10),
-              Text('Profile changes saved successfully!'),
-            ],
-          ),
-          backgroundColor: Color(0xFF10B981),
-        ),
-      );
     }
+  }
+
+  Future<void> _launchUrl(String? urlStr) async {
+    if (urlStr == null || urlStr.trim().isEmpty) return;
+    var raw = urlStr.trim();
+    if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
+      raw = 'https://$raw';
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  void _showChangePasswordDialog() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currPassCtrl = TextEditingController();
+    final newPassCtrl = TextEditingController();
+    final confirmPassCtrl = TextEditingController();
+    final dialogFormKey = GlobalKey<FormState>();
+    bool isUpdating = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+              contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+              actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(
+                      LucideIcons.keyRound,
+                      color: Color(0xFF6366F1),
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'Change Password',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 380,
+                child: Form(
+                  key: dialogFormKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Update your account password. All other active sessions will be revoked for security.',
+                        style: TextStyle(
+                          fontSize: 12.0,
+                          height: 1.35,
+                          color:
+                              isDark ? Colors.white60 : const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      _buildDialogField(
+                        label: 'Current Password *',
+                        controller: currPassCtrl,
+                        icon: LucideIcons.lock,
+                        obscureText: true,
+                        validator: (v) => v == null || v.isEmpty
+                            ? 'Current password is required'
+                            : null,
+                        isDark: isDark,
+                      ),
+                      const SizedBox(height: 10),
+                      _buildDialogField(
+                        label: 'New Password * (Min 6 chars)',
+                        controller: newPassCtrl,
+                        icon: LucideIcons.key,
+                        obscureText: true,
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'New password is required';
+                          }
+                          if (v.length < 6) {
+                            return 'Must be at least 6 characters';
+                          }
+                          return null;
+                        },
+                        isDark: isDark,
+                      ),
+                      const SizedBox(height: 10),
+                      _buildDialogField(
+                        label: 'Confirm New Password *',
+                        controller: confirmPassCtrl,
+                        icon: LucideIcons.key,
+                        obscureText: true,
+                        validator: (v) {
+                          if (v != newPassCtrl.text) {
+                            return 'Passwords do not match';
+                          }
+                          return null;
+                        },
+                        isDark: isDark,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isUpdating ? null : () => Navigator.of(ctx).pop(),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: const Text('Cancel'),
+                ),
+                OutlinedButton(
+                  onPressed: isUpdating
+                      ? null
+                      : () async {
+                          if (!dialogFormKey.currentState!.validate()) return;
+                          setDialogState(() => isUpdating = true);
+                          final messenger = ScaffoldMessenger.of(context);
+
+                          try {
+                            final authService = ref.read(authServiceProvider);
+                            await authService.changeEmployeePassword(
+                              currentPassword: currPassCtrl.text,
+                              newPassword: newPassCtrl.text,
+                            );
+
+                            await ref
+                                .read(currentUserProvider.notifier)
+                                .fetchCurrentUser(silent: true);
+
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.checkCircle2,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    SizedBox(width: 10),
+                                    Text('Password updated successfully!'),
+                                  ],
+                                ),
+                                backgroundColor: Color(0xFF10B981),
+                              ),
+                            );
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isUpdating = false);
+                            }
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  e.toString().replaceAll('Exception: ', ''),
+                                ),
+                                backgroundColor: const Color(0xFFEF4444),
+                              ),
+                            );
+                          }
+                        },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF6366F1),
+                    backgroundColor: Colors.transparent,
+                    side: const BorderSide(
+                      color: Color(0xFF6366F1),
+                      width: 1.2,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 9,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: isUpdating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF6366F1),
+                          ),
+                        )
+                      : const Text('Update Password'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentUserAsync = ref.watch(currentUserProvider);
+    final user = currentUserAsync.asData?.value;
+
+    if (!_isInitialized && user != null) {
+      _initFromUser(user);
+    }
+
+    if (user == null && currentUserAsync.isLoading) {
+      return Scaffold(
+        backgroundColor:
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        body: const Center(
+          child: CircularProgressIndicator(color: Color(0xFF6366F1)),
+        ),
+      );
+    }
+
+    final isDirty = _hasUnsavedChanges(user);
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeaderBanner(isDark),
-              const SizedBox(height: 24),
-              _buildTabSelector(isDark),
-              const SizedBox(height: 24),
-              _buildTabContent(isDark),
-              const SizedBox(height: 80),
-            ],
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. Profile Header
+                  _buildHeaderBanner(user, isDark),
+                  const SizedBox(height: 24),
+
+                  // Action Bar (Save / Discard) if changes exist
+                  if (isDirty) ...[
+                    _buildDirtyActionBar(user!, isDark),
+                    const SizedBox(height: 20),
+                  ],
+
+                  // 2. Main Profile Content (Single Page with visual group headings)
+                  _buildProfileContainer(user, isDark),
+                  const SizedBox(height: 48),
+                ],
+              ),
+            ),
           ),
         ),
       ),
-      bottomSheet: _hasUnsavedChanges ? _buildUnsavedFloatingBar() : null,
     );
   }
 
-  Widget _buildHeaderBanner(bool isDark) {
+  // ── HEADER BANNER ──────────────────────────────────────────────────────────
+
+  Widget _buildHeaderBanner(UserModel? user, bool isDark) {
+    final avatarUrl = user?.profileImageUrl;
+    final displayName =
+        _nameCtrl.text.isNotEmpty ? _nameCtrl.text : (user?.name ?? 'Employee');
+    final position =
+        user?.designation?.isNotEmpty == true ? user!.designation! : 'Staff';
+    final department =
+        user?.department?.isNotEmpty == true ? user!.department! : 'General';
+    final empId = user?.employeeId?.isNotEmpty == true
+        ? user!.employeeId!
+        : (user != null ? 'EMP-${user.uid}' : '—');
+    final email = user?.email ?? '';
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: isDark
-              ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
-              : [Colors.white, const Color(0xFFF1F5F9)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border.all(
           color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // Avatar + Hover Camera Overlay
           Stack(
             children: [
-              CircleAvatar(
-                radius: 44,
-                backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
-                backgroundImage: _imageBytes != null
-                    ? MemoryImage(_imageBytes!)
-                    : null,
-                child: _imageBytes == null
-                    ? Text(
-                        _nameCtrl.text.isNotEmpty
-                            ? _nameCtrl.text[0].toUpperCase()
-                            : 'E',
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF6366F1),
-                        ),
-                      )
-                    : null,
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                    width: 2.5,
+                  ),
+                ),
+                child: CircleAvatar(
+                  radius: 46,
+                  backgroundColor:
+                      const Color(0xFF6366F1).withValues(alpha: 0.15),
+                  backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty
+                      ? NetworkImage(
+                          avatarUrl.startsWith('http')
+                              ? avatarUrl
+                              : '${ApiConfig.baseUrl}$avatarUrl',
+                        )
+                      : null,
+                  child: avatarUrl == null || avatarUrl.isEmpty
+                      ? Text(
+                          displayName.isNotEmpty
+                              ? displayName[0].toUpperCase()
+                              : 'E',
+                          style: const TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF6366F1),
+                          ),
+                        )
+                      : null,
+                ),
               ),
               Positioned(
-                bottom: 0,
-                right: 0,
-                child: GestureDetector(
-                  onTap: _pickImage,
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF6366F1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      LucideIcons.camera,
-                      size: 16,
-                      color: Colors.white,
+                bottom: 2,
+                right: 2,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: _isUploadingPhoto ? null : _pickAndUploadAvatar,
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF6366F1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: _isUploadingPhoto
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              LucideIcons.camera,
+                              size: 15,
+                              color: Colors.white,
+                            ),
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 20),
+          const SizedBox(width: 24),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 6,
                   children: [
                     Text(
-                      _nameCtrl.text,
+                      displayName,
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : const Color(0xFF0F172A),
                       ),
                     ),
-                    const SizedBox(width: 12),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.4)),
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                        ),
                       ),
                       child: Text(
                         widget.userRole,
@@ -367,36 +712,59 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
-                  '${_positionCtrl.text} • ${_departmentCtrl.text}',
+                  '$position • $department',
                   style: TextStyle(
                     fontSize: 14,
+                    fontWeight: FontWeight.w500,
                     color: isDark ? Colors.white70 : const Color(0xFF64748B),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 18,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(LucideIcons.mail, size: 14, color: isDark ? Colors.white54 : Colors.black45),
-                    const SizedBox(width: 6),
-                    Text(
-                      _emailCtrl.text,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDark ? Colors.white60 : const Color(0xFF475569),
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.mail,
+                          size: 14,
+                          color: isDark ? Colors.white54 : Colors.black45,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          email,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark
+                                ? Colors.white60
+                                : const Color(0xFF475569),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 16),
-                    Icon(LucideIcons.badgeCheck, size: 14, color: const Color(0xFF10B981)),
-                    const SizedBox(width: 4),
-                    Text(
-                      'ID: ${_employeeIdCtrl.text}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF10B981),
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          LucideIcons.badgeCheck,
+                          size: 14,
+                          color: Color(0xFF10B981),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'ID: $empId',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF10B981),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -408,439 +776,78 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     );
   }
 
-  Widget _buildTabSelector(bool isDark) {
-    final tabs = [
-      {'label': 'Personal Info', 'icon': LucideIcons.user},
-      {'label': 'Job & Role', 'icon': LucideIcons.briefcase},
-      {'label': 'KYC & Banking', 'icon': LucideIcons.creditCard},
-      {'label': 'Skills & Social', 'icon': LucideIcons.code},
-      {'label': 'Security', 'icon': LucideIcons.shieldCheck},
-    ];
+  // ── DIRTY ACTION BAR ───────────────────────────────────────────────────────
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+  Widget _buildDirtyActionBar(UserModel user, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEEF2FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+        ),
+      ),
       child: Row(
-        children: List.generate(tabs.length, (index) {
-          final isSelected = _selectedTab == index;
-          return Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ChoiceChip(
-              avatar: Icon(
-                tabs[index]['icon'] as IconData,
-                size: 16,
-                color: isSelected
-                    ? Colors.white
-                    : (isDark ? Colors.white60 : const Color(0xFF64748B)),
-              ),
-              label: Text(
-                tabs[index]['label'] as String,
-                style: TextStyle(
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                  color: isSelected
-                      ? Colors.white
-                      : (isDark ? Colors.white70 : const Color(0xFF334155)),
-                ),
-              ),
-              selected: isSelected,
-              selectedColor: const Color(0xFF6366F1),
-              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-              onSelected: (val) {
-                if (val) setState(() => _selectedTab = index);
-              },
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: isSelected
-                      ? const Color(0xFF6366F1)
-                      : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                ),
+        children: [
+          const Icon(
+            LucideIcons.alertCircle,
+            color: Color(0xFF6366F1),
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'You have unsaved changes in your profile.',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: isDark ? Colors.white : const Color(0xFF1E1B4B),
               ),
             ),
-          );
-        }),
+          ),
+          OutlinedButton(
+            onPressed: _isSaving ? null : () => _discardChanges(user),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text('Discard'),
+          ),
+          const SizedBox(width: 10),
+          ElevatedButton(
+            onPressed: _isSaving ? null : _saveChanges,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: _isSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Save Changes'),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildTabContent(bool isDark) {
-    switch (_selectedTab) {
-      case 0:
-        return _buildPersonalTab(isDark);
-      case 1:
-        return _buildJobTab(isDark);
-      case 2:
-        return _buildKycTab(isDark);
-      case 3:
-        return _buildSkillsTab(isDark);
-      case 4:
-        return _buildSecurityTab(isDark);
-      default:
-        return const SizedBox.shrink();
-    }
-  }
+  // ── MAIN PROFILE CONTAINER ─────────────────────────────────────────────────
 
-  // ── TAB 1: Personal Info ───────────────────────────────────────────────────
-
-  Widget _buildPersonalTab(bool isDark) {
-    return _buildCardSection(
-      title: 'Personal Information',
-      subtitle: 'Manage your contact details and bio',
-      isDark: isDark,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Full Name *',
-                controller: _nameCtrl,
-                icon: LucideIcons.user,
-                validator: FormValidators.validateName,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Email Address *',
-                controller: _emailCtrl,
-                icon: LucideIcons.mail,
-                validator: FormValidators.validateEmail,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Phone Number (RegExp Validated) *',
-                controller: _phoneCtrl,
-                icon: LucideIcons.phone,
-                validator: FormValidators.validatePhone,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Emergency Phone',
-                controller: _emergencyPhoneCtrl,
-                icon: LucideIcons.phoneCall,
-                validator: FormValidators.validatePhone,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _buildValidatedField(
-          label: 'Residential Address',
-          controller: _addressCtrl,
-          icon: LucideIcons.mapPin,
-          maxLines: 2,
-          isDark: isDark,
-        ),
-        const SizedBox(height: 16),
-        _buildValidatedField(
-          label: 'About / Professional Bio',
-          controller: _bioCtrl,
-          icon: LucideIcons.fileText,
-          maxLines: 3,
-          isDark: isDark,
-        ),
-      ],
-    );
-  }
-
-  // ── TAB 2: Job & Role ──────────────────────────────────────────────────────
-
-  Widget _buildJobTab(bool isDark) {
-    return _buildCardSection(
-      title: 'Job & Employment Details',
-      subtitle: 'Your designation, department, and ID details',
-      isDark: isDark,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Employee ID',
-                controller: _employeeIdCtrl,
-                icon: LucideIcons.badgeCheck,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Designation / Title',
-                controller: _positionCtrl,
-                icon: LucideIcons.briefcase,
-                validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Department',
-                controller: _departmentCtrl,
-                icon: LucideIcons.building,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Date of Joining',
-                controller: _joiningDateCtrl,
-                icon: LucideIcons.calendar,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── TAB 3: KYC & Financial ────────────────────────────────────────────────
-
-  Widget _buildKycTab(bool isDark) {
-    return _buildCardSection(
-      title: 'KYC & Financial Information',
-      subtitle: 'Bank account, PAN, and Aadhaar validation',
-      isDark: isDark,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'PAN Card Number (RegExp: ABCDE1234F)',
-                controller: _panCtrl,
-                icon: LucideIcons.creditCard,
-                validator: FormValidators.validatePan,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Aadhaar Number (RegExp: 12 Digits)',
-                controller: _aadhaarCtrl,
-                icon: LucideIcons.shieldAlert,
-                validator: FormValidators.validateAadhaar,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Bank Account Number (RegExp: 9-18 Digits)',
-                controller: _bankAccountCtrl,
-                icon: LucideIcons.landmark,
-                validator: FormValidators.validateBankAccount,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'IFSC Code (RegExp: SBIN0001234)',
-                controller: _ifscCtrl,
-                icon: LucideIcons.building2,
-                validator: FormValidators.validateIfsc,
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── TAB 4: Skills & Social ─────────────────────────────────────────────────
-
-  Widget _buildSkillsTab(bool isDark) {
-    return Column(
-      children: [
-        _buildCardSection(
-          title: 'Technical Skills & Expertise',
-          subtitle: 'Add or remove your core skills',
-          isDark: isDark,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _skillInputCtrl,
-                    decoration: InputDecoration(
-                      hintText: 'Enter skill (e.g. Flutter, SQLite, Python)',
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onSubmitted: (val) {
-                      if (val.trim().isNotEmpty && !_skills.contains(val.trim())) {
-                        setState(() {
-                          _skills.add(val.trim());
-                          _skillInputCtrl.clear();
-                          _hasUnsavedChanges = true;
-                        });
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    final val = _skillInputCtrl.text.trim();
-                    if (val.isNotEmpty && !_skills.contains(val)) {
-                      setState(() {
-                        _skills.add(val);
-                        _skillInputCtrl.clear();
-                        _hasUnsavedChanges = true;
-                      });
-                    }
-                  },
-                  icon: const Icon(LucideIcons.plus, size: 18),
-                  label: const Text('Add Skill'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _skills.map((skill) {
-                return Chip(
-                  label: Text(skill),
-                  deleteIcon: const Icon(LucideIcons.x, size: 14),
-                  onDeleted: () {
-                    setState(() {
-                      _skills.remove(skill);
-                      _hasUnsavedChanges = true;
-                    });
-                  },
-                  backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                  labelStyle: const TextStyle(color: Color(0xFF6366F1), fontWeight: FontWeight.w600),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _buildCardSection(
-          title: 'Social & Web Profiles',
-          subtitle: 'RegExp validated profile URLs',
-          isDark: isDark,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: _buildValidatedField(
-                    label: 'LinkedIn Profile URL',
-                    controller: _linkedInCtrl,
-                    icon: FontAwesomeIcons.linkedin,
-                    validator: (v) => FormValidators.validateUrl(v, fieldName: 'LinkedIn URL'),
-                    isDark: isDark,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildValidatedField(
-                    label: 'GitHub Profile URL',
-                    controller: _githubCtrl,
-                    icon: FontAwesomeIcons.github,
-                    validator: (v) => FormValidators.validateUrl(v, fieldName: 'GitHub URL'),
-                    isDark: isDark,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── TAB 5: Security ────────────────────────────────────────────────────────
-
-  Widget _buildSecurityTab(bool isDark) {
-    return _buildCardSection(
-      title: 'Security & Change Password',
-      subtitle: 'Update your account password with RegExp checks',
-      isDark: isDark,
-      children: [
-        _buildValidatedField(
-          label: 'Current Password',
-          controller: _currentPasswordCtrl,
-          icon: LucideIcons.lock,
-          obscureText: true,
-          isDark: isDark,
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _buildValidatedField(
-                label: 'New Password (RegExp: Min 8 chars, A-Z, 0-9)',
-                controller: _newPasswordCtrl,
-                icon: LucideIcons.keyRound,
-                obscureText: true,
-                validator: FormValidators.validatePassword,
-                isDark: isDark,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildValidatedField(
-                label: 'Confirm New Password',
-                controller: _confirmPasswordCtrl,
-                icon: LucideIcons.keyRound,
-                obscureText: true,
-                validator: (val) {
-                  if (val != _newPasswordCtrl.text) {
-                    return 'Passwords do not match';
-                  }
-                  return null;
-                },
-                isDark: isDark,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── Helper Reusable Widgets ────────────────────────────────────────────────
-
-  Widget _buildCardSection({
-    required String title,
-    required String subtitle,
-    required bool isDark,
-    required List<Widget> children,
-  }) {
+  Widget _buildProfileContainer(UserModel? user, bool isDark) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -851,43 +858,903 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 16,
-            offset: const Offset(0, 6),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
+          // ── GROUP 1: PERSONAL DETAILS ──────────────────────────────────────
+          _buildGroupHeader(
+            title: 'PERSONAL DETAILS',
+            subtitle: 'Update your editable contact information and bio',
+            isDark: isDark,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 600;
+              return Column(
+                children: [
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Full Name *',
+                            controller: _nameCtrl,
+                            icon: LucideIcons.user,
+                            validator: FormValidators.validateName,
+                            isDark: isDark,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Email Address (System ID)',
+                            value: user?.email ?? '—',
+                            icon: LucideIcons.mail,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    _ProfileField(
+                      label: 'Full Name *',
+                      controller: _nameCtrl,
+                      icon: LucideIcons.user,
+                      validator: FormValidators.validateName,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Email Address (System ID)',
+                      value: user?.email ?? '—',
+                      icon: LucideIcons.mail,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Phone Number',
+                            controller: _phoneCtrl,
+                            icon: LucideIcons.phone,
+                            validator: (v) {
+                              if (v != null && v.trim().isNotEmpty) {
+                                return FormValidators.validatePhone(v);
+                              }
+                              return null;
+                            },
+                            isDark: isDark,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Date of Birth',
+                            controller: _dobCtrl,
+                            icon: LucideIcons.calendar,
+                            isDark: isDark,
+                            onTap: _pickDateOfBirth,
+                            suffixIcon: IconButton(
+                              icon: const Icon(LucideIcons.calendar, size: 16),
+                              color: const Color(0xFF6366F1),
+                              tooltip: 'Select Date of Birth',
+                              onPressed: _pickDateOfBirth,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 28, minHeight: 28),
+                              splashRadius: 16,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    _ProfileField(
+                      label: 'Phone Number',
+                      controller: _phoneCtrl,
+                      icon: LucideIcons.phone,
+                      validator: (v) {
+                        if (v != null && v.trim().isNotEmpty) {
+                          return FormValidators.validatePhone(v);
+                        }
+                        return null;
+                      },
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Date of Birth',
+                      controller: _dobCtrl,
+                      icon: LucideIcons.calendar,
+                      isDark: isDark,
+                      onTap: _pickDateOfBirth,
+                      suffixIcon: IconButton(
+                        icon: const Icon(LucideIcons.calendar, size: 16),
+                        color: const Color(0xFF6366F1),
+                        tooltip: 'Select Date of Birth',
+                        onPressed: _pickDateOfBirth,
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        splashRadius: 16,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  _ProfileField(
+                    label: 'About / Professional Bio',
+                    controller: _aboutCtrl,
+                    icon: LucideIcons.fileText,
+                    maxLines: 3,
+                    isDark: isDark,
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 24),
+          Divider(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(height: 20),
+
+          // ── GROUP 2: EMPLOYMENT DETAILS ────────────────────────────────────
+          _buildGroupHeader(
+            title: 'EMPLOYMENT DETAILS',
+            subtitle: 'Company-assigned administrative information (Read-Only)',
+            isDark: isDark,
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 600;
+              final empId = user?.employeeId?.isNotEmpty == true
+                  ? user!.employeeId!
+                  : (user != null ? 'EMP-${user.uid}' : '—');
+              final position = user?.designation?.isNotEmpty == true
+                  ? user!.designation!
+                  : 'Staff';
+              final department = user?.department?.isNotEmpty == true
+                  ? user!.department!
+                  : 'General';
+              final rawJoining = user?.joiningDate;
+              String displayJoining = '—';
+              if (rawJoining != null && rawJoining.trim().isNotEmpty) {
+                final dt = DateTime.tryParse(rawJoining.trim());
+                displayJoining = dt != null
+                    ? DateFormat('dd MMM yyyy').format(dt)
+                    : rawJoining.trim();
+              }
+              final status =
+                  user?.status?.isNotEmpty == true ? user!.status! : 'Active';
+              final isInactive = status.toLowerCase() == 'inactive';
+              final isOnLeave = status.toLowerCase() == 'on leave';
+              final statusColor = isInactive
+                  ? const Color(0xFFEF4444)
+                  : isOnLeave
+                      ? const Color(0xFFF59E0B)
+                      : const Color(0xFF10B981);
+              final u = user;
+              final shiftInfo = (u != null && u.shiftType != null)
+                  ? '${u.shiftType == "FULL_TIME" ? "Standard" : u.shiftType} (${u.targetHours ?? 8.0} Hours)'
+                  : 'Standard (8.0 Hours)';
+
+              if (isWide) {
+                return Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Employee ID',
+                            value: empId,
+                            icon: LucideIcons.badgeCheck,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Designation / Title',
+                            value: position,
+                            icon: LucideIcons.briefcase,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Department',
+                            value: department,
+                            icon: LucideIcons.building,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Date of Joining',
+                            value: displayJoining,
+                            icon: LucideIcons.calendarDays,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Employment Status',
+                            value: status,
+                            icon: LucideIcons.activity,
+                            badgeColor: statusColor,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Shift / Work Info',
+                            value: shiftInfo,
+                            icon: LucideIcons.clock,
+                            isReadOnly: true,
+                            isDark: isDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              } else {
+                return Column(
+                  children: [
+                    _ProfileField(
+                      label: 'Employee ID',
+                      value: empId,
+                      icon: LucideIcons.badgeCheck,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Designation / Title',
+                      value: position,
+                      icon: LucideIcons.briefcase,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Department',
+                      value: department,
+                      icon: LucideIcons.building,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Date of Joining',
+                      value: displayJoining,
+                      icon: LucideIcons.calendarDays,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Employment Status',
+                      value: status,
+                      icon: LucideIcons.activity,
+                      badgeColor: statusColor,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Shift / Work Info',
+                      value: shiftInfo,
+                      icon: LucideIcons.clock,
+                      isReadOnly: true,
+                      isDark: isDark,
+                    ),
+                  ],
+                );
+              }
+            },
+          ),
+          const SizedBox(height: 24),
+          Divider(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(height: 20),
+
+          // ── GROUP 3: EDUCATION & SKILLS ────────────────────────────────────
+          _buildGroupHeader(
+            title: 'EDUCATION & SKILLS',
+            subtitle: 'Professional qualifications and technical competencies',
+            isDark: isDark,
+          ),
+          const SizedBox(height: 16),
+          if (user?.education?.isNotEmpty == true) ...[
+            _ProfileField(
+              label: 'Education',
+              value: user!.education!,
+              icon: LucideIcons.graduationCap,
+              isReadOnly: true,
+              isDark: isDark,
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          // Skills Chips & Input
           Text(
-            subtitle,
+            'Core Skills',
             style: TextStyle(
               fontSize: 13,
-              color: isDark ? Colors.white60 : const Color(0xFF64748B),
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : const Color(0xFF334155),
             ),
           ),
-          const Divider(height: 28),
-          ...children,
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: _kProfileFieldHeight,
+                  child: TextField(
+                    controller: _skillInputCtrl,
+                    style: TextStyle(
+                      fontSize: 13.0,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText:
+                          'Enter skill (e.g. Flutter, Python, PostgreSQL)',
+                      hintStyle: TextStyle(
+                        fontSize: 13.0,
+                        color:
+                            isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                      ),
+                      filled: false,
+                      fillColor: Colors.transparent,
+                      hoverColor: Colors.transparent,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(_kProfileFieldRadius),
+                        borderSide: BorderSide(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(_kProfileFieldRadius),
+                        borderSide: BorderSide(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius:
+                            BorderRadius.circular(_kProfileFieldRadius),
+                        borderSide: const BorderSide(
+                          color: Color(0xFF6366F1),
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    onSubmitted: (val) {
+                      if (val.trim().isNotEmpty &&
+                          !_skills.contains(val.trim())) {
+                        setState(() {
+                          _skills.add(val.trim());
+                          _skillInputCtrl.clear();
+                        });
+                      }
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              _ProfileActionButton(
+                onPressed: () {
+                  final val = _skillInputCtrl.text.trim();
+                  if (val.isNotEmpty && !_skills.contains(val)) {
+                    setState(() {
+                      _skills.add(val);
+                      _skillInputCtrl.clear();
+                    });
+                  }
+                },
+                icon: LucideIcons.plus,
+                label: 'Add',
+                isDark: isDark,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_skills.isEmpty)
+            Text(
+              'No skills added yet.',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                fontStyle: FontStyle.italic,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _skills.map((skill) {
+                return Chip(
+                  label: Text(skill),
+                  deleteIcon: const Icon(LucideIcons.x, size: 14),
+                  onDeleted: () {
+                    setState(() {
+                      _skills.remove(skill);
+                    });
+                  },
+                  backgroundColor:
+                      const Color(0xFF6366F1).withValues(alpha: 0.12),
+                  labelStyle: const TextStyle(
+                    color: Color(0xFF6366F1),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.25),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          const SizedBox(height: 24),
+          Divider(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(height: 20),
+
+          // ── GROUP 4: SOCIAL PROFILES ───────────────────────────────────────
+          _buildGroupHeader(
+            title: 'SOCIAL PROFILES',
+            subtitle:
+                'Public profiles and portfolios (click launch icon to test)',
+            isDark: isDark,
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 600;
+              if (isWide) {
+                return Column(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'LinkedIn Profile URL',
+                            controller: _linkedInCtrl,
+                            icon: FontAwesomeIcons.linkedin,
+                            hintText: 'https://linkedin.com/in/...',
+                            isDark: isDark,
+                            validator: (v) {
+                              if (v != null && v.trim().isNotEmpty) {
+                                return FormValidators.validateUrl(v,
+                                    fieldName: 'LinkedIn Profile URL');
+                              }
+                              return null;
+                            },
+                            suffixIcon: _linkedInCtrl.text.trim().isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(LucideIcons.externalLink,
+                                        size: 15),
+                                    color: const Color(0xFF6366F1),
+                                    tooltip: 'Open URL in browser',
+                                    onPressed: () =>
+                                        _launchUrl(_linkedInCtrl.text),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
+                                    splashRadius: 16,
+                                  )
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'GitHub Profile URL',
+                            controller: _githubCtrl,
+                            icon: FontAwesomeIcons.github,
+                            hintText: 'https://github.com/...',
+                            isDark: isDark,
+                            validator: (v) {
+                              if (v != null && v.trim().isNotEmpty) {
+                                return FormValidators.validateUrl(v,
+                                    fieldName: 'GitHub Profile URL');
+                              }
+                              return null;
+                            },
+                            suffixIcon: _githubCtrl.text.trim().isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(LucideIcons.externalLink,
+                                        size: 15),
+                                    color: const Color(0xFF6366F1),
+                                    tooltip: 'Open URL in browser',
+                                    onPressed: () =>
+                                        _launchUrl(_githubCtrl.text),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
+                                    splashRadius: 16,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _ProfileField(
+                            label: 'Instagram Profile URL',
+                            controller: _instagramCtrl,
+                            icon: FontAwesomeIcons.instagram,
+                            hintText: 'https://instagram.com/...',
+                            isDark: isDark,
+                            validator: (v) {
+                              if (v != null && v.trim().isNotEmpty) {
+                                return FormValidators.validateUrl(v,
+                                    fieldName: 'Instagram Profile URL');
+                              }
+                              return null;
+                            },
+                            suffixIcon: _instagramCtrl.text.trim().isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(LucideIcons.externalLink,
+                                        size: 15),
+                                    color: const Color(0xFF6366F1),
+                                    tooltip: 'Open URL in browser',
+                                    onPressed: () =>
+                                        _launchUrl(_instagramCtrl.text),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
+                                    splashRadius: 16,
+                                  )
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        const Spacer(),
+                      ],
+                    ),
+                  ],
+                );
+              } else {
+                return Column(
+                  children: [
+                    _ProfileField(
+                      label: 'LinkedIn Profile URL',
+                      controller: _linkedInCtrl,
+                      icon: FontAwesomeIcons.linkedin,
+                      hintText: 'https://linkedin.com/in/...',
+                      isDark: isDark,
+                      validator: (v) {
+                        if (v != null && v.trim().isNotEmpty) {
+                          return FormValidators.validateUrl(v,
+                              fieldName: 'LinkedIn Profile URL');
+                        }
+                        return null;
+                      },
+                      suffixIcon: _linkedInCtrl.text.trim().isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(LucideIcons.externalLink,
+                                  size: 15),
+                              color: const Color(0xFF6366F1),
+                              tooltip: 'Open URL in browser',
+                              onPressed: () => _launchUrl(_linkedInCtrl.text),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 28, minHeight: 28),
+                              splashRadius: 16,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'GitHub Profile URL',
+                      controller: _githubCtrl,
+                      icon: FontAwesomeIcons.github,
+                      hintText: 'https://github.com/...',
+                      isDark: isDark,
+                      validator: (v) {
+                        if (v != null && v.trim().isNotEmpty) {
+                          return FormValidators.validateUrl(v,
+                              fieldName: 'GitHub Profile URL');
+                        }
+                        return null;
+                      },
+                      suffixIcon: _githubCtrl.text.trim().isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(LucideIcons.externalLink,
+                                  size: 15),
+                              color: const Color(0xFF6366F1),
+                              tooltip: 'Open URL in browser',
+                              onPressed: () => _launchUrl(_githubCtrl.text),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 28, minHeight: 28),
+                              splashRadius: 16,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    _ProfileField(
+                      label: 'Instagram Profile URL',
+                      controller: _instagramCtrl,
+                      icon: FontAwesomeIcons.instagram,
+                      hintText: 'https://instagram.com/...',
+                      isDark: isDark,
+                      validator: (v) {
+                        if (v != null && v.trim().isNotEmpty) {
+                          return FormValidators.validateUrl(v,
+                              fieldName: 'Instagram Profile URL');
+                        }
+                        return null;
+                      },
+                      suffixIcon: _instagramCtrl.text.trim().isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(LucideIcons.externalLink,
+                                  size: 15),
+                              color: const Color(0xFF6366F1),
+                              tooltip: 'Open URL in browser',
+                              onPressed: () => _launchUrl(_instagramCtrl.text),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 28, minHeight: 28),
+                              splashRadius: 16,
+                            )
+                          : null,
+                    ),
+                  ],
+                );
+              }
+            },
+          ),
+          const SizedBox(height: 24),
+          Divider(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(height: 20),
+
+          // ── GROUP 5: ACCOUNT DETAILS ───────────────────────────────────────
+          _buildGroupHeader(
+            title: 'ACCOUNT DETAILS',
+            subtitle: 'Account security and credentials status',
+            isDark: isDark,
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 560;
+              final lastChangedText = user?.passwordUpdatedAt != null
+                  ? DateFormat('dd MMM yyyy, hh:mm a').format(
+                      DateTime.tryParse(user!.passwordUpdatedAt!) ??
+                          DateTime.now(),
+                    )
+                  : (user?.lastLoginAt != null
+                      ? DateFormat('dd MMM yyyy, hh:mm a').format(
+                          DateTime.tryParse(user!.lastLoginAt!) ??
+                              DateTime.now(),
+                        )
+                      : 'Password configured');
+
+              final content = Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      LucideIcons.shieldCheck,
+                      color: Color(0xFF6366F1),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Password',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Last changed: $lastChangedText',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark
+                                ? Colors.white60
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  _ProfileActionButton(
+                    onPressed: _showChangePasswordDialog,
+                    icon: LucideIcons.keyRound,
+                    label: 'Change Password',
+                    isDark: isDark,
+                  ),
+                ],
+              );
+
+              return Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.02)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: isNarrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF6366F1)
+                                      .withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  LucideIcons.shieldCheck,
+                                  color: Color(0xFF6366F1),
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Password',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Last changed: $lastChangedText',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark
+                                            ? Colors.white60
+                                            : const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: _ProfileActionButton(
+                              onPressed: _showChangePasswordDialog,
+                              icon: LucideIcons.keyRound,
+                              label: 'Change Password',
+                              isDark: isDark,
+                            ),
+                          ),
+                        ],
+                      )
+                    : content,
+              );
+            },
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildValidatedField({
+  // ── REUSABLE GROUP HEADER ──────────────────────────────────────────────────
+
+  Widget _buildGroupHeader({
+    required String title,
+    required String subtitle,
+    required bool isDark,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.8,
+            color: const Color(0xFF6366F1),
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDark ? Colors.white60 : const Color(0xFF64748B),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── REUSABLE DIALOG FIELD ──────────────────────────────────────────────────
+
+  Widget _buildDialogField({
     required String label,
     required TextEditingController controller,
-    required dynamic icon,
+    required IconData icon,
     required bool isDark,
     String? Function(String?)? validator,
-    int maxLines = 1,
     bool obscureText = false,
   }) {
     return Column(
@@ -896,94 +1763,624 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 11.5,
             fontWeight: FontWeight.w600,
             color: isDark ? Colors.white70 : const Color(0xFF334155),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         TextFormField(
           controller: controller,
           validator: validator,
-          maxLines: maxLines,
           obscureText: obscureText,
+          cursorColor: const Color(0xFF6366F1),
+          cursorWidth: 1.5,
+          cursorRadius: const Radius.circular(1),
           style: TextStyle(
             color: isDark ? Colors.white : const Color(0xFF0F172A),
-            fontSize: 14,
+            fontSize: 13.0,
           ),
           decoration: InputDecoration(
-            prefixIcon: icon is IconData
-                ? Icon(icon, size: 18, color: const Color(0xFF6366F1))
-                : FaIcon(icon, size: 18, color: const Color(0xFF6366F1)),
-            filled: true,
-            fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            isDense: true,
+            prefixIcon: Icon(icon, size: 16, color: const Color(0xFF6366F1)),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 38,
+            ),
+            filled: false,
+            fillColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 9.5,
+            ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(20),
               borderSide: BorderSide(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                color:
+                    isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
               ),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(20),
               borderSide: BorderSide(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                color:
+                    isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
               ),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.8),
+              borderRadius: BorderRadius.circular(20),
+              borderSide:
+                  const BorderSide(color: Color(0xFF6366F1), width: 1.5),
             ),
             errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
+              borderRadius: BorderRadius.circular(20),
+              borderSide:
+                  const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(20),
+              borderSide:
+                  const BorderSide(color: Color(0xFFEF4444), width: 1.5),
+            ),
+            errorStyle: const TextStyle(
+              fontSize: 10.5,
+              height: 1.1,
             ),
           ),
         ),
       ],
     );
   }
+}
 
-  Widget _buildUnsavedFloatingBar() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 20,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(LucideIcons.alertTriangle, color: Color(0xFFF59E0B), size: 20),
-          const SizedBox(width: 12),
-          const Text(
-            'You have unsaved changes in your profile',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
-          ),
-          const Spacer(),
-          ElevatedButton(
-            onPressed: _isSaving ? null : _saveChanges,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF6366F1),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+// ── SHARED PROFILE FIELD CONSTANTS ───────────────────────────────────────────
+const double _kProfileFieldHeight = 44.0;
+const double _kProfileBioFieldHeight = 72.0;
+const double _kProfileFieldRadius = 22.0;
+const double _kProfileBioFieldRadius = 16.0;
+const double _kProfileFieldHorizontalPadding = 16.0;
+const double _kProfileIconSize = 16.0;
+
+// ── SHARED COMPACT PROFILE ACTION BUTTON ─────────────────────────────────────
+class _ProfileActionButton extends StatefulWidget {
+  final VoidCallback? onPressed;
+  final IconData icon;
+  final String label;
+  final bool isDark;
+
+  const _ProfileActionButton({
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+    required this.isDark,
+  });
+
+  @override
+  State<_ProfileActionButton> createState() => _ProfileActionButtonState();
+}
+
+class _ProfileActionButtonState extends State<_ProfileActionButton> {
+  bool _isHovered = false;
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const primaryColor = Color(0xFF6366F1);
+
+    final bgColor = widget.isDark
+        ? (_isPressed
+            ? primaryColor.withValues(alpha: 0.20)
+            : (_isHovered
+                ? primaryColor.withValues(alpha: 0.14)
+                : primaryColor.withValues(alpha: 0.08)))
+        : (_isPressed
+            ? primaryColor.withValues(alpha: 0.14)
+            : (_isHovered
+                ? primaryColor.withValues(alpha: 0.08)
+                : primaryColor.withValues(alpha: 0.04)));
+
+    final borderColor = widget.isDark
+        ? (_isHovered
+            ? primaryColor.withValues(alpha: 0.45)
+            : primaryColor.withValues(alpha: 0.25))
+        : (_isHovered
+            ? primaryColor.withValues(alpha: 0.50)
+            : primaryColor.withValues(alpha: 0.28));
+
+    return MouseRegion(
+      cursor: widget.onPressed != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() {
+        _isHovered = false;
+        _isPressed = false;
+      }),
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _isPressed = true),
+        onTapUp: (_) => setState(() => _isPressed = false),
+        onTapCancel: () => setState(() => _isPressed = false),
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: _kProfileFieldHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(_kProfileFieldRadius),
+            border: Border.all(
+              color: borderColor,
+              width: 1.2,
             ),
-            child: _isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Text('Save Changes'),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                widget.icon,
+                size: 16,
+                color: primaryColor,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                widget.label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: primaryColor,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+}
+
+// ── SHARED COMPACT PROFILE FIELD WIDGET ──────────────────────────────────────
+class _ProfileField extends StatefulWidget {
+  final String label;
+  final TextEditingController? controller;
+  final String? value;
+  final dynamic icon;
+  final bool isDark;
+  final bool isReadOnly;
+  final Color? badgeColor;
+  final String? Function(String?)? validator;
+  final Widget? suffixIcon;
+  final int maxLines;
+  final String? hintText;
+  final VoidCallback? onTap;
+
+  const _ProfileField({
+    required this.label,
+    this.controller,
+    this.value,
+    required this.icon,
+    required this.isDark,
+    this.isReadOnly = false,
+    this.badgeColor,
+    this.validator,
+    this.suffixIcon,
+    this.maxLines = 1,
+    this.hintText,
+    this.onTap,
+  });
+
+  @override
+  State<_ProfileField> createState() => _ProfileFieldState();
+}
+
+class _ProfileFieldState extends State<_ProfileField> {
+  bool _isHovered = false;
+  bool _isFocused = false;
+  late final FocusNode _focusNode;
+  FormFieldState<String>? _fieldState;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode();
+    _focusNode.addListener(_onFocusChange);
+    widget.controller?.addListener(_onControllerChange);
+  }
+
+  void _onFocusChange() {
+    if (mounted && _isFocused != _focusNode.hasFocus) {
+      setState(() {
+        _isFocused = _focusNode.hasFocus;
+      });
+    }
+  }
+
+  void _onControllerChange() {
+    if (widget.controller != null && _fieldState != null) {
+      if (_fieldState!.value != widget.controller!.text) {
+        _fieldState!.didChange(widget.controller!.text);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProfileField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_onControllerChange);
+      widget.controller?.addListener(_onControllerChange);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.removeListener(_onControllerChange);
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  Widget _buildLeadingIcon() {
+    const iconSize = _kProfileIconSize;
+    const iconColor = Color(0xFF6366F1);
+    final iconWidget = widget.icon is IconData
+        ? Icon(widget.icon as IconData, size: iconSize, color: iconColor)
+        : FaIcon(widget.icon, size: iconSize, color: iconColor);
+
+    return SizedBox(
+      width: 18,
+      height: 18,
+      child: Center(child: iconWidget),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.isReadOnly) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.basic,
+        onEnter: (_) {
+          if (!_isHovered) setState(() => _isHovered = true);
+        },
+        onExit: (_) {
+          if (_isHovered) setState(() => _isHovered = false);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          height: _kProfileFieldHeight,
+          padding: const EdgeInsets.symmetric(
+            horizontal: _kProfileFieldHorizontalPadding,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(_kProfileFieldRadius),
+            border: Border.all(
+              color: widget.isDark
+                  ? (_isHovered
+                      ? const Color(0xFF475569)
+                      : const Color(0xFF334155))
+                  : (_isHovered
+                      ? const Color(0xFFCBD5E1)
+                      : const Color(0xFFE2E8F0)),
+              width: 1.0,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _buildLeadingIcon(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: widget.isDark
+                            ? Colors.white54
+                            : const Color(0xFF64748B),
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    if (widget.badgeColor != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: widget.badgeColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              widget.value ?? '—',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.0,
+                                fontWeight: FontWeight.w600,
+                                color: widget.badgeColor,
+                                height: 1.15,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        widget.value ?? '—',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.0,
+                          fontWeight: FontWeight.w600,
+                          color: widget.isDark
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
+                          height: 1.15,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Icon(
+                LucideIcons.lock,
+                size: 13,
+                color: widget.isDark ? Colors.white24 : Colors.black26,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final isMultiline = widget.maxLines > 1;
+    final double fieldHeight =
+        isMultiline ? _kProfileBioFieldHeight : _kProfileFieldHeight;
+    final fieldRadius =
+        isMultiline ? _kProfileBioFieldRadius : _kProfileFieldRadius;
+
+    return FormField<String>(
+      validator: widget.validator != null
+          ? (_) => widget.validator!(widget.controller?.text)
+          : null,
+      initialValue: widget.controller?.text,
+      builder: (FormFieldState<String> fieldState) {
+        _fieldState = fieldState;
+        final hasError = fieldState.hasError;
+
+        final borderColor = hasError
+            ? const Color(0xFFEF4444)
+            : (_isFocused
+                ? const Color(0xFF6366F1)
+                : (_isHovered
+                    ? (widget.isDark
+                        ? const Color(0xFF475569)
+                        : const Color(0xFFCBD5E1))
+                    : (widget.isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0))));
+
+        const bgColor = Colors.transparent;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MouseRegion(
+              cursor: widget.onTap != null
+                  ? SystemMouseCursors.click
+                  : SystemMouseCursors.text,
+              onEnter: (_) {
+                if (!_isHovered) setState(() => _isHovered = true);
+              },
+              onExit: (_) {
+                if (_isHovered) setState(() => _isHovered = false);
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTapDown: (_) {
+                  if (!_focusNode.hasFocus) {
+                    _focusNode.requestFocus();
+                  }
+                },
+                onTap: () {
+                  if (!_focusNode.hasFocus) {
+                    _focusNode.requestFocus();
+                  }
+                  widget.onTap?.call();
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  curve: Curves.easeOutCubic,
+                  height: fieldHeight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _kProfileFieldHorizontalPadding,
+                  ),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(fieldRadius),
+                    border: Border.all(
+                      color: borderColor,
+                      width: (_isFocused || hasError) ? 1.3 : 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _isFocused
+                            ? const Color(0xFF6366F1).withValues(alpha: 0.10)
+                            : Colors.transparent,
+                        blurRadius: _isFocused ? 4 : 0,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    crossAxisAlignment: isMultiline
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(top: isMultiline ? 8.0 : 0.0),
+                        child: _buildLeadingIcon(),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: isMultiline
+                              ? MainAxisAlignment.start
+                              : MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (isMultiline) const SizedBox(height: 6),
+                            Text(
+                              widget.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                color: hasError
+                                    ? const Color(0xFFEF4444)
+                                    : (_isFocused
+                                        ? const Color(0xFF6366F1)
+                                        : (widget.isDark
+                                            ? Colors.white54
+                                            : const Color(0xFF64748B))),
+                                height: 1.1,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            if (isMultiline)
+                              Expanded(
+                                child: TextField(
+                                  controller: widget.controller,
+                                  focusNode: _focusNode,
+                                  maxLines: null,
+                                  expands: true,
+                                  textInputAction: TextInputAction.newline,
+                                  cursorColor: const Color(0xFF6366F1),
+                                  cursorWidth: 1.5,
+                                  cursorRadius: const Radius.circular(1.0),
+                                  onChanged: (val) {
+                                    fieldState.didChange(val);
+                                  },
+                                  style: TextStyle(
+                                    fontSize: 13.0,
+                                    fontWeight: FontWeight.w500,
+                                    color: widget.isDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                    height: 1.2,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    isCollapsed: true,
+                                    filled: false,
+                                    fillColor: Colors.transparent,
+                                    hoverColor: Colors.transparent,
+                                    contentPadding: EdgeInsets.zero,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    errorBorder: InputBorder.none,
+                                    hintText: widget.hintText,
+                                    hintStyle: TextStyle(
+                                      fontSize: 13.0,
+                                      color: widget.isDark
+                                          ? Colors.white38
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              TextField(
+                                controller: widget.controller,
+                                focusNode: _focusNode,
+                                maxLines: 1,
+                                textInputAction: TextInputAction.next,
+                                cursorColor: const Color(0xFF6366F1),
+                                cursorWidth: 1.5,
+                                cursorRadius: const Radius.circular(1.0),
+                                onSubmitted: (_) =>
+                                    FocusScope.of(context).nextFocus(),
+                                onChanged: (val) {
+                                  fieldState.didChange(val);
+                                },
+                                style: TextStyle(
+                                  fontSize: 13.0,
+                                  fontWeight: FontWeight.w500,
+                                  color: widget.isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                  height: 1.15,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  isCollapsed: true,
+                                  filled: false,
+                                  fillColor: Colors.transparent,
+                                  hoverColor: Colors.transparent,
+                                  contentPadding: EdgeInsets.zero,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  disabledBorder: InputBorder.none,
+                                  errorBorder: InputBorder.none,
+                                  hintText: widget.hintText,
+                                  hintStyle: TextStyle(
+                                    fontSize: 13.0,
+                                    color: widget.isDark
+                                        ? Colors.white38
+                                        : const Color(0xFF94A3B8),
+                                  ),
+                                ),
+                              ),
+                            if (isMultiline) const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
+                      if (widget.suffixIcon != null) ...[
+                        const SizedBox(width: 6),
+                        widget.suffixIcon!,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (hasError)
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 4),
+                child: Text(
+                  fieldState.errorText ?? '',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFFEF4444),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

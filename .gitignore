@@ -49,6 +49,11 @@ app.*.map.json
 firebase_cpp_sdk_windows/
 build_corrupt_old/
 restored_backup/
+_backup_document_work/
+backend_build/
+backend_dist/
+backend_python/dist/
+backend_python/build/
 uploads/
 *.db
 .env
@@ -57,3 +62,5 @@ uploads/
 *.docx
 scratch/
 fig*.png
+flutter_*.png
+latest_otp.txt

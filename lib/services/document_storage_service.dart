@@ -98,6 +98,54 @@ class DocumentStorageService {
     return await file.writeAsBytes(bytes);
   }
 
+  // ── Generate Report destination ────────────────────────────────────────────
+  // Resolves  Downloads/ApexDesk Reports/  on Windows (and analogous on other
+  // platforms). Auto-creates the folder if it does not exist.
+  Future<Directory> getApexDeskReportsDirectory() async {
+    final downloadsBase = await getDownloadsDirectory();
+    final dir = Directory(p.join(downloadsBase.path, 'ApexDesk Reports'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  /// Saves [bytes] as [fileName] inside  Downloads/ApexDesk Reports/.
+  /// Appends suffix (1), (2) if duplicate file exists. Returns the full path of the saved file.
+  Future<String> saveApexDeskReport(String fileName, List<int> bytes) async {
+    final dir = await getApexDeskReportsDirectory();
+    // Sanitize filename (remove Windows-invalid characters)
+    final safe = fileName.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+    final baseName = p.basenameWithoutExtension(safe);
+    var ext = p.extension(safe);
+    if (ext.isEmpty) ext = '.pdf';
+
+    var finalPath = p.join(dir.path, '$baseName$ext');
+    int suffix = 1;
+    while (await File(finalPath).exists()) {
+      finalPath = p.join(dir.path, '$baseName ($suffix)$ext');
+      suffix++;
+    }
+
+    final file = File(finalPath);
+    await file.writeAsBytes(bytes);
+    return file.path;
+  }
+
+  Future<void> openFileInExplorer(String filePath) async {
+    try {
+      if (Platform.isWindows) {
+        await Process.run('explorer.exe', ['/select,', filePath]);
+      } else if (Platform.isMacOS) {
+        await Process.run('open', ['-R', filePath]);
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', [p.dirname(filePath)]);
+      }
+    } catch (e) {
+      debugPrint('Error selecting file in file explorer: $e');
+    }
+  }
+
   Future<void> openFolderInExplorer([DocumentFolderType type = DocumentFolderType.base]) async {
     try {
       Directory targetDir;

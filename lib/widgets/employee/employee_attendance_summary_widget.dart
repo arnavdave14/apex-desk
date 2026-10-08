@@ -8,15 +8,7 @@ import '../../providers/notification_provider.dart';
 import '../dashboard/premium_content_card.dart';
 
 /// "Live Work Session" — Enterprise Attendance Summary Card for Employee Dashboard
-/// Connected live to SQLite & Riverpod [attendanceProvider].
-///
-/// Features:
-/// - Fixed card height (320px)
-/// - Green accent header icon & live status pill (Working 🟢, On Break 🟡, Clocked Out 🔵, Not Started ⚪)
-/// - Big live digital time ticker (03h 46m 12s, tabular figures, 1s interval)
-/// - Shift progress bar & shift target labels
-/// - Interactive Action Buttons: Clock In, Take Break / Resume Work, Clock Out
-/// - Bottom summary row: Worked Hours, Break Duration, Shift Schedule, Overtime
+/// Connected live to Riverpod [attendanceProvider].
 class EmployeeAttendanceSummaryWidget extends ConsumerStatefulWidget {
   const EmployeeAttendanceSummaryWidget({super.key});
 
@@ -26,31 +18,7 @@ class EmployeeAttendanceSummaryWidget extends ConsumerStatefulWidget {
 }
 
 class _EmployeeAttendanceSummaryWidgetState
-    extends ConsumerState<EmployeeAttendanceSummaryWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.25).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    super.dispose();
-  }
-
+    extends ConsumerState<EmployeeAttendanceSummaryWidget> {
   String _formatDuration(Duration d) {
     final hours = d.inHours;
     final minutes = d.inMinutes.remainder(60);
@@ -61,6 +29,33 @@ class _EmployeeAttendanceSummaryWidgetState
   String _formatTime(DateTime? time) {
     if (time == null) return '--:--';
     return DateFormat('h:mm a').format(time);
+  }
+
+  int _calculateShiftTargetSeconds(String? startStr, String? endStr) {
+    if (startStr == null ||
+        endStr == null ||
+        startStr.isEmpty ||
+        endStr.isEmpty) {
+      return 9 * 3600; // Default 9 hours (32,400s) if settings not yet loaded
+    }
+    try {
+      final startParts =
+          startStr.split(':').map((e) => int.parse(e.trim())).toList();
+      final endParts =
+          endStr.split(':').map((e) => int.parse(e.trim())).toList();
+      if (startParts.length < 2 || endParts.length < 2) return 9 * 3600;
+
+      int startMins = startParts[0] * 60 + startParts[1];
+      int endMins = endParts[0] * 60 + endParts[1];
+
+      if (endMins <= startMins) {
+        endMins += 24 * 60; // Overnight shift
+      }
+      final diffSecs = (endMins - startMins) * 60;
+      return diffSecs > 0 ? diffSecs : 9 * 3600;
+    } catch (_) {
+      return 9 * 3600;
+    }
   }
 
   @override
@@ -75,7 +70,11 @@ class _EmployeeAttendanceSummaryWidgetState
     final clockInTime = attendance.clockInTime;
     final clockOutTime = attendance.clockOutTime;
 
-    // Calculate status string & color
+    final todayState = attendance.dashboardData?.todayState;
+    final isHoliday = todayState?.isHoliday ?? false;
+    final isWeekoff = todayState?.isWeekoff ?? false;
+
+    // Calculate status string, color, and icon
     String status = 'Not Started';
     Color statusColor = const Color(0xFF94A3B8);
     String statusEmoji = '⚪';
@@ -92,6 +91,14 @@ class _EmployeeAttendanceSummaryWidgetState
       status = 'Working';
       statusColor = const Color(0xFF10B981);
       statusEmoji = '🟢';
+    } else if (isHoliday) {
+      status = todayState?.holidayName ?? 'Holiday';
+      statusColor = const Color(0xFF8B5CF6);
+      statusEmoji = '🎉';
+    } else if (isWeekoff) {
+      status = 'Weekoff';
+      statusColor = const Color(0xFF3B82F6);
+      statusEmoji = '🌴';
     }
 
     // Live Working Duration
@@ -104,306 +111,420 @@ class _EmployeeAttendanceSummaryWidgetState
     }
     final workingHoursStr = _formatDuration(workedDuration);
 
-    // Progress percentage towards 9 hours shift
-    final progressPct = (workedDuration.inSeconds / (9 * 3600)).clamp(0.0, 1.0);
+    // Dynamic shift target & progress calculation
+    final startStr =
+        attendance.dashboardData?.officeSettings.workDayStart ?? '09:00';
+    final endStr =
+        attendance.dashboardData?.officeSettings.workDayEnd ?? '18:00';
+    final targetSeconds = _calculateShiftTargetSeconds(startStr, endStr);
+    final progressPct = targetSeconds > 0
+        ? (workedDuration.inSeconds / targetSeconds).clamp(0.0, 1.0)
+        : 0.0;
 
-    final startStr = attendance.dashboardData?.officeSettings.workDayStart ?? '09:00';
-    final endStr = attendance.dashboardData?.officeSettings.workDayEnd ?? '18:00';
     final shiftTimeStr = '$startStr – $endStr';
-    final todayOtMins = attendance.dashboardData?.todayState.overtimeMinutes ?? 0;
+    final todayOtMins =
+        attendance.dashboardData?.todayState.overtimeMinutes ?? 0;
     final overtimeStr = todayOtMins > 0
         ? '${(todayOtMins ~/ 60).toString().padLeft(2, '0')}h ${(todayOtMins % 60).toString().padLeft(2, '0')}m'
-        : (attendance.dashboardData?.monthlySummary.overtimeDurationStr ?? '00h 00m');
+        : (attendance.dashboardData?.monthlySummary.overtimeDurationStr ??
+            '00h 00m');
 
-    return SizedBox(
-      height: 320,
-      child: PremiumContentCard(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // ── 1. Header Row ───────────────────────────────────────────────
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 460;
+        return SizedBox(
+          height: isCompact ? null : 380,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 380),
+            child: PremiumContentCard(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // ── 1. Header Row ───────────────────────────────────────────────
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          LucideIcons.timer,
-                          color: Color(0xFF10B981),
-                          size: 18,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                LucideIcons.timer,
+                                color: Color(0xFF10B981),
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "Live Work Session",
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF1E293B),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    "Today's Attendance Ticker",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.white54
+                                          : Colors.black54,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+
+                      // Current Status Pill (Pulsing when Working)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                              color: statusColor.withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (isClockedIn && !isClockedOut && !isOnBreak)
+                              Container(
+                                width: 7,
+                                height: 7,
+                                margin: const EdgeInsets.only(right: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981),
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF10B981)
+                                          .withValues(alpha: 0.5),
+                                      blurRadius: 4,
+                                      spreadRadius: 1,
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Text(statusEmoji,
+                                  style: const TextStyle(fontSize: 10)),
+                            const SizedBox(width: 4),
                             Text(
-                              "Live Work Session",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white : const Color(0xFF1E293B),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              "Today's Attendance Ticker",
+                              status.toUpperCase(),
                               style: TextStyle(
                                 fontSize: 11,
-                                color: isDark ? Colors.white54 : Colors.black54,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                                color: statusColor,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                ),
 
-                // Current Status Pill (Pulsing when Working)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: statusColor.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isClockedIn && !isClockedOut && !isOnBreak)
-                        ScaleTransition(
-                          scale: _pulseAnimation,
-                          child: Container(
-                            width: 7,
-                            height: 7,
-                            margin: const EdgeInsets.only(right: 6),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF10B981),
-                              shape: BoxShape.circle,
+                  const SizedBox(height: 12),
+
+                  // ── 2. Live Digital Timer & Shift Progress Track ──────────────
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.03)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : Colors.black.withValues(alpha: 0.04),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: _LiveDurationTimer(
+                                clockInTime: clockInTime,
+                                clockOutTime: clockOutTime,
+                                totalBreakDuration:
+                                    attendance.totalBreakDuration,
+                                isClockedIn: isClockedIn,
+                                isClockedOut: isClockedOut,
+                                isDark: isDark,
+                              ),
                             ),
-                          ),
-                        )
-                      else
-                        Text(statusEmoji, style: const TextStyle(fontSize: 10)),
-                      const SizedBox(width: 4),
-                      Text(
-                        status.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                          color: statusColor,
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'Schedule: $shiftTimeStr',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.black54,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                        const SizedBox(height: 10),
 
-            // ── 2. Live Digital Timer & Shift Progress Track ──────────────
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.03)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.black.withValues(alpha: 0.04),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: _LiveDurationTimer(
-                          clockInTime: clockInTime,
-                          clockOutTime: clockOutTime,
-                          totalBreakDuration: attendance.totalBreakDuration,
-                          isClockedIn: isClockedIn,
-                          isClockedOut: isClockedOut,
-                          isDark: isDark,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Schedule: $shiftTimeStr',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white54 : Colors.black54,
+                        // Dynamic Shift Progress Indicator
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: 0, end: progressPct),
+                            duration: const Duration(milliseconds: 800),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, value, _) {
+                              return LinearProgressIndicator(
+                                value: value,
+                                minHeight: 6,
+                                backgroundColor: isDark
+                                    ? Colors.white.withValues(alpha: 0.1)
+                                    : Colors.black.withValues(alpha: 0.08),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  isClockedOut
+                                      ? const Color(0xFF6366F1)
+                                      : (isOnBreak
+                                          ? const Color(0xFFF59E0B)
+                                          : const Color(0xFF10B981)),
+                                ),
+                              );
+                            },
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
+                        const SizedBox(height: 8),
 
-                  // Rounded Shift Progress Indicator
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: progressPct),
-                      duration: const Duration(milliseconds: 800),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, value, _) {
-                        return LinearProgressIndicator(
-                          value: value,
-                          minHeight: 6,
-                          backgroundColor: isDark
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : Colors.black.withValues(alpha: 0.08),
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            isClockedOut
-                                ? const Color(0xFF6366F1)
-                                : (isOnBreak
-                                    ? const Color(0xFFF59E0B)
-                                    : const Color(0xFF10B981)),
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                isClockedIn
+                                    ? 'Clock In: ${_formatTime(clockInTime)}'
+                                    : 'Not clocked in yet today',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.black54,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                isClockedOut
+                                    ? 'Clock Out: ${_formatTime(clockOutTime)}'
+                                    : 'Est. Logout: $endStr',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.black54,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // ── 3. Action Buttons ──────────────────────────────────────────
+                  if (isHoliday || isWeekoff)
+                    _buildHolidayOrWeekoffBanner(
+                        isDark,
+                        isHoliday
+                            ? (todayState?.holidayName ?? 'Holiday')
+                            : 'Weekoff')
+                  else if (!isClockedIn)
+                    _buildClockInButton(ref)
+                  else if (isClockedOut)
+                    _buildClockedOutBanner(isDark, clockOutTime)
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildBreakButton(ref, isOnBreak),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _buildClockOutButton(ref),
+                        ),
+                      ],
+                    ),
+
+                  const SizedBox(height: 12),
+
+                  // ── 4. Bottom Summary Row (Responsive Wrap Guard) ──────────────
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.03)
+                          : Colors.black.withValues(alpha: 0.025),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : Colors.black.withValues(alpha: 0.05),
+                      ),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isCompact = constraints.maxWidth < 460;
+                        if (isCompact) {
+                          return Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _summaryMetric(
+                                      'Worked Today',
+                                      workingHoursStr,
+                                      LucideIcons.timer,
+                                      const Color(0xFF10B981),
+                                      isDark,
+                                      isTabular: true,
+                                    ),
+                                  ),
+                                  _verticalDivider(isDark),
+                                  Expanded(
+                                    child: _summaryMetric(
+                                      'Break Duration',
+                                      '${attendance.totalBreakDuration.inMinutes} mins',
+                                      LucideIcons.coffee,
+                                      const Color(0xFFF59E0B),
+                                      isDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Divider(
+                                  height: 1,
+                                  color:
+                                      isDark ? Colors.white12 : Colors.black12),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _summaryMetric(
+                                      "Today's Shift",
+                                      shiftTimeStr,
+                                      LucideIcons.sun,
+                                      const Color(0xFF3B82F6),
+                                      isDark,
+                                    ),
+                                  ),
+                                  _verticalDivider(isDark),
+                                  Expanded(
+                                    child: _summaryMetric(
+                                      'Overtime',
+                                      overtimeStr,
+                                      LucideIcons.zap,
+                                      const Color(0xFF8B5CF6),
+                                      isDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _summaryMetric(
+                                'Worked Today',
+                                workingHoursStr,
+                                LucideIcons.timer,
+                                const Color(0xFF10B981),
+                                isDark,
+                                isTabular: true,
+                              ),
+                            ),
+                            _verticalDivider(isDark),
+                            Expanded(
+                              child: _summaryMetric(
+                                'Break Duration',
+                                '${attendance.totalBreakDuration.inMinutes} mins',
+                                LucideIcons.coffee,
+                                const Color(0xFFF59E0B),
+                                isDark,
+                              ),
+                            ),
+                            _verticalDivider(isDark),
+                            Expanded(
+                              child: _summaryMetric(
+                                "Today's Shift",
+                                shiftTimeStr,
+                                LucideIcons.sun,
+                                const Color(0xFF3B82F6),
+                                isDark,
+                              ),
+                            ),
+                            _verticalDivider(isDark),
+                            Expanded(
+                              child: _summaryMetric(
+                                'Overtime',
+                                overtimeStr,
+                                LucideIcons.zap,
+                                const Color(0xFF8B5CF6),
+                                isDark,
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),
                   ),
-                  const SizedBox(height: 8),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isClockedIn
-                            ? 'Clock In: ${_formatTime(clockInTime)}'
-                            : 'Not clocked in yet today',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: isDark ? Colors.white54 : Colors.black54,
-                        ),
-                      ),
-                      Text(
-                        isClockedOut
-                            ? 'Clock Out: ${_formatTime(clockOutTime)}'
-                            : 'Est. Logout: $endStr',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: isDark ? Colors.white54 : Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
-
-            // ── 3. Action Buttons ──────────────────────────────────────────
-            if (!isClockedIn)
-              _buildClockInButton(ref)
-            else if (isClockedOut)
-              _buildClockedOutBanner(isDark, clockOutTime)
-            else
-              Row(
-                children: [
-                  // Break / Resume Button
-                  Expanded(
-                    child: _buildBreakButton(ref, isOnBreak),
-                  ),
-                  const SizedBox(width: 12),
-                  // Clock Out Button
-                  Expanded(
-                    child: _buildClockOutButton(ref),
-                  ),
-                ],
-              ),
-
-            // ── 4. Bottom Summary Row ──────────────────────────────────────
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.03)
-                    : Colors.black.withValues(alpha: 0.025),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.black.withValues(alpha: 0.05),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _summaryMetric(
-                      'Worked Today',
-                      workingHoursStr,
-                      LucideIcons.timer,
-                      const Color(0xFF10B981),
-                      isDark,
-                      isTabular: true,
-                    ),
-                  ),
-                  _verticalDivider(isDark),
-                  Expanded(
-                    child: _summaryMetric(
-                      'Break Duration',
-                      '${attendance.totalBreakDuration.inMinutes} mins',
-                      LucideIcons.coffee,
-                      const Color(0xFFF59E0B),
-                      isDark,
-                    ),
-                  ),
-                  _verticalDivider(isDark),
-                  Expanded(
-                    child: _summaryMetric(
-                      "Today's Shift",
-                      shiftTimeStr,
-                      LucideIcons.sun,
-                      const Color(0xFF3B82F6),
-                      isDark,
-                    ),
-                  ),
-                  _verticalDivider(isDark),
-                  Expanded(
-                    child: _summaryMetric(
-                      'Overtime',
-                      overtimeStr,
-                      LucideIcons.zap,
-                      const Color(0xFF8B5CF6),
-                      isDark,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -427,7 +548,8 @@ class _EmployeeAttendanceSummaryWidgetState
             ref.read(notificationProvider.notifier).addNotification(
                   AppNotification(
                     title: 'Clocked In Successfully',
-                    message: 'Work session started at ${_formatTime(DateTime.now())}.',
+                    message:
+                        'Work session started at ${_formatTime(DateTime.now())}.',
                     time: 'Just now',
                     icon: LucideIcons.logIn,
                     category: 'Attendance',
@@ -519,7 +641,8 @@ class _EmployeeAttendanceSummaryWidgetState
                 );
           }
         },
-        icon: const Icon(LucideIcons.logOut, size: 15, color: Color(0xFFEF4444)),
+        icon:
+            const Icon(LucideIcons.logOut, size: 15, color: Color(0xFFEF4444)),
         label: const Text(
           'Clock Out',
           style: TextStyle(
@@ -561,6 +684,36 @@ class _EmployeeAttendanceSummaryWidgetState
               fontSize: 12,
               fontWeight: FontWeight.bold,
               color: Color(0xFF6366F1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHolidayOrWeekoffBanner(bool isDark, String label) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(LucideIcons.calendarCheck,
+              size: 16, color: Color(0xFF8B5CF6)),
+          const SizedBox(width: 8),
+          Text(
+            'Scheduled Non-Working Day • $label',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF8B5CF6),
             ),
           ),
         ],
@@ -610,9 +763,8 @@ class _EmployeeAttendanceSummaryWidgetState
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  fontFeatures: isTabular
-                      ? const [FontFeature.tabularFigures()]
-                      : null,
+                  fontFeatures:
+                      isTabular ? const [FontFeature.tabularFigures()] : null,
                   color: isDark ? Colors.white : const Color(0xFF0F172A),
                 ),
                 maxLines: 1,
@@ -665,7 +817,8 @@ class _LiveDurationTimerState extends State<_LiveDurationTimer> {
   @override
   void didUpdateWidget(covariant _LiveDurationTimer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isClockedIn != oldWidget.isClockedIn || widget.isClockedOut != oldWidget.isClockedOut) {
+    if (widget.isClockedIn != oldWidget.isClockedIn ||
+        widget.isClockedOut != oldWidget.isClockedOut) {
       _timer?.cancel();
       if (widget.isClockedIn && !widget.isClockedOut) {
         _timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -717,4 +870,3 @@ class _LiveDurationTimerState extends State<_LiveDurationTimer> {
     );
   }
 }
-

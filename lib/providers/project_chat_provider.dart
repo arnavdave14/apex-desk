@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart'
-    show StateNotifier, StateNotifierProvider;
+    show StateNotifier, StateNotifierProvider, StateProvider;
 import '../models/project_message_model.dart';
 import '../services/project_chat_service.dart';
 import 'auth_provider.dart';
@@ -14,6 +14,11 @@ final projectChatServiceProvider =
 // ─── State Model ─────────────────────────────────────────────
 class ProjectChatState {
   final List<ProjectMessageModel> messages;
+  final List<ProjectMessageModel> pinnedMessages;
+  final List<ProjectMessageModel> searchResults;
+  final bool isSearching;
+  final String searchQuery;
+  final bool accessRevoked;
   final bool isLoading;
   final bool isLoadingMore;
   final bool hasMore;
@@ -27,6 +32,11 @@ class ProjectChatState {
 
   const ProjectChatState({
     this.messages = const [],
+    this.pinnedMessages = const [],
+    this.searchResults = const [],
+    this.isSearching = false,
+    this.searchQuery = '',
+    this.accessRevoked = false,
     this.isLoading = false,
     this.isLoadingMore = false,
     this.hasMore = true,
@@ -41,6 +51,11 @@ class ProjectChatState {
 
   ProjectChatState copyWith({
     List<ProjectMessageModel>? messages,
+    List<ProjectMessageModel>? pinnedMessages,
+    List<ProjectMessageModel>? searchResults,
+    bool? isSearching,
+    String? searchQuery,
+    bool? accessRevoked,
     bool? isLoading,
     bool? isLoadingMore,
     bool? hasMore,
@@ -55,6 +70,11 @@ class ProjectChatState {
   }) {
     return ProjectChatState(
       messages: messages ?? this.messages,
+      pinnedMessages: pinnedMessages ?? this.pinnedMessages,
+      searchResults: searchResults ?? this.searchResults,
+      isSearching: isSearching ?? this.isSearching,
+      searchQuery: searchQuery ?? this.searchQuery,
+      accessRevoked: accessRevoked ?? this.accessRevoked,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasMore: hasMore ?? this.hasMore,
@@ -99,8 +119,12 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
 
       if (list.isNotEmpty) {
         _markAsRead(list.last.id);
+      } else {
+        _ref.read(projectUnreadOverrideProvider(projectId).notifier).state = 0;
+        _ref.invalidate(projectUnreadCountProvider(projectId));
       }
 
+      loadPinnedMessages();
       await _connectWebSocket();
     } catch (e) {
       if (_isDisposed) return;
@@ -123,13 +147,17 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       onDone: () {
         if (!_isDisposed) {
           state = state.copyWith(isConnected: false);
-          _startPollingFallback();
+          if (!state.accessRevoked) {
+            _startPollingFallback();
+          }
         }
       },
       onError: (e) {
         if (!_isDisposed) {
           state = state.copyWith(isConnected: false);
-          _startPollingFallback();
+          if (!state.accessRevoked) {
+            _startPollingFallback();
+          }
         }
       },
     );
@@ -155,7 +183,9 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       });
     } else {
       state = state.copyWith(isConnected: false);
-      _startPollingFallback();
+      if (!state.accessRevoked) {
+        _startPollingFallback();
+      }
     }
   }
 
@@ -207,8 +237,60 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
           }).toList(),
         );
       }
+      _ref.read(projectUnreadOverrideProvider(projectId).notifier).state = 0;
+      _ref.invalidate(projectUnreadCountProvider(projectId));
+    } else if (type == 'reaction_update') {
+      final messageId = (data['message_id'] as num?)?.toInt();
+      Map<String, List<String>> reactions = {};
+      if (data['reactions'] is Map) {
+        (data['reactions'] as Map).forEach((k, v) {
+          if (v is List) {
+            reactions[k.toString()] = v.map((e) => e.toString()).toList();
+          }
+        });
+      }
+      if (messageId != null) {
+        state = state.copyWith(
+          messages: state.messages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(reactions: reactions);
+            }
+            return m;
+          }).toList(),
+          pinnedMessages: state.pinnedMessages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(reactions: reactions);
+            }
+            return m;
+          }).toList(),
+        );
+      }
+    } else if (type == 'pin_message') {
+      final messageId = (data['message_id'] as num?)?.toInt();
+      final isPinned = data['is_pinned'] == true;
+      final pinnedByName = data['pinned_by_name']?.toString();
+      if (messageId != null) {
+        state = state.copyWith(
+          messages: state.messages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(
+                isPinned: isPinned,
+                pinnedByName: isPinned ? pinnedByName : null,
+                pinnedAt: isPinned ? DateTime.now() : null,
+              );
+            }
+            return m;
+          }).toList(),
+        );
+        loadPinnedMessages();
+      }
+    } else if (type == 'access_revoked' || type == 'member_removed') {
+      state = state.copyWith(accessRevoked: true, isConnected: false);
+      _pingTimer?.cancel();
+      _stopPollingFallback();
+      _socket?.close();
+      _socket = null;
     } else if (type == 'typing_start') {
-
       final userName = data['user_name']?.toString() ?? 'Someone';
       _addTypingUser(userName);
     } else if (type == 'typing_stop') {
@@ -274,6 +356,8 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       if (!_isDisposed) {
         state = state.copyWith(unreadCount: unread);
       }
+      _ref.read(projectUnreadOverrideProvider(projectId).notifier).state = unread;
+      _ref.invalidate(projectUnreadCountProvider(projectId));
     } catch (_) {}
   }
 
@@ -432,6 +516,102 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
     state = state.copyWith(replyingTo: message, clearReplyingTo: message == null);
   }
 
+  // ─── Pinned Messages ───
+  Future<void> loadPinnedMessages() async {
+    try {
+      final list = await _service.fetchPinnedMessages(projectId);
+      if (!_isDisposed) {
+        state = state.copyWith(pinnedMessages: list);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> togglePin(int messageId, bool isPinned) async {
+    try {
+      final res = await _service.togglePin(projectId, messageId, isPinned);
+      if (res != null && !_isDisposed) {
+        state = state.copyWith(
+          messages: state.messages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(
+                isPinned: res.isPinned,
+                pinnedAt: res.pinnedAt,
+                pinnedByName: res.pinnedByName,
+              );
+            }
+            return m;
+          }).toList(),
+        );
+        loadPinnedMessages();
+      }
+    } catch (_) {}
+  }
+
+  // ─── Reactions ───
+  Future<void> toggleReaction(int messageId, String reaction) async {
+    try {
+      final res = await _service.toggleReaction(projectId, messageId, reaction);
+      if (res != null && !_isDisposed) {
+        Map<String, List<String>> reactions = {};
+        if (res['reactions'] is Map) {
+          (res['reactions'] as Map).forEach((k, v) {
+            if (v is List) {
+              reactions[k.toString()] = v.map((e) => e.toString()).toList();
+            }
+          });
+        }
+        final userReactions = (res['user_reactions'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+        state = state.copyWith(
+          messages: state.messages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(
+                reactions: reactions,
+                userReactions: userReactions,
+              );
+            }
+            return m;
+          }).toList(),
+          pinnedMessages: state.pinnedMessages.map((m) {
+            if (m.id == messageId) {
+              return m.copyWith(
+                reactions: reactions,
+                userReactions: userReactions,
+              );
+            }
+            return m;
+          }).toList(),
+        );
+      }
+    } catch (_) {}
+  }
+
+  // ─── Search ───
+  Future<void> searchMessages(String query) async {
+    final clean = query.trim();
+    if (clean.isEmpty) {
+      state = state.copyWith(searchResults: [], isSearching: false, searchQuery: '');
+      return;
+    }
+    state = state.copyWith(isSearching: true, searchQuery: clean);
+    try {
+      final results = await _service.searchMessages(projectId, clean);
+      if (!_isDisposed) {
+        state = state.copyWith(searchResults: results, isSearching: false);
+      }
+    } catch (_) {
+      if (!_isDisposed) {
+        state = state.copyWith(searchResults: [], isSearching: false);
+      }
+    }
+  }
+
+  void clearSearch() {
+    state = state.copyWith(searchResults: [], isSearching: false, searchQuery: '');
+  }
+
   @override
   void dispose() {
     _isDisposed = true;
@@ -450,8 +630,13 @@ final projectChatProvider = StateNotifierProvider.family
   return ProjectChatNotifier(projectId, service, ref);
 });
 
+final projectUnreadOverrideProvider =
+    StateProvider.family<int?, int>((ref, projectId) => null);
+
 final projectUnreadCountProvider =
     FutureProvider.family.autoDispose<int, int>((ref, projectId) async {
+  final override = ref.watch(projectUnreadOverrideProvider(projectId));
+  if (override != null) return override;
   final service = ref.read(projectChatServiceProvider);
   return await service.fetchUnreadCount(projectId);
 });

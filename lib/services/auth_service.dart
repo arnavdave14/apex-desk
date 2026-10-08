@@ -70,7 +70,7 @@ class AuthService {
     await prefs.remove('backup_admin_user_id');
     await prefs.remove('impersonated_employee_id');
     await prefs.remove('impersonated_employee_name');
-    await autoAuthenticateDevSession();
+    // autoAuthenticateDevSession disabled so login screen opens by default
   }
 
   Future<UserModel?> autoAuthenticateDevSession() async {
@@ -131,16 +131,36 @@ class AuthService {
   Future<UserModel?> getUserDetails(String uid) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString(_tokenKey);
-      if (token == null) return null;
+      var token = prefs.getString(_tokenKey);
+      if (token == null || token.isEmpty) {
+        await autoAuthenticateDevSession();
+        token = prefs.getString(_tokenKey);
+      }
+      if (token == null || token.isEmpty) return null;
 
-      final response = await http.get(
-        Uri.parse('$apiBaseUrl/auth/me'),
+      final url =
+          uid.isNotEmpty ? '$apiBaseUrl/employees/$uid' : '$apiBaseUrl/auth/me';
+      var response = await http.get(
+        Uri.parse(url),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
       );
+
+      if (response.statusCode == 401) {
+        await autoAuthenticateDevSession();
+        final newToken = prefs.getString(_tokenKey);
+        if (newToken != null && newToken.isNotEmpty) {
+          response = await http.get(
+            Uri.parse(url),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $newToken',
+            },
+          );
+        }
+      }
 
       if (response.statusCode == 200) {
         final userData = jsonDecode(response.body);
@@ -278,9 +298,8 @@ class AuthService {
     if (isAdmin == null) {
       return verifyLoginOtp(email, otp);
     }
-    final endpoint = isAdmin
-        ? '/auth/admin/verify-otp'
-        : '/auth/employee/verify-otp';
+    final endpoint =
+        isAdmin ? '/auth/admin/verify-otp' : '/auth/employee/verify-otp';
     try {
       final deviceId = await getDeviceId();
       final deviceName = getDeviceName();
@@ -344,15 +363,13 @@ class AuthService {
     if (token == null) return {'active': false, 'reason': 'NO_TOKEN'};
 
     try {
-      final response = await http
-          .get(
-            Uri.parse('$apiBaseUrl/auth/session-status'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(const Duration(seconds: 8));
+      final response = await http.get(
+        Uri.parse('$apiBaseUrl/auth/session-status'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 8));
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
@@ -417,8 +434,8 @@ class AuthService {
     final endpoint = isAdmin == null
         ? '/auth/forgot-password'
         : (isAdmin
-              ? '/auth/admin/forgot-password'
-              : '/auth/employee/forgot-password');
+            ? '/auth/admin/forgot-password'
+            : '/auth/employee/forgot-password');
     try {
       final response = await http.post(
         Uri.parse('$apiBaseUrl$endpoint'),
@@ -470,8 +487,8 @@ class AuthService {
     final endpoint = isAdmin == null
         ? '/auth/reset-password'
         : (isAdmin
-              ? '/auth/admin/reset-password'
-              : '/auth/employee/reset-password');
+            ? '/auth/admin/reset-password'
+            : '/auth/employee/reset-password');
     try {
       final response = await http.post(
         Uri.parse('$apiBaseUrl$endpoint'),
@@ -508,15 +525,13 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString(_tokenKey);
       if (token != null) {
-        await http
-            .post(
-              Uri.parse('$apiBaseUrl/auth/logout'),
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            )
-            .timeout(const Duration(seconds: 3));
+        await http.post(
+          Uri.parse('$apiBaseUrl/auth/logout'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ).timeout(const Duration(seconds: 3));
       }
     } catch (_) {}
 
@@ -580,7 +595,8 @@ class AuthService {
               errorMsg = errData['detail']['message']?.toString() ??
                   errData['detail']['msg']?.toString() ??
                   errData['detail'].toString();
-            } else if (errData['detail'] is List && errData['detail'].isNotEmpty) {
+            } else if (errData['detail'] is List &&
+                errData['detail'].isNotEmpty) {
               final firstError = errData['detail'][0];
               if (firstError is Map && firstError['msg'] != null) {
                 errorMsg = firstError['msg'].toString();
@@ -644,7 +660,9 @@ class AuthService {
     final request = http.MultipartRequest('POST', uri);
     request.headers['Authorization'] = 'Bearer $token';
 
-    if (filePath != null && filePath.isNotEmpty && File(filePath).existsSync()) {
+    if (filePath != null &&
+        filePath.isNotEmpty &&
+        File(filePath).existsSync()) {
       final fileBytes = await File(filePath).readAsBytes();
       request.files.add(
         http.MultipartFile.fromBytes('file', fileBytes, filename: filename),
@@ -906,7 +924,8 @@ class AuthService {
     }
   }
 
-  Future<UserModel> updateAdminProfile({required String name, String? phone}) async {
+  Future<UserModel> updateAdminProfile(
+      {required String name, String? phone}) async {
     final prefs = await SharedPreferences.getInstance();
     var token = prefs.getString(_tokenKey);
     if (token == null || token.isEmpty) {
@@ -958,6 +977,135 @@ class AuthService {
       }
       throw Exception(_extractErrorMessage(response));
     } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<UserModel> updateEmployeeProfile({
+    required String name,
+    String? phone,
+    String? about,
+    String? dob,
+    List<String>? skills,
+    String? socialLinkedin,
+    String? socialGithub,
+    String? socialInstagram,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+    };
+    if (phone != null) payload['phone'] = phone.trim();
+    if (about != null) payload['about'] = about.trim();
+    if (dob != null) payload['dob'] = dob.trim();
+    if (skills != null) payload['skills'] = skills.join(',');
+    if (socialLinkedin != null) {
+      payload['social_linkedin'] = socialLinkedin.trim();
+    }
+    if (socialGithub != null) payload['social_github'] = socialGithub.trim();
+    if (socialInstagram != null) {
+      payload['social_instagram'] = socialInstagram.trim();
+    }
+
+    final response = await http.patch(
+      Uri.parse('$apiBaseUrl/profile'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(payload),
+    );
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      final user = UserModel.fromMap(data, data['id'].toString());
+      _userStreamController.add(user);
+      return user;
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<UserModel> uploadProfileAvatar({
+    Uint8List? bytes,
+    String? filePath,
+    required String filename,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey) ?? 'dev_token_placeholder';
+    }
+
+    final uri = Uri.parse('$apiBaseUrl/profile/avatar');
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Authorization'] = 'Bearer $token';
+
+    if (filePath != null &&
+        filePath.isNotEmpty &&
+        File(filePath).existsSync()) {
+      final fileBytes = await File(filePath).readAsBytes();
+      request.files.add(
+        http.MultipartFile.fromBytes('file', fileBytes, filename: filename),
+      );
+    } else if (bytes != null && bytes.isNotEmpty) {
+      request.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+    } else {
+      throw Exception("No image file provided.");
+    }
+
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      final user = UserModel.fromMap(data, data['id'].toString());
+      _userStreamController.add(user);
+      return user;
+    } else {
+      throw Exception(_extractErrorMessage(response));
+    }
+  }
+
+  Future<void> changeEmployeePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    var token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      await autoAuthenticateDevSession();
+      token = prefs.getString(_tokenKey);
+    }
+    if (token == null || token.isEmpty) {
+      throw Exception("Authentication required. Please log in again.");
+    }
+
+    final response = await http.post(
+      Uri.parse('$apiBaseUrl/auth/change-password'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      }),
+    );
+
+    if (response.statusCode != 200) {
       throw Exception(_extractErrorMessage(response));
     }
   }
@@ -1089,7 +1237,7 @@ class AuthService {
     }
   }
 
-  Future<void> initiateChangePasswordOtp() async {
+  Future<String?> initiateChangePasswordOtp() async {
     final prefs = await SharedPreferences.getInstance();
     var token = prefs.getString(_tokenKey);
     if (token == null || token.isEmpty) {
@@ -1109,7 +1257,8 @@ class AuthService {
     );
 
     if (response.statusCode == 200) {
-      return;
+      final data = jsonDecode(response.body);
+      return data['dev_otp']?.toString();
     } else if (response.statusCode == 401) {
       await autoAuthenticateDevSession();
       final newToken = prefs.getString(_tokenKey);
@@ -1121,7 +1270,10 @@ class AuthService {
             'Authorization': 'Bearer $newToken',
           },
         );
-        if (retryResp.statusCode == 200) return;
+        if (retryResp.statusCode == 200) {
+          final data = jsonDecode(retryResp.body);
+          return data['dev_otp']?.toString();
+        }
       }
       throw Exception(_extractErrorMessage(response));
     } else {
@@ -1176,7 +1328,8 @@ class AuthService {
   }
 
   Future<void> resetPasswordWithOtp(
-      String tempToken, String newPassword, String confirmPassword) async {
+      String tempToken, String newPassword, String confirmPassword,
+      {bool logoutAfter = false}) async {
     final prefs = await SharedPreferences.getInstance();
     var token = prefs.getString(_tokenKey);
     if (token == null || token.isEmpty) {
@@ -1201,7 +1354,9 @@ class AuthService {
     );
 
     if (response.statusCode == 200) {
-      await logout();
+      if (logoutAfter) {
+        await logout();
+      }
     } else if (response.statusCode == 401) {
       await autoAuthenticateDevSession();
       final newToken = prefs.getString(_tokenKey);
@@ -1219,7 +1374,9 @@ class AuthService {
           }),
         );
         if (retryResp.statusCode == 200) {
-          await logout();
+          if (logoutAfter) {
+            await logout();
+          }
           return;
         }
       }

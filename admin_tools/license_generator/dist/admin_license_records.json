@@ -1,0 +1,28 @@
+[
+  {
+    "license_id": "LIC-20261006-F8F059",
+    "product_id": "APEXDESK_DOCUMENTS",
+    "client_name": "Joshi Scale",
+    "machine_id": "JS-7AB2-B5B3-357D-923E",
+    "license_type": "1 Year",
+    "issued_at": "2026-10-06T06:55:52.762557Z",
+    "valid_from": "2026-10-06T00:00:00.762557Z",
+    "valid_until": "2027-10-06T23:59:59Z",
+    "status": "ACTIVE",
+    "version": "1.0",
+    "notes": "Official Client Deployment"
+  },
+  {
+    "license_id": "LIC-20261006-954511",
+    "product_id": "APEXDESK_DOCUMENTS",
+    "client_name": "Joshi Scale",
+    "machine_id": "JS-7AB2-B5B3-357D-923E",
+    "license_type": "1 Year",
+    "issued_at": "2026-10-06T06:56:10.664697Z",
+    "valid_from": "2026-10-06T00:00:00.664697Z",
+    "valid_until": "2027-10-06T23:59:59Z",
+    "status": "ACTIVE",
+    "version": "1.0",
+    "notes": "Official Client Deployment"
+  }
+]

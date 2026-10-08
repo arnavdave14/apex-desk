@@ -6,6 +6,7 @@ class PremiumSearchField extends StatefulWidget {
   final bool isDark;
   final ValueChanged<String>? onChanged;
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final double height;
   final double borderRadius;
 
@@ -15,6 +16,7 @@ class PremiumSearchField extends StatefulWidget {
     required this.isDark,
     this.onChanged,
     this.controller,
+    this.focusNode,
     this.height = 44.0,
     this.borderRadius = 14.0,
   });
@@ -25,7 +27,7 @@ class PremiumSearchField extends StatefulWidget {
 
 class _PremiumSearchFieldState extends State<PremiumSearchField> {
   late final TextEditingController _controller;
-  final FocusNode _focusNode = FocusNode();
+  late final FocusNode _focusNode;
   bool _isFocused = false;
   bool _isHovered = false;
   bool _hasText = false;
@@ -36,13 +38,16 @@ class _PremiumSearchFieldState extends State<PremiumSearchField> {
     _controller = widget.controller ?? TextEditingController();
     _controller.addListener(_onTextChanged);
     _hasText = _controller.text.isNotEmpty;
+    _focusNode = widget.focusNode ?? FocusNode();
     _focusNode.addListener(_onFocusChanged);
   }
 
   @override
   void dispose() {
     _focusNode.removeListener(_onFocusChanged);
-    _focusNode.dispose();
+    if (widget.focusNode == null) {
+      _focusNode.dispose();
+    }
     _controller.removeListener(_onTextChanged);
     if (widget.controller == null) {
       _controller.dispose();
@@ -85,8 +90,8 @@ class _PremiumSearchFieldState extends State<PremiumSearchField> {
         : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
       child: SizedBox(
         height: widget.height,
         child: TextField(
@@ -113,16 +118,19 @@ class _PremiumSearchFieldState extends State<PremiumSearchField> {
               color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
             ),
             prefixIcon: Padding(
-              padding: const EdgeInsets.only(left: 14, right: 10),
+              padding: EdgeInsets.only(
+                left: widget.height < 44 ? 12 : 14,
+                right: widget.height < 44 ? 8 : 10,
+              ),
               child: Icon(
                 LucideIcons.search,
-                size: 20,
+                size: widget.height < 44 ? 17 : 20,
                 color: iconColor,
               ),
             ),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 44,
-              minHeight: 44,
+            prefixIconConstraints: BoxConstraints(
+              minWidth: widget.height < 44 ? widget.height : 44,
+              minHeight: widget.height < 44 ? widget.height : 44,
             ),
             suffixIcon: _hasText
                 ? Padding(
@@ -130,11 +138,16 @@ class _PremiumSearchFieldState extends State<PremiumSearchField> {
                     child: IconButton(
                       icon: Icon(
                         LucideIcons.x,
-                        size: 16,
+                        size: widget.height < 44 ? 14 : 16,
                         color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                       ),
                       tooltip: 'Clear search',
-                      splashRadius: 18,
+                      splashRadius: 16,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(
+                        minWidth: widget.height < 44 ? 28 : 36,
+                        minHeight: widget.height < 44 ? 28 : 36,
+                      ),
                       onPressed: () {
                         _controller.clear();
                         widget.onChanged?.call('');
@@ -142,9 +155,9 @@ class _PremiumSearchFieldState extends State<PremiumSearchField> {
                     ),
                   )
                 : null,
-            suffixIconConstraints: const BoxConstraints(
-              minWidth: 36,
-              minHeight: 36,
+            suffixIconConstraints: BoxConstraints(
+              minWidth: widget.height < 44 ? 32 : 36,
+              minHeight: widget.height < 44 ? 32 : 36,
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(widget.borderRadius),

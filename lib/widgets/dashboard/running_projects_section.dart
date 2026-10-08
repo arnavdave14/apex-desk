@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
-import '../../providers/projects_provider.dart';
 import 'package:intl/intl.dart';
+import '../../models/project_model.dart';
+import '../../providers/projects_provider.dart';
+import '../../theme/app_motion.dart';
 import 'desktop_scroll_propagator.dart';
 import 'premium_content_card.dart';
-import 'premium_list_row.dart';
+import '../common/apex_action_menu.dart';
 
 class RunningProjectsSection extends ConsumerStatefulWidget {
   const RunningProjectsSection({super.key});
@@ -19,11 +21,108 @@ class RunningProjectsSection extends ConsumerStatefulWidget {
 class _RunningProjectsSectionState
     extends ConsumerState<RunningProjectsSection> {
   final _scrollController = ScrollController();
+  String _selectedFilter = 'All';
 
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  List<ProjectModel> _applyFilter(List<ProjectModel> projects, String filter) {
+    switch (filter) {
+      case 'Running':
+        const runningStatuses = {'running', 'in progress', 'planning'};
+        return projects
+            .where((p) =>
+                !p.isArchived &&
+                runningStatuses.contains(p.status.trim().toLowerCase()))
+            .toList();
+      case 'Pending':
+        return projects
+            .where((p) =>
+                !p.isArchived &&
+                p.status.trim().toLowerCase() == 'pending')
+            .toList();
+      case 'Completed':
+        const completedStatuses = {'done', 'completed'};
+        return projects
+            .where((p) =>
+                !p.isArchived &&
+                completedStatuses.contains(p.status.trim().toLowerCase()))
+            .toList();
+      case 'All':
+      default:
+        return projects.where((p) => !p.isArchived).toList();
+    }
+  }
+
+  String _getEmptyMessage(String filter) {
+    switch (filter) {
+      case 'Running':
+        return "No running projects.";
+      case 'Pending':
+        return "No pending projects.";
+      case 'Completed':
+        return "No completed projects.";
+      case 'All':
+      default:
+        return "No projects available.";
+    }
+  }
+
+  Widget _buildFilterMenu(BuildContext context, bool isDark) {
+    const options = ['All', 'Running', 'Pending', 'Completed'];
+
+    return Theme(
+      data: Theme.of(context).copyWith(
+        hoverColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+      ),
+      child: PopupMenuButton<String>(
+        tooltip: '',
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 6),
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: 0.2),
+        shape: apexPopupMenuShape(isDark),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Icon(
+              LucideIcons.moreVertical,
+              size: 16,
+              color: isDark ? Colors.white70 : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+        onSelected: (val) {
+          setState(() => _selectedFilter = val);
+        },
+        itemBuilder: (context) {
+          return options.map((opt) {
+            final isSelected = _selectedFilter == opt;
+            return PopupMenuItem<String>(
+              value: opt,
+              height: 36,
+              padding: EdgeInsets.zero,
+              child: _ProjectFilterMenuItem(
+                label: opt,
+                isSelected: isSelected,
+                isDark: isDark,
+                onTap: () {
+                  Navigator.pop(context, opt);
+                },
+              ),
+            );
+          }).toList();
+        },
+      ),
+    );
   }
 
   @override
@@ -32,10 +131,7 @@ class _RunningProjectsSectionState
     final allProjects = ref.watch(dynamicProjectsProvider);
     final isDesktop = MediaQuery.of(context).size.width > 1000;
 
-    // Filter to running projects
-    final runningProjects = allProjects
-        .where((p) => p.status == 'In Progress' || p.status == 'Planning')
-        .toList();
+    final displayedProjects = _applyFilter(allProjects, _selectedFilter);
 
     return PremiumContentCard(
       padding: const EdgeInsets.all(24),
@@ -48,39 +144,74 @@ class _RunningProjectsSectionState
               color: Color(0xFF8B5CF6),
               size: 18,
             ),
-            title: "Running Projects",
+            title: "Project Analysis",
             iconBackgroundColor: const Color(
               0xFF8B5CF6,
             ).withValues(alpha: 0.15),
-            trailing: runningProjects.isNotEmpty
-                ? TextButton(
-                    onPressed: () => context.push('/admin/projects'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF8B5CF6),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.20),
                     ),
-                    child: const Text("View All"),
-                  )
-                : const SizedBox.shrink(),
+                  ),
+                  child: Text(
+                    _selectedFilter == 'All'
+                        ? 'Total Projects: ${displayedProjects.length}'
+                        : '$_selectedFilter Projects: ${displayedProjects.length}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF8B5CF6),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/admin/projects'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF8B5CF6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  child: const Text("View All"),
+                ),
+                const SizedBox(width: 2),
+                _buildFilterMenu(context, isDark),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
-          if (runningProjects.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32),
+          if (displayedProjects.isEmpty)
+            Expanded(
               child: Center(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      LucideIcons.coffee,
+                      LucideIcons.briefcase,
                       size: 32,
                       color: isDark ? Colors.white24 : Colors.black26,
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      "No running projects at the moment.",
+                      _getEmptyMessage(_selectedFilter),
                       style: TextStyle(
                         color: isDark ? Colors.white54 : Colors.black54,
                       ),
@@ -90,48 +221,46 @@ class _RunningProjectsSectionState
               ),
             )
           else
-            Builder(
-              builder: (context) {
-                final list = ListView.separated(
-                  controller: _scrollController,
-                  shrinkWrap: !isDesktop,
-                  physics: isDesktop
-                      ? const ClampingScrollPhysics()
-                      : const NeverScrollableScrollPhysics(),
-                  itemCount: runningProjects.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final project = runningProjects[index];
-                    return _ProjectRow(
-                      name: project.projectName,
-                      progress: project.progressFraction,
-                      status: project.status,
-                      deadline: DateFormat(
-                        'MMM dd, yyyy',
-                      ).format(project.deadline),
-                      route: '/admin/projects',
-                      isDark: isDark,
-                    );
-                  },
-                );
-
-                if (isDesktop) {
-                  return Expanded(
-                    child: DesktopScrollPropagator(
-                      childController: _scrollController,
-                      child: RawScrollbar(
-                        controller: _scrollController,
-                        thumbColor: isDark ? Colors.white24 : Colors.black26,
-                        radius: const Radius.circular(4),
-                        thickness: 4,
-                        child: list,
-                      ),
-                    ),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final list = ListView.separated(
+                    controller: _scrollController,
+                    shrinkWrap: !isDesktop,
+                    physics: isDesktop
+                        ? const ClampingScrollPhysics()
+                        : const NeverScrollableScrollPhysics(),
+                    itemCount: displayedProjects.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final project = displayedProjects[index];
+                      return _ProjectRow(
+                        project: project,
+                        isDark: isDark,
+                      );
+                    },
                   );
-                }
-                return list;
-              },
+
+                  if (isDesktop) {
+                    return DesktopScrollPropagator(
+                      childController: _scrollController,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context)
+                            .copyWith(scrollbars: false),
+                        child: RawScrollbar(
+                          controller: _scrollController,
+                          thumbColor: isDark ? Colors.white24 : Colors.black26,
+                          radius: const Radius.circular(4),
+                          thickness: 4,
+                          child: list,
+                        ),
+                      ),
+                    );
+                  }
+                  return list;
+                },
+              ),
             ),
         ],
       ),
@@ -139,20 +268,107 @@ class _RunningProjectsSectionState
   }
 }
 
+class _ProjectFilterMenuItem extends StatefulWidget {
+  final String label;
+  final bool isSelected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _ProjectFilterMenuItem({
+    required this.label,
+    required this.isSelected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  State<_ProjectFilterMenuItem> createState() => _ProjectFilterMenuItemState();
+}
+
+class _ProjectFilterMenuItemState extends State<_ProjectFilterMenuItem> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const activeColor = Color(0xFF8B5CF6);
+    final inactiveColor =
+        widget.isDark ? Colors.white70 : const Color(0xFF475569);
+    final isHighlighted = widget.isSelected || _isHovered;
+    final textColor = isHighlighted
+        ? (widget.isSelected
+            ? activeColor
+            : (widget.isDark ? Colors.white : const Color(0xFF1E293B)))
+        : inactiveColor;
+    final isUnderlined = widget.isSelected || _isHovered;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        if (mounted && !_isHovered) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted && _isHovered) setState(() => _isHovered = false);
+      },
+      child: InkWell(
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(6),
+        hoverColor: activeColor.withValues(alpha: 0.05),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight:
+                      widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: textColor,
+                ),
+              ),
+              const SizedBox(height: 3),
+              SizedBox(
+                height: 2,
+                child: TweenAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  tween: Tween<double>(
+                    begin: 0.0,
+                    end: isUnderlined ? 1.0 : 0.0,
+                  ),
+                  builder: (context, factor, _) {
+                    if (factor <= 0.0) return const SizedBox.shrink();
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: factor.clamp(0.0, 1.0),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: activeColor,
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProjectRow extends StatefulWidget {
-  final String name;
-  final double progress;
-  final String status;
-  final String deadline;
-  final String route;
+  final ProjectModel project;
   final bool isDark;
 
   const _ProjectRow({
-    required this.name,
-    required this.progress,
-    required this.status,
-    required this.deadline,
-    required this.route,
+    required this.project,
     required this.isDark,
   });
 
@@ -164,189 +380,220 @@ class _ProjectRowState extends State<_ProjectRow> {
   bool _isHovered = false;
 
   Color _getStatusColor(String status) {
-    if (status == 'Completed') return const Color(0xFF10B981);
-    if (status == 'In Progress') return const Color(0xFF8B5CF6);
-    if (status == 'Planning') return const Color(0xFFF59E0B);
+    final s = status.trim().toLowerCase();
+    if (s == 'completed' || s == 'done') return const Color(0xFF10B981);
+    if (s == 'in progress' || s == 'running') return const Color(0xFF8B5CF6);
+    if (s == 'planning') return const Color(0xFFF59E0B);
     return const Color(0xFF64748B);
+  }
+
+  Widget _buildTaskStats(ProjectModel project, bool isDark) {
+    final String label;
+    if (project.totalTasks > 0) {
+      label =
+          '${project.completedTasks}/${project.totalTasks} Tasks · ${(project.progressFraction * 100).toInt()}%';
+    } else {
+      label = '${(project.progressFraction * 100).toInt()}% Done';
+    }
+
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: isDark ? Colors.white60 : const Color(0xFF64748B),
+      ),
+    );
+  }
+
+  Widget _buildDeadlineBadge(ProjectModel project, bool isDark) {
+    final Color color;
+    final IconData icon;
+    final String text;
+
+    if (project.isOverdue) {
+      color = const Color(0xFFEF4444);
+      icon = LucideIcons.alertCircle;
+      text = 'Overdue · ${DateFormat('MMM dd').format(project.deadline)}';
+    } else if (project.daysRemaining == 0) {
+      color = const Color(0xFFF59E0B);
+      icon = LucideIcons.clock;
+      text = 'Due Today';
+    } else if (project.daysRemaining == 1) {
+      color = const Color(0xFFF59E0B);
+      icon = LucideIcons.calendar;
+      text = 'Due Tomorrow';
+    } else {
+      color = isDark ? Colors.white54 : const Color(0xFF64748B);
+      icon = LucideIcons.calendar;
+      text = 'Due ${DateFormat('MMM dd').format(project.deadline)}';
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: color),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: project.isOverdue || project.daysRemaining <= 1
+                ? FontWeight.w600
+                : FontWeight.normal,
+            color: color,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = _getStatusColor(widget.status);
+    final statusColor = _getStatusColor(widget.project.status);
 
-    return PremiumListRow(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      onTap: () {
-        try {
-          context.push(widget.route);
-        } catch (_) {}
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        if (!_isHovered && mounted) setState(() => _isHovered = true);
       },
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.name,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: widget.isDark
-                          ? Colors.white
-                          : const Color(0xFF1E293B),
+      onExit: (_) {
+        if (_isHovered && mounted) setState(() => _isHovered = false);
+      },
+      child: GestureDetector(
+        onTap: () {
+          try {
+            context.push('/admin/projects/${widget.project.id}');
+          } catch (_) {}
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: widget.isDark
+                ? (_isHovered
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.white.withValues(alpha: 0.02))
+                : (_isHovered
+                    ? const Color(0xFFFAF5FF)
+                    : const Color(0xFFF8FAFC)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _isHovered
+                  ? const Color(0xFF8B5CF6).withValues(alpha: 0.35)
+                  : (widget.isDark
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : const Color(0xFFE2E8F0)),
+              width: 1.0,
+            ),
+            boxShadow: _isHovered
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.08),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(
-                      alpha: _isHovered ? 0.15 : 0.1,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: _isHovered
-                          ? statusColor.withValues(alpha: 0.3)
-                          : Colors.transparent,
-                    ),
-                    boxShadow: _isHovered
-                        ? [
-                            BoxShadow(
-                              color: statusColor.withValues(alpha: 0.2),
-                              blurRadius: 4,
-                              offset: Offset.zero,
-                            ),
-                          ]
-                        : [],
-                  ),
-                  child: Text(
-                    widget.status,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: statusColor,
+                  ]
+                : [],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.project.projectName,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: widget.isDark
+                            ? Colors.white
+                            : const Color(0xFF1E293B),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: _isHovered ? 24 : 0,
-                  margin: EdgeInsets.only(left: _isHovered ? 8 : 0),
-                  curve: Curves.easeOutCubic,
-                  child: ClipRect(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Icon(
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(
+                        alpha: _isHovered ? 0.16 : 0.1,
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: statusColor.withValues(
+                          alpha: _isHovered ? 0.35 : 0.18,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      widget.project.status,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AnimatedSlide(
+                    duration: const Duration(milliseconds: 180),
+                    offset: Offset(_isHovered ? 0.2 : 0.0, 0),
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: _isHovered ? 1.0 : 0.35,
+                      child: const Icon(
                         LucideIcons.arrowRight,
-                        size: 16,
-                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.8),
+                        size: 14,
+                        color: Color(0xFF8B5CF6),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            "Progress",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: widget.isDark
-                                  ? Colors.white54
-                                  : const Color(0xFF64748B),
-                            ),
-                          ),
-                          Text(
-                            "${(widget.progress * 100).toInt()}%",
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: widget.isDark
-                                  ? Colors.white
-                                  : const Color(0xFF1E293B),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(begin: 0, end: widget.progress),
-                          duration: const Duration(milliseconds: 800),
-                          curve: Curves.easeOutCubic,
-                          builder: (context, value, _) {
-                            return LinearProgressIndicator(
-                              value: value,
-                              minHeight: 4,
-                              backgroundColor: widget.isDark
-                                  ? Colors.white.withValues(alpha: 0.1)
-                                  : Colors.black.withValues(alpha: 0.05),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                _isHovered
-                                    ? const Color(0xFF8B5CF6)
-                                    : const Color(
-                                        0xFF8B5CF6,
-                                      ).withValues(alpha: 0.7),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(
+                    begin: 0,
+                    end: widget.project.progressFraction,
                   ),
+                  duration: AppMotion.progress,
+                  curve: AppMotion.easeOut,
+                  builder: (context, value, _) {
+                    return LinearProgressIndicator(
+                      value: value,
+                      minHeight: 5,
+                      backgroundColor: widget.isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : const Color(0xFFE2E8F0),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        _isHovered
+                            ? const Color(0xFF8B5CF6)
+                            : const Color(0xFF8B5CF6).withValues(alpha: 0.85),
+                      ),
+                    );
+                  },
                 ),
-                Expanded(
-                  flex: 2,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          LucideIcons.calendar,
-                          size: 12,
-                          color: widget.isDark
-                              ? Colors.white38
-                              : Colors.black38,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          widget.deadline,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: widget.isDark
-                                ? Colors.white54
-                                : const Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildTaskStats(widget.project, widget.isDark),
+                  _buildDeadlineBadge(widget.project, widget.isDark),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

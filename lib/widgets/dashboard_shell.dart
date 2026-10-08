@@ -10,11 +10,11 @@ import 'sidebar/sidebar_container.dart';
 import 'app_glass_container.dart';
 import '../screens/admin/admin_dashboard.dart' show OpenSearchNotification;
 import '../providers/auth_provider.dart';
-import '../providers/app_information_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/notification_provider.dart';
 import 'notifications/notification_drawer.dart';
 import 'employee_security_dialog.dart';
+import '../services/api_config.dart';
 
 // Provider to trigger search focus when Ctrl+K is pressed anywhere
 final heroSearchFocusTriggerProvider =
@@ -168,7 +168,12 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
       if (isControlOrCmd && event.logicalKey == LogicalKeyboardKey.keyE) {
         final focus = FocusManager.instance.primaryFocus;
         if (focus?.context?.widget is! EditableText) {
-          EmployeeSecurityDialog.show(context);
+          // Defer dialog open to avoid calling showDialog during the
+          // HardwareKeyboard dispatch phase, which triggers a
+          // !_debugDuringDeviceUpdate assertion in MouseTracker.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) EmployeeSecurityDialog.show(context);
+          });
           return true;
         }
       }
@@ -395,9 +400,14 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
 
     final initials = _getInitials(currentUser?.name ?? displayName);
 
-    final companyName = "Apexdesk Technologies";
-    final companyTagline = "Smart Office Solution";
-    final logoUrl = "";
+    final companySettings = ref.watch(companySettingsProvider);
+    final companyName = companySettings.companyName.isNotEmpty
+        ? companySettings.companyName
+        : "ApexDesk";
+    final companyTagline = companySettings.companyTagline.isNotEmpty
+        ? companySettings.companyTagline
+        : "Smart Office Solution";
+    final logoUrl = companySettings.companyLogoUrl;
 
     return NotificationListener<OpenSearchNotification>(
       onNotification: (_) {
@@ -512,6 +522,48 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                                       color: isDark
                                           ? Colors.white
                                           : Colors.black87,
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(width: 10),
+
+                                // ── Feature 2b: Switch to Employee View (1-Tap for Mobile / Tablet / Desktop) ──
+                                InkWell(
+                                  onTap: () => EmployeeSecurityDialog.show(context),
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Tooltip(
+                                    message: 'Switch to Employee View (Ctrl + E)',
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? Colors.white.withValues(alpha: 0.10)
+                                            : Colors.black.withValues(
+                                                alpha: 0.05,
+                                              ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: isDark
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.15,
+                                                )
+                                              : Colors.black.withValues(
+                                                  alpha: 0.08,
+                                                ),
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        LucideIcons.userCheck,
+                                        size: 19,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -651,7 +703,9 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                                             child: (currentUser?.profileImageUrl != null &&
                                                     currentUser!.profileImageUrl!.isNotEmpty)
                                                 ? Image.network(
-                                                    currentUser.profileImageUrl!,
+                                                    currentUser.profileImageUrl!.startsWith('http')
+                                                        ? currentUser.profileImageUrl!
+                                                        : '${ApiConfig.baseUrl}${currentUser.profileImageUrl!}',
                                                     width: 26,
                                                     height: 26,
                                                     fit: BoxFit.cover,

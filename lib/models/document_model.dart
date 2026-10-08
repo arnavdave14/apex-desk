@@ -1,17 +1,25 @@
 import 'dart:convert';
 
-/// Backend se aane wale timestamps UTC mein hote hain lekin timezone info ke bina.
-/// Yeh helper 'Z' suffix add karta hai taaki Dart unhe sahi UTC samjhe
-/// aur .toLocal() se IST mein convert ho sake.
+/// Parses backend date strings and timestamps.
+/// Date-only strings (YYYY-MM-DD) are parsed as pure local calendar dates without 'Z',
+/// preventing timezone-induced date shifts (e.g. July 5 becoming July 4 in negative timezones).
+/// Naive datetime timestamps (lacking timezone offset) represent backend UTC and are parsed with 'Z'.
 DateTime? _parseUtc(String? s) {
-  if (s == null || s.isEmpty) return null;
-  // Agar tz info already hai (Z ya +XX:XX) toh seedha parse karo
-  if (s.endsWith('Z') || s.contains('+')) return DateTime.tryParse(s);
-  // Naive datetime — backend ki UTC value hai, force UTC
-  return DateTime.tryParse('${s}Z');
+  if (s == null || s.trim().isEmpty) return null;
+  final str = s.trim();
+  // Pure date-only string (e.g. YYYY-MM-DD) -> preserve as calendar date, do NOT force UTC 'Z'
+  if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(str)) {
+    return DateTime.tryParse(str);
+  }
+  // Agar tz info already hai (Z ya +XX:XX ya -XX:XX after T) toh seedha parse karo
+  if (str.endsWith('Z') || str.contains('+') || (str.contains('T') && str.substring(str.indexOf('T')).contains('-'))) {
+    return DateTime.tryParse(str);
+  }
+  // Naive datetime timestamp backend se aane wali UTC value hai, force UTC
+  return DateTime.tryParse('${str}Z');
 }
 
-enum UploadStep { idle, uploading, ocr, extracting, saving, completed, failed }
+enum UploadStep { idle, uploading, ocr, extracting, saving, completed, failed, cancelled }
 
 extension UploadStepExt on UploadStep {
   String get label {
@@ -23,12 +31,14 @@ extension UploadStepExt on UploadStep {
       case UploadStep.saving: return 'Saving';
       case UploadStep.completed: return 'Completed';
       case UploadStep.failed: return 'Failed';
+      case UploadStep.cancelled: return 'Cancelled';
     }
   }
 
-  bool get isActive => this != UploadStep.idle && this != UploadStep.completed && this != UploadStep.failed;
+  bool get isActive => this != UploadStep.idle && this != UploadStep.completed && this != UploadStep.failed && this != UploadStep.cancelled;
   bool get isDone => this == UploadStep.completed;
   bool get isFailed => this == UploadStep.failed;
+  bool get isCancelled => this == UploadStep.cancelled;
 }
 
 class DocumentTypeModel {
@@ -132,6 +142,8 @@ class ExtractionFieldModel {
 class ProjectDocumentModel {
   final int id;
   final String docUniqueId;
+  final int? projectId;
+  final String? projectName;
   final int? documentTypeId;
   final String documentTypeName;
   final String title;
@@ -139,6 +151,8 @@ class ProjectDocumentModel {
   final int fileSizeBytes;
   final String mimeType;
   final String status; // Processing, Completed, Needs Review, Failed
+  final bool isPending;
+  final int followupCount;
   final String? errorMessage;
   final Map<String, dynamic> extractedData;
   final Map<String, double> confidenceScores;
@@ -147,12 +161,16 @@ class ProjectDocumentModel {
   final List<ExtractionFieldModel> fieldsSchema;
   final int? uploadedById;
   final String uploadedByName;
+  final DateTime? documentDate;
+  final DateTime? expiryDate;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
   ProjectDocumentModel({
     required this.id,
     required this.docUniqueId,
+    this.projectId,
+    this.projectName,
     this.documentTypeId,
     this.documentTypeName = 'General',
     required this.title,
@@ -160,6 +178,8 @@ class ProjectDocumentModel {
     this.fileSizeBytes = 0,
     this.mimeType = 'application/pdf',
     this.status = 'Completed',
+    this.isPending = false,
+    this.followupCount = 0,
     this.errorMessage,
     this.extractedData = const {},
     this.confidenceScores = const {},
@@ -168,6 +188,8 @@ class ProjectDocumentModel {
     this.fieldsSchema = const [],
     this.uploadedById,
     this.uploadedByName = 'Admin',
+    this.documentDate,
+    this.expiryDate,
     this.createdAt,
     this.updatedAt,
   });
@@ -204,9 +226,16 @@ class ProjectDocumentModel {
             .toList() ??
         [];
 
+    final rawPending = json['is_pending'];
+    final bool parsedIsPending = (rawPending is bool)
+        ? rawPending
+        : (rawPending == 1 || rawPending == '1' || rawPending == 'true');
+
     return ProjectDocumentModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       docUniqueId: json['doc_unique_id']?.toString() ?? '',
+      projectId: (json['project_id'] as num?)?.toInt(),
+      projectName: json['project_name']?.toString(),
       documentTypeId: (json['document_type_id'] as num?)?.toInt(),
       documentTypeName: json['document_type_name']?.toString() ?? 'General',
       title: json['title']?.toString() ?? '',
@@ -214,6 +243,8 @@ class ProjectDocumentModel {
       fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt() ?? 0,
       mimeType: json['mime_type']?.toString() ?? 'application/pdf',
       status: json['status']?.toString() ?? 'Completed',
+      isPending: parsedIsPending,
+      followupCount: (json['followup_count'] as num?)?.toInt() ?? 0,
       errorMessage: json['error_message']?.toString(),
       extractedData: extracted,
       confidenceScores: confs,
@@ -222,6 +253,8 @@ class ProjectDocumentModel {
       fieldsSchema: schemaList,
       uploadedById: (json['uploaded_by_id'] as num?)?.toInt(),
       uploadedByName: json['uploaded_by_name']?.toString() ?? 'Admin',
+      documentDate: _parseUtc(json['document_date']?.toString()),
+      expiryDate: _parseUtc(json['expiry_date']?.toString()),
       createdAt: _parseUtc(json['created_at']?.toString()),
       updatedAt: _parseUtc(json['updated_at']?.toString()),
     );
@@ -233,6 +266,19 @@ class ProjectDocumentModel {
     if (fileSizeBytes < 1024) return '$fileSizeBytes B';
     if (fileSizeBytes < 1024 * 1024) return '${(fileSizeBytes / 1024).toStringAsFixed(1)} KB';
     return '${(fileSizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
+  String get fileSizeFormatted => formattedFileSize;
+
+  String get fileExtension {
+    final dot = originalFilename.lastIndexOf('.');
+    if (dot != -1 && dot < originalFilename.length - 1) {
+      return originalFilename.substring(dot + 1).toLowerCase();
+    }
+    if (mimeType.contains('pdf')) return 'pdf';
+    if (mimeType.contains('png')) return 'png';
+    if (mimeType.contains('jpeg') || mimeType.contains('jpg')) return 'jpg';
+    return '';
   }
 
   bool get isPdf => mimeType.contains('pdf') || originalFilename.toLowerCase().endsWith('.pdf');
@@ -271,6 +317,38 @@ class AiConfigModel {
       provider: json['provider']?.toString() ?? 'Local OCR Engine',
       model: json['model']?.toString() ?? '',
       message: json['message']?.toString() ?? '',
+    );
+  }
+}
+
+class DocumentFollowupModel {
+  final int id;
+  final int documentId;
+  final String clientResponse;
+  final DateTime followupDate;
+  final String createdByName;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  DocumentFollowupModel({
+    required this.id,
+    required this.documentId,
+    required this.clientResponse,
+    required this.followupDate,
+    this.createdByName = 'Admin',
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory DocumentFollowupModel.fromJson(Map<String, dynamic> json) {
+    return DocumentFollowupModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      documentId: (json['document_id'] as num?)?.toInt() ?? 0,
+      clientResponse: json['client_response']?.toString() ?? '',
+      followupDate: DateTime.tryParse(json['followup_date']?.toString() ?? '') ?? DateTime.now(),
+      createdByName: json['created_by_name']?.toString() ?? 'Admin',
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
     );
   }
 }

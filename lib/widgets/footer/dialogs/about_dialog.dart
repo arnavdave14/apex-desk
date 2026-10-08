@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../models/footer_config.dart';
 import '../../../providers/app_information_provider.dart';
 import '../../../utils/url_launcher_utils.dart';
+import '../../../services/api_config.dart';
 
 class AboutDialogWidget extends ConsumerWidget {
   final FooterConfig? config;
@@ -95,10 +96,12 @@ class AboutDialogWidget extends ConsumerWidget {
                               child:
                                   company.logoUrl != null &&
                                       company.logoUrl!.isNotEmpty
-                                  ? Image.network(
-                                      company.logoUrl!,
-                                      width: 36,
-                                      height: 36,
+                                   ? Image.network(
+                                       company.logoUrl!.startsWith('http')
+                                           ? company.logoUrl!
+                                           : '${ApiConfig.baseUrl}${company.logoUrl!}',
+                                       width: 36,
+                                       height: 36,
                                       errorBuilder: (context, error, stackTrace) => const Icon(
                                         LucideIcons.building2,
                                         color: Color(0xFF6366F1),

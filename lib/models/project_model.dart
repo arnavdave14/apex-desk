@@ -1,4 +1,5 @@
 import '../models/project_task_model.dart';
+import '../models/project_status.dart';
 
 class ProjectMemberModel {
   final int id;
@@ -132,9 +133,15 @@ class ProjectModel {
   }
 
 
+  ProjectStatus get canonicalStatus => ProjectStatus.fromString(status, isArchived: isArchived);
+
   String get status {
+    if (isArchived) return 'Archived';
     if (totalTasks == 0 && tasks.isEmpty) {
-      return 'Pending';
+      if (_dbStatus.isNotEmpty && _dbStatus.toLowerCase() != 'pending') {
+        return ProjectStatus.fromString(_dbStatus).label;
+      }
+      return ProjectStatus.pending.label;
     }
     
     if (tasks.isNotEmpty) {
@@ -149,18 +156,27 @@ class ProjectModel {
         if (!isDone) allCompleted = false;
       }
       
-      if (allPending) return 'Pending';
-      if (allCompleted) return 'Done';
-      return 'Running';
+      if (allPending) return ProjectStatus.pending.label;
+      if (allCompleted) return ProjectStatus.completed.label;
+      return ProjectStatus.inProgress.label;
     }
 
     if (totalTasks > 0) {
-      if (completedTasks == totalTasks) return 'Done';
-      if (completedTasks > 0) return 'Running';
+      if (completedTasks == totalTasks) return ProjectStatus.completed.label;
+      if (completedTasks > 0) return ProjectStatus.inProgress.label;
     }
 
-    return _dbStatus;
+    return ProjectStatus.fromString(_dbStatus).label;
   }
+
+  ProjectHealth get health => ProjectHealth.calculate(
+    deadline: deadline,
+    startDate: startDate,
+    progress: calculatedProgress,
+    totalTasks: totalTasks > 0 ? totalTasks : tasks.length,
+    completedTasks: completedTasks > 0 ? completedTasks : tasks.where((t) => t.isCompleted).length,
+    status: status,
+  );
 
   double get calculatedProgress {
     if (status.toLowerCase() == 'done' || status.toLowerCase() == 'completed') {
@@ -211,7 +227,7 @@ class ProjectModel {
   }
 
   bool get isOverdue {
-    if (status == 'Done' || status == 'Completed') return false;
+    if (status == 'Done' || status == 'Completed' || canonicalStatus == ProjectStatus.completed) return false;
     return daysRemaining < 0;
   }
 

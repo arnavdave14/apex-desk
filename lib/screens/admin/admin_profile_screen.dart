@@ -1,23 +1,17 @@
-import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
-import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 
 class AdminProfileScreen extends ConsumerStatefulWidget {
   const AdminProfileScreen({super.key});
@@ -30,30 +24,14 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
   bool _isEditingPersonal = false;
   bool _isSavingPersonal = false;
   bool _isUploadingPhoto = false;
+  bool _isRevokingSessions = false;
+  int _otherSessionsRevoked = 0;
 
   // Personal Info Form
   late TextEditingController _fullNameCtrl;
   late TextEditingController _phoneCtrl;
   String? _fullNameError;
   String? _phoneError;
-
-  // Social Profiles
-  List<Map<String, dynamic>> _socialProfiles = [];
-  bool _isLoadingSocials = false;
-
-  // Dynamic System Permissions & Feature Toggles
-  Map<String, bool> _systemPermissions = {
-    'Employees Management': true,
-    'Leads & Inquiries': true,
-    'Projects & Tasks': true,
-    'Attendance & Leaves': true,
-    'Finance & Accounting': true,
-    'System Settings': true,
-    'Notifications & Alerts': true,
-  };
-
-  // Recent Security Activity
-  List<Map<String, dynamic>> _securityActivity = [];
 
   @override
   void initState() {
@@ -84,36 +62,6 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
         _phoneCtrl.text = activeUser.phone ?? '';
       }
     }
-    _fetchSocialProfiles();
-    _fetchSecurityActivity();
-  }
-
-  Future<void> _fetchSocialProfiles() async {
-    setState(() => _isLoadingSocials = true);
-    try {
-      final authService = ref.read(authServiceProvider);
-      final list = await authService.getSocialProfiles();
-      if (mounted) {
-        setState(() {
-          _socialProfiles = list;
-          _isLoadingSocials = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isLoadingSocials = false);
-    }
-  }
-
-  Future<void> _fetchSecurityActivity() async {
-    try {
-      final authService = ref.read(authServiceProvider);
-      final list = await authService.getAdminActivity();
-      if (mounted) {
-        setState(() {
-          _securityActivity = list;
-        });
-      }
-    } catch (_) {}
   }
 
   // --- Full Name Validation ---
@@ -212,42 +160,52 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
       allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
     );
 
-    if (result != null && result.files.single.path != null) {
-      final file = File(result.files.single.path!);
+    if (result.isNotEmpty && result.first.path != null) {
+      final filePath = result.first.path!;
+      final filename = result.first.name;
       setState(() => _isUploadingPhoto = true);
 
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final token = prefs.getString('jwt_token');
-
-        var request = http.MultipartRequest(
-          'POST',
-          Uri.parse('$apiBaseUrl/profile/avatar'),
+        final authService = ref.read(authServiceProvider);
+        final updatedUser = await authService.uploadProfileAvatar(
+          filePath: filePath,
+          filename: filename,
         );
-        request.headers['Authorization'] = 'Bearer $token';
-        request.files.add(await http.MultipartFile.fromPath('file', file.path));
 
-        var streamedResponse = await request.send();
-        var response = await http.Response.fromStream(streamedResponse);
-
-        if (response.statusCode == 200) {
-          await ref.read(currentUserProvider.notifier).fetchCurrentUser();
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('✓ Profile picture updated'),
-                backgroundColor: AppColors.success,
-              ),
+        ref.read(currentUserProvider.notifier).updateUserLocally(updatedUser);
+        ref.read(adminProfileProvider.notifier).updateProfile(
+              ref.read(adminProfileProvider).copyWith(
+                    name: updatedUser.name,
+                    phone: updatedUser.phone ?? '',
+                    imagePath: updatedUser.profileImageUrl,
+                  ),
             );
-          }
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('✓ Profile picture updated'),
+              backgroundColor: AppColors.success,
+            ),
+          );
         }
       } catch (e) {
         debugPrint('Avatar upload error: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceAll('Exception: ', '')),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
       } finally {
         if (mounted) setState(() => _isUploadingPhoto = false);
       }
     }
   }
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -268,85 +226,59 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
         final shouldLeave = await _showUnsavedDialog();
         if (shouldLeave && context.mounted) {
           setState(() => _isEditingPersonal = false);
-          context.pop();
+          if (context.canPop()) context.pop();
         }
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SingleChildScrollView(
-                padding: const EdgeInsets.all(24.0),
-                child: Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 960),
+          padding: const EdgeInsets.all(24.0),
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // --- SECTION 1: PROFILE HEADER ---
+                  _buildProfileHeaderCard(currentUser, isDark),
+                  const SizedBox(height: 24),
+
+                  // --- UNIFIED MASTER CARD CONTAINER ---
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // --- SECTION A: PROFILE HEADER ---
-                        _buildProfileHeaderCard(currentUser, isDark),
-                        const SizedBox(height: 24),
-
-                        // --- UNIFIED MASTER CARD CONTAINER (APPROACH 2) ---
-                        Container(
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 1. Personal Information
-                              _buildPersonalInformationCard(currentUser, isDark),
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                              ),
-
-                              // 2. Security & Authentication
-                              _buildSecurityCard(currentUser, isDark),
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                              ),
-
-                              // 3. Admin Access & Dynamic Permissions
-                              _buildAdminAccessCard(isDark),
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                              ),
-
-                              // 4. Social Profiles
-                              _buildSocialProfilesCard(isDark),
-
-                              // 5. Recent Security Activity
-                              if (_securityActivity.isNotEmpty) ...[
-                                Divider(
-                                  height: 1,
-                                  thickness: 1,
-                                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                                ),
-                                _buildSecurityActivityCard(isDark),
-                              ],
-                            ],
-                          ),
+                        // SECTION 2: Personal Information
+                        _buildPersonalInformationCard(currentUser, isDark),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
                         ),
+
+                        // SECTION 3: Security & Authentication
+                        _buildSecurityCard(currentUser, isDark),
                       ],
                     ),
                   ),
-                ),
+                ],
               ),
+            ),
+          ),
+        ),
       ),
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION A: PROFILE HEADER CARD
+  // SECTION 1: PROFILE HEADER CARD
   // ═══════════════════════════════════════════════════════════════════════════════
   Widget _buildProfileHeaderCard(UserModel user, bool isDark) {
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -361,11 +293,11 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
       ),
       child: Row(
         children: [
-          // Avatar with hover & Initials fallback
+          // Avatar with camera action & Initials fallback
           Tooltip(
-            message: 'View Profile',
+            message: 'Change Profile Picture',
             child: InkWell(
-              onTap: () {},
+              onTap: _isUploadingPhoto ? null : _handleAvatarUpload,
               borderRadius: BorderRadius.circular(50),
               child: Stack(
                 children: [
@@ -379,42 +311,43 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                                 ? user.profileImageUrl!
                                 : '$apiBaseUrl${user.profileImageUrl}')
                         : null,
-                    child: (user.profileImageUrl == null ||
-                            user.profileImageUrl!.isEmpty)
-                        ? Text(
+                    onBackgroundImageError: user.profileImageUrl != null &&
+                            user.profileImageUrl!.isNotEmpty
+                        ? (exception, stackTrace) {}
+                        : null,
+                    child: (user.profileImageUrl != null &&
+                            user.profileImageUrl!.trim().isNotEmpty)
+                        ? null
+                        : Text(
                             user.initials,
                             style: const TextStyle(
                               fontSize: 32,
                               fontWeight: FontWeight.bold,
                               color: Colors.white,
                             ),
-                          )
-                        : null,
+                          ),
                   ),
                   Positioned(
                     right: 0,
                     bottom: 0,
-                    child: InkWell(
-                      onTap: _isUploadingPhoto ? null : _handleAvatarUpload,
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: cardBg, width: 2),
-                        ),
-                        child: _isUploadingPhoto
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(LucideIcons.camera,
-                                size: 14, color: Colors.white),
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: cardBg, width: 2),
                       ),
+                      child: _isUploadingPhoto
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(LucideIcons.camera,
+                              size: 14, color: Colors.white),
                     ),
                   ),
                 ],
@@ -422,20 +355,17 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
             ),
           ),
           const SizedBox(width: 24),
-          // User Details
+          // User Identity Details
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InkWell(
-                  onTap: () {},
-                  child: Text(
-                    user.name.isNotEmpty ? user.name : 'Admin',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                    ),
+                Text(
+                  user.name.isNotEmpty ? user.name : 'Admin',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : AppColors.textPrimaryLight,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -448,9 +378,9 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                         color: AppColors.primary.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Text(
-                        'Admin',
-                        style: TextStyle(
+                      child: Text(
+                        user.role.isNotEmpty ? user.role : 'Admin',
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                           color: AppColors.primary,
@@ -518,9 +448,8 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
     );
   }
 
-
   // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION B: PERSONAL INFORMATION CARD
+  // SECTION 2: PERSONAL INFORMATION CARD
   // ═══════════════════════════════════════════════════════════════════════════════
   Widget _buildPersonalInformationCard(UserModel user, bool isDark) {
     return Padding(
@@ -568,8 +497,12 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
             const SizedBox(height: 12),
             _infoRow('Email Address', user.email, isDark, isReadOnly: true),
             const SizedBox(height: 12),
-            _infoRow('Mobile Number',
-                user.phone != null && user.phone!.isNotEmpty ? user.phone! : 'Not set', isDark),
+            _infoRow(
+                'Mobile Number',
+                user.phone != null && user.phone!.isNotEmpty
+                    ? user.phone!
+                    : 'Not set',
+                isDark),
           ] else ...[
             // Full Name Input
             Text(
@@ -587,12 +520,31 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
               decoration: InputDecoration(
                 hintText: 'Enter full name',
                 errorText: _fullNameError,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
                 filled: true,
                 fillColor: isDark
                     ? const Color(0xFF0F172A)
                     : const Color(0xFFF8FAFC),
+                hoverColor: Colors.transparent,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: const BorderSide(
+                    color: AppColors.primary,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
@@ -612,12 +564,24 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
               controller: TextEditingController(text: user.email),
               enabled: false,
               decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
                 filled: true,
                 fillColor: isDark
                     ? Colors.white.withValues(alpha: 0.04)
                     : Colors.grey.shade100,
+                hoverColor: Colors.transparent,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.1)
+                        : Colors.grey.shade300,
+                  ),
                 ),
               ),
             ),
@@ -639,12 +603,31 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
               decoration: InputDecoration(
                 hintText: '+91 98765 43210',
                 errorText: _phoneError,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18, vertical: 12),
                 filled: true,
                 fillColor: isDark
                     ? const Color(0xFF0F172A)
                     : const Color(0xFFF8FAFC),
+                hoverColor: Colors.transparent,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: const BorderSide(
+                    color: AppColors.primary,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
@@ -664,10 +647,17 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                             _phoneError = null;
                           });
                         },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                  ),
                   child: const Text('Cancel'),
                 ),
                 const SizedBox(width: 12),
-                ElevatedButton.icon(
+                OutlinedButton.icon(
                   onPressed: _isSavingPersonal ? null : _savePersonalInformation,
                   icon: _isSavingPersonal
                       ? const SizedBox(
@@ -675,18 +665,16 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: AppColors.primary,
                           ),
                         )
-                      : const Icon(LucideIcons.check, size: 16),
+                      : const Icon(LucideIcons.check, size: 14),
                   label: Text(_isSavingPersonal ? 'Saving...' : 'Save'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                  style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 12),
+                        horizontal: 16, vertical: 8),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
                 ),
@@ -727,9 +715,12 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION C: SECURITY & AUTHENTICATION CARD
+  // SECTION 3: SECURITY & AUTHENTICATION CARD
   // ═══════════════════════════════════════════════════════════════════════════════
   Widget _buildSecurityCard(UserModel user, bool isDark) {
+    final authService = ref.read(authServiceProvider);
+    final deviceName = authService.getDeviceName();
+
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -777,11 +768,11 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                 icon: const Icon(LucideIcons.key, size: 14),
                 label: const Text('Change Password'),
                 style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary, width: 1.2),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ],
@@ -793,522 +784,43 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Active Sessions',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Chrome • Windows (Current Device) • Last active: Just now',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark
-                          ? Colors.grey.shade400
-                          : Colors.grey.shade600,
-                    ),
-                  ),
-                ],
-              ),
-              OutlinedButton(
-                onPressed: () async {
-                  try {
-                    final authService = ref.read(authServiceProvider);
-                    final count =
-                        await authService.revokeOtherAdminSessions();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                              '✓ Revoked $count other active session(s).'),
-                          backgroundColor: AppColors.success,
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content:
-                              Text(e.toString().replaceAll('Exception: ', '')),
-                          backgroundColor: AppColors.error,
-                        ),
-                      );
-                    }
-                  }
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red.shade400,
-                  side: BorderSide(color: Colors.red.shade300),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: const Text('Sign Out All Other Devices'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION D: ADMIN ACCESS & DYNAMIC PERMISSIONS CARD
-  // ═══════════════════════════════════════════════════════════════════════════════
-  Widget _buildAdminAccessCard(bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Admin Access & Feature Modules',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _showAddPermissionModal,
-                icon: const Icon(LucideIcons.plus, size: 14),
-                label: const Text('Add Module'),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text(
-                'Role: ',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                ),
-              ),
-              const Text(
-                'Admin',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary,
-                ),
-              ),
-              const SizedBox(width: 24),
-              Text(
-                'Access Level: ',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                ),
-              ),
-              const Text(
-                'Full Administrative Access',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.success,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text(
-                'System Modules & Permissions (Click badge to Enable/Disable):',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _systemPermissions.entries.map((entry) {
-              final name = entry.key;
-              final isEnabled = entry.value;
-              return Tooltip(
-                message: isEnabled
-                    ? 'Click to disable/hide $name module'
-                    : 'Click to enable/show $name module',
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _systemPermissions[name] = !isEnabled;
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isEnabled
-                          ? (isDark
-                              ? AppColors.success.withValues(alpha: 0.12)
-                              : AppColors.success.withValues(alpha: 0.08))
-                          : (isDark
-                              ? Colors.white.withValues(alpha: 0.04)
-                              : Colors.grey.shade100),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isEnabled
-                            ? AppColors.success.withValues(alpha: 0.4)
-                            : (isDark
-                                ? Colors.white.withValues(alpha: 0.1)
-                                : Colors.grey.shade300),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Active Sessions',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            isDark ? Colors.white : AppColors.textPrimaryLight,
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    const SizedBox(height: 6),
+                    Row(
                       children: [
-                        Icon(
-                          isEnabled
-                              ? LucideIcons.checkCircle2
-                              : LucideIcons.circleOff,
-                          size: 14,
-                          color: isEnabled
-                              ? AppColors.success
-                              : Colors.grey.shade500,
-                        ),
-                        const SizedBox(width: 6),
+                        const Icon(LucideIcons.laptop, size: 16, color: AppColors.primary),
+                        const SizedBox(width: 8),
                         Text(
-                          name,
+                          '$deviceName • Current Device • Active now',
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isEnabled
-                                ? (isDark
-                                    ? Colors.white
-                                    : AppColors.textPrimaryLight)
-                                : Colors.grey.shade500,
-                            decoration:
-                                isEnabled ? null : TextDecoration.lineThrough,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () {
-                            setState(() {
-                              _systemPermissions.remove(name);
-                            });
-                          },
-                          child: Icon(
-                            LucideIcons.x,
-                            size: 12,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                             color: isDark
-                                ? Colors.grey.shade500
-                                : Colors.grey.shade500,
+                                ? Colors.grey.shade300
+                                : AppColors.textPrimaryLight,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAddPermissionModal() {
-    final moduleCtrl = TextEditingController();
-    String? errorText;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(builder: (ctx, setModalState) {
-          return AlertDialog(
-            title: const Text('Add Custom System Module / Permission'),
-            content: SizedBox(
-              width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Enter module name to enable for this company (e.g. Asset Management, Payroll Sync, Client Portal):',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: moduleCtrl,
-                    decoration: InputDecoration(
-                      hintText: 'e.g. Asset Tracker',
-                      errorText: errorText,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  final name = moduleCtrl.text.trim();
-                  if (name.isEmpty) {
-                    setModalState(() => errorText = 'Module name required.');
-                    return;
-                  }
-                  setState(() {
-                    _systemPermissions[name] = true;
-                  });
-                  Navigator.pop(ctx);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Add Module'),
-              ),
-            ],
-          );
-        });
-      },
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION E: SOCIAL PROFILES CARD
-  // ═══════════════════════════════════════════════════════════════════════════════
-  Widget _buildSocialProfilesCard(bool isDark) {
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Social Profiles',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : AppColors.textPrimaryLight,
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _showAddSocialProfileModal,
-                icon: const Icon(LucideIcons.plus, size: 14),
-                label: const Text('Add Profile'),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (_isLoadingSocials)
-            const Center(child: CircularProgressIndicator())
-          else if (_socialProfiles.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                'No social profiles added yet. Add the profiles you want to display on your account.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                ),
-              ),
-            )
-          else
-            Column(
-              children: _socialProfiles.map((s) {
-                final id = s['id'];
-                final platform = s['platform'] ?? 'Website';
-                final url = s['profile_url'] ?? '';
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.03)
-                        : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.grey.shade200,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      FaIcon(_getSocialIcon(platform),
-                          size: 18, color: AppColors.primary),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              platform,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: isDark
-                                    ? Colors.white
-                                    : AppColors.textPrimaryLight,
-                              ),
-                            ),
-                            Text(
-                              url,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark
-                                    ? Colors.grey.shade400
-                                    : Colors.grey.shade600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () async {
-                          if (await canLaunchUrl(Uri.parse(url))) {
-                            await launchUrl(Uri.parse(url));
-                          }
-                        },
-                        icon: const Icon(LucideIcons.externalLink, size: 16),
-                        tooltip: 'Open Link',
-                      ),
-                      IconButton(
-                        onPressed: () async {
-                          final confirm = await showDeleteConfirmationDialog(
-                            context,
-                            title: 'Delete Social Profile',
-                            message:
-                                'Are you sure you want to remove this social profile link?',
-                          );
-                          if (confirm && id != null) {
-                            try {
-                              final authService =
-                                  ref.read(authServiceProvider);
-                              await authService.deleteSocialProfile(id);
-                              _fetchSocialProfiles();
-                            } catch (_) {}
-                          }
-                        },
-                        icon: const Icon(LucideIcons.trash2, size: 16),
-                        color: Colors.red.shade400,
-                        tooltip: 'Delete Profile',
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-        ],
-      ),
-    );
-  }
-
-  dynamic _getSocialIcon(String platform) {
-    switch (platform.toLowerCase()) {
-      case 'linkedin':
-        return FontAwesomeIcons.linkedin;
-      case 'github':
-        return FontAwesomeIcons.github;
-      case 'twitter':
-      case 'twitter / x':
-        return FontAwesomeIcons.xTwitter;
-      case 'instagram':
-        return FontAwesomeIcons.instagram;
-      case 'facebook':
-        return FontAwesomeIcons.facebook;
-      case 'youtube':
-        return FontAwesomeIcons.youtube;
-      default:
-        return LucideIcons.globe;
-    }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════════
-  // SECTION F: RECENT SECURITY ACTIVITY CARD
-  // ═══════════════════════════════════════════════════════════════════════════════
-  Widget _buildSecurityActivityCard(bool isDark) {
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Recent Security Activity',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : AppColors.textPrimaryLight,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Column(
-            children: _securityActivity.take(5).map((act) {
-              final action = act['action'] ?? 'Security Event';
-              final timeStr = act['created_at'] != null
-                  ? DateFormat('MMM d, yyyy • h:mm a')
-                      .format(DateTime.parse(act['created_at']))
-                  : 'Just now';
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8.0),
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.shieldCheck,
-                        size: 16, color: AppColors.success),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        action,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? Colors.grey.shade200
-                              : AppColors.textPrimaryLight,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(height: 4),
                     Text(
-                      timeStr,
+                      _otherSessionsRevoked > 0
+                          ? 'All other session(s) have been signed out.'
+                          : 'No other active sessions detected.',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -1318,136 +830,77 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                     ),
                   ],
                 ),
-              );
-            }).toList(),
+              ),
+              OutlinedButton(
+                onPressed: _isRevokingSessions
+                    ? null
+                    : () async {
+                        setState(() => _isRevokingSessions = true);
+                        try {
+                          final count =
+                              await authService.revokeOtherAdminSessions();
+                          if (mounted) {
+                            setState(() {
+                              _otherSessionsRevoked += count;
+                              _isRevokingSessions = false;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(count > 0
+                                    ? '✓ Revoked $count other active session(s).'
+                                    : 'No other active sessions were active.'),
+                                backgroundColor: AppColors.success,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            setState(() => _isRevokingSessions = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                    e.toString().replaceAll('Exception: ', '')),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red.shade400,
+                  side: BorderSide(color: Colors.red.shade300, width: 1.2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  shape: const StadiumBorder(),
+                ),
+                child: _isRevokingSessions
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.red,
+                        ),
+                      )
+                    : const Text('Sign Out All Other Devices'),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
+
+
   // ═══════════════════════════════════════════════════════════════════════════════
-  // MODALS: OTP Password Change & Social Profile Dialog
+  // MODAL & HELPER METHODS
   // ═══════════════════════════════════════════════════════════════════════════════
   void _showOtpPasswordModal() {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => const _OtpPasswordModal(),
-    );
-  }
-
-  void _showAddSocialProfileModal() {
-    final urlCtrl = TextEditingController();
-    final platforms = [
-      'LinkedIn',
-      'Twitter / X',
-      'GitHub',
-      'Instagram',
-      'Facebook',
-      'YouTube',
-      'Portfolio / Website',
-      'Other'
-    ];
-    String selectedPlatform = 'LinkedIn';
-    String? modalError;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(builder: (ctx, setModalState) {
-          return AlertDialog(
-            title: const Text('Add Social Profile'),
-            content: SizedBox(
-              width: 400,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Select Platform',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  CustomOverlayDropdown<String>(
-                    label: 'Platform',
-                    value: selectedPlatform,
-                    items: platforms,
-                    itemLabel: (p) => p,
-                    isDark: Theme.of(context).brightness == Brightness.dark,
-                    onChanged: (val) {
-                      setModalState(() => selectedPlatform = val);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Profile URL',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: urlCtrl,
-                    onChanged: (_) {
-                      if (modalError != null) {
-                        setModalState(() => modalError = null);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'https://linkedin.com/in/username',
-                      errorText: modalError,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  final input = urlCtrl.text.trim();
-                  if (input.isEmpty) {
-                    setModalState(
-                        () => modalError = 'Profile URL cannot be empty.');
-                    return;
-                  }
-
-                  final urlRegExp = RegExp(
-                    r'^(https?:\/\/)?'
-                    r'((([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})|localhost|'
-                    r'(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}))'
-                    r'(:\d+)?(\/[-a-zA-Z0-9@:%_\+.~#?&//=]*)?$',
-                    caseSensitive: false,
-                  );
-
-                  if (!urlRegExp.hasMatch(input)) {
-                    setModalState(() => modalError =
-                        'Please enter a valid URL (e.g., https://linkedin.com/in/username)');
-                    return;
-                  }
-
-                  try {
-                    final authService = ref.read(authServiceProvider);
-                    await authService.addSocialProfile(
-                        selectedPlatform, input);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    _fetchSocialProfiles();
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      setModalState(() => modalError =
-                          e.toString().replaceAll('Exception: ', ''));
-                    }
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Add Profile'),
-              ),
-            ],
-          );
-        });
-      },
     );
   }
 
@@ -1475,7 +928,7 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
   }
 
   String _formatLastLogin(String? dateStr) {
-    if (dateStr == null || dateStr.isEmpty) return 'Today, 3:34 PM';
+    if (dateStr == null || dateStr.isEmpty) return 'Today';
     try {
       final dt = DateTime.parse(dateStr);
       return DateFormat('MMM d, yyyy • h:mm a').format(dt);
@@ -1499,31 +952,106 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
   int _step = 1; // 1: Send OTP, 2: Verify OTP, 3: New Password
   bool _isLoading = false;
   String? _error;
+  String? _successMsg;
 
-  final _otpCtrl = TextEditingController();
+  Timer? _resendTimer;
+  int _resendCountdown = 60;
+
+  final List<TextEditingController> _otpControllers =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _otpFocusNodes =
+      List.generate(6, (_) => FocusNode());
   final _newPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
+  bool _obscureNewPassword = true;
+  bool _obscureConfirmPassword = true;
   String? _tempToken;
+
+  String get _assembledOtp =>
+      _otpControllers.map((c) => c.text.trim()).join();
+
+  void _clearOtpBoxes() {
+    for (var c in _otpControllers) {
+      c.clear();
+    }
+  }
 
   @override
   void dispose() {
-    _otpCtrl.dispose();
+    _resendTimer?.cancel();
+    for (var c in _otpControllers) {
+      c.dispose();
+    }
+    for (var f in _otpFocusNodes) {
+      f.dispose();
+    }
     _newPasswordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
     super.dispose();
+  }
+
+  void _startResendTimer() {
+    _resendTimer?.cancel();
+    setState(() => _resendCountdown = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_resendCountdown > 1) {
+        if (mounted) setState(() => _resendCountdown--);
+      } else {
+        timer.cancel();
+        if (mounted) setState(() => _resendCountdown = 0);
+      }
+    });
   }
 
   Future<void> _sendOtp() async {
     setState(() {
       _isLoading = true;
       _error = null;
+      _successMsg = null;
+      _clearOtpBoxes();
     });
     try {
       final authService = ref.read(authServiceProvider);
       await authService.initiateChangePasswordOtp();
+      _startResendTimer();
       setState(() {
         _isLoading = false;
         _step = 2;
+        _successMsg = 'OTP code sent to your email!';
+      });
+      Future.delayed(const Duration(milliseconds: 150), () {
+        if (mounted && _otpFocusNodes.isNotEmpty) {
+          _otpFocusNodes[0].requestFocus();
+        }
+      });
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _resendOtp() async {
+    if (_resendCountdown > 0 || _isLoading) return;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _successMsg = null;
+      _clearOtpBoxes();
+    });
+    try {
+      final authService = ref.read(authServiceProvider);
+      await authService.initiateChangePasswordOtp();
+      _startResendTimer();
+      setState(() {
+        _isLoading = false;
+        _successMsg = 'A new OTP has been sent to your email.';
+      });
+      Future.delayed(const Duration(milliseconds: 150), () {
+        if (mounted && _otpFocusNodes.isNotEmpty) {
+          _otpFocusNodes[0].requestFocus();
+        }
       });
     } catch (e) {
       setState(() {
@@ -1534,18 +1062,19 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
   }
 
   Future<void> _verifyOtp() async {
-    if (_otpCtrl.text.trim().length != 6) {
-      setState(() => _error = 'Please enter a valid 6-digit OTP.');
+    final otp = _assembledOtp;
+    if (otp.length != 6) {
+      setState(() => _error = 'Please enter all 6 digits of the OTP.');
       return;
     }
     setState(() {
       _isLoading = true;
       _error = null;
+      _successMsg = null;
     });
     try {
       final authService = ref.read(authServiceProvider);
-      final token =
-          await authService.verifyChangePasswordOtp(_otpCtrl.text.trim());
+      final token = await authService.verifyChangePasswordOtp(otp);
       setState(() {
         _tempToken = token;
         _isLoading = false;
@@ -1571,6 +1100,7 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
     setState(() {
       _isLoading = true;
       _error = null;
+      _successMsg = null;
     });
     try {
       final authService = ref.read(authServiceProvider);
@@ -1578,10 +1108,17 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
         _tempToken!,
         _newPasswordCtrl.text,
         _confirmPasswordCtrl.text,
+        logoutAfter: false,
       );
       if (mounted) {
         Navigator.pop(context);
-        context.go('/login');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✓ Password updated successfully! Your account remains securely logged in.'),
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 4),
+          ),
+        );
       }
     } catch (e) {
       setState(() {
@@ -1593,89 +1130,367 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
+    final userEmail = currentUser?.email ?? '';
+
     return AlertDialog(
-      title: const Text('Change Password via OTP'),
+      title: Text(_step == 1
+          ? 'Change Password'
+          : _step == 2
+              ? 'Verify OTP'
+              : 'Set New Password'),
       content: SizedBox(
         width: 400,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_error != null)
+            if (_error != null) ...[
               Container(
-                margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: Colors.red.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade300),
                 ),
-                child: Text(_error!,
-                    style: const TextStyle(color: Colors.red, fontSize: 13)),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.alertCircle,
+                        size: 16, color: Colors.red),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(fontSize: 12, color: Colors.red),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(height: 14),
+            ],
+            if (_successMsg != null && _error == null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.checkCircle2,
+                        size: 16, color: AppColors.success),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _successMsg!,
+                        style: const TextStyle(fontSize: 12, color: AppColors.success),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (_step == 1) ...[
-              const Text(
-                  'We will send a 6-digit verification code to your registered email address.'),
-              const SizedBox(height: 16),
-            ] else if (_step == 2) ...[
-              const Text('Enter the 6-digit OTP code sent to your email:'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _otpCtrl,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 20, letterSpacing: 6, fontWeight: FontWeight.bold),
-                decoration: const InputDecoration(border: OutlineInputBorder()),
+              Text(
+                'To secure your account, a 6-digit OTP will be sent to ${userEmail.isNotEmpty ? userEmail : "your registered email address"} before changing your password.',
+                style: const TextStyle(fontSize: 13),
               ),
-            ] else ...[
+            ] else if (_step == 2) ...[
+              RichText(
+                text: TextSpan(
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.grey.shade300 : AppColors.textPrimaryLight,
+                  ),
+                  children: [
+                    const TextSpan(text: 'Enter the 6-digit verification code sent to '),
+                    TextSpan(
+                      text: userEmail.isNotEmpty ? userEmail : 'your email',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const TextSpan(text: ':'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _buildOtpBoxSection(isDark),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _resendCountdown > 0
+                        ? 'Resend code in ${_resendCountdown}s'
+                        : "Didn't receive the code?",
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _resendCountdown == 0 && !_isLoading ? _resendOtp : null,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Text(
+                        'Resend OTP',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: _resendCountdown == 0 && !_isLoading
+                              ? AppColors.primary
+                              : Colors.grey.shade400,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else if (_step == 3) ...[
+              Text(
+                'Enter your new password below (at least 8 characters):',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark ? Colors.grey.shade300 : AppColors.textPrimaryLight,
+                ),
+              ),
+              const SizedBox(height: 14),
               TextField(
                 controller: _newPasswordCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'New Password', border: OutlineInputBorder()),
+                obscureText: _obscureNewPassword,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'New Password',
+                  isDense: true,
+                  prefixIcon: const Icon(LucideIcons.lock, size: 16, color: AppColors.primary),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureNewPassword ? LucideIcons.eyeOff : LucideIcons.eye,
+                      size: 16,
+                      color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                    ),
+                    onPressed: () => setState(() => _obscureNewPassword = !_obscureNewPassword),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                    borderSide: BorderSide(
+                      color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                    borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _confirmPasswordCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'Confirm New Password',
-                    border: OutlineInputBorder()),
+                obscureText: _obscureConfirmPassword,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Confirm New Password',
+                  isDense: true,
+                  prefixIcon: const Icon(LucideIcons.shieldCheck, size: 16, color: AppColors.primary),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscureConfirmPassword ? LucideIcons.eyeOff : LucideIcons.eye,
+                      size: 16,
+                      color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                    ),
+                    onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                    borderSide: BorderSide(
+                      color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                    borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                  ),
+                ),
               ),
+              if (_confirmPasswordCtrl.text.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      _newPasswordCtrl.text == _confirmPasswordCtrl.text
+                          ? LucideIcons.check
+                          : LucideIcons.circleAlert,
+                      size: 14,
+                      color: _newPasswordCtrl.text == _confirmPasswordCtrl.text
+                          ? Colors.green
+                          : Colors.orange,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _newPasswordCtrl.text == _confirmPasswordCtrl.text
+                          ? 'Passwords match'
+                          : 'Passwords do not match',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: _newPasswordCtrl.text == _confirmPasswordCtrl.text
+                            ? Colors.green
+                            : Colors.orange,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
+        OutlinedButton(
+          onPressed: _isLoading ? null : () => Navigator.pop(context),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+            side: BorderSide(
+              color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+            ),
+            shape: const StadiumBorder(),
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          ),
           child: const Text('Cancel'),
         ),
-        if (_step == 1)
-          ElevatedButton(
-            onPressed: _isLoading ? null : _sendOtp,
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white),
-            child: Text(_isLoading ? 'Sending...' : 'Send OTP'),
-          )
-        else if (_step == 2)
-          ElevatedButton(
-            onPressed: _isLoading ? null : _verifyOtp,
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white),
-            child: Text(_isLoading ? 'Verifying...' : 'Verify OTP'),
-          )
-        else
-          ElevatedButton(
-            onPressed: _isLoading ? null : _submitNewPassword,
-            style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white),
-            child: Text(_isLoading ? 'Updating...' : 'Update Password'),
+        OutlinedButton(
+          onPressed: _isLoading
+              ? null
+              : _step == 1
+                  ? _sendOtp
+                  : _step == 2
+                      ? _verifyOtp
+                      : _submitNewPassword,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: AppColors.primary,
+            side: const BorderSide(color: AppColors.primary, width: 1.5),
+            shape: const StadiumBorder(),
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
           ),
+          child: _isLoading
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.primary,
+                  ),
+                )
+              : Text(
+                  _step == 1
+                      ? 'Send OTP'
+                      : _step == 2
+                          ? 'Verify OTP'
+                          : 'Reset Password',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+        ),
       ],
+    );
+  }
+
+  Widget _buildOtpBoxSection(bool isDark) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: List.generate(6, (index) {
+        return SizedBox(
+          width: 48,
+          height: 54,
+          child: TextFormField(
+            controller: _otpControllers[index],
+            focusNode: _otpFocusNodes[index],
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            maxLength: 1,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : AppColors.textPrimaryLight,
+            ),
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+            ],
+            decoration: InputDecoration(
+              counterText: '',
+              filled: true,
+              fillColor: isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.grey.shade50,
+              contentPadding: EdgeInsets.zero,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(
+                  color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(
+                  color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                  width: 2.0,
+                ),
+              ),
+            ),
+            onChanged: (value) {
+              if (value.length > 1) {
+                final digits = value.replaceAll(RegExp(r'\D'), '');
+                if (digits.length >= 6) {
+                  for (int i = 0; i < 6; i++) {
+                    _otpControllers[i].text = digits[i];
+                  }
+                  _otpFocusNodes[5].requestFocus();
+                  setState(() {});
+                  _verifyOtp();
+                  return;
+                }
+              }
+
+              if (value.isNotEmpty) {
+                if (index < 5) {
+                  _otpFocusNodes[index + 1].requestFocus();
+                } else {
+                  _otpFocusNodes[index].unfocus();
+                  if (_assembledOtp.length == 6) {
+                    _verifyOtp();
+                  }
+                }
+              } else {
+                if (index > 0) {
+                  _otpFocusNodes[index - 1].requestFocus();
+                }
+              }
+              setState(() {});
+            },
+          ),
+        );
+      }),
     );
   }
 }

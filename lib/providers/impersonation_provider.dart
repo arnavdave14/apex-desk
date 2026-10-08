@@ -8,6 +8,11 @@ import '../models/user_model.dart';
 import '../services/api_config.dart';
 import '../services/admin_session_manager.dart';
 import 'auth_provider.dart';
+import 'attendance_provider.dart';
+import 'today_tasks_provider.dart';
+import 'leave_provider.dart';
+import 'profile_provider.dart';
+import 'employees_provider.dart';
 
 class ImpersonationState {
   final bool isImpersonating;
@@ -112,6 +117,12 @@ class ImpersonationNotifier extends StateNotifier<ImpersonationState> {
 
     ref.read(currentUserProvider.notifier).setMockUser(employeeUser);
 
+    // Invalidate user-scoped providers so that stale state from previous user is wiped
+    ref.invalidate(attendanceProvider);
+    ref.invalidate(todayTasksProvider);
+    ref.invalidate(employeeLeavesProvider);
+    ref.invalidate(employeeProfileProvider);
+
     state = ImpersonationState(
       isImpersonating: true,
       originalAdminToken: currentAdminToken,
@@ -121,8 +132,15 @@ class ImpersonationNotifier extends StateNotifier<ImpersonationState> {
       impersonatedEmployeeName: employeeName,
     );
 
+    // Defer navigation by one frame so the two state changes above
+    // (setMockUser + ImpersonationState) are committed and flushed before
+    // GoRouter replaces the route tree.  Navigating synchronously here causes
+    // the Admin DashboardShell to deactivate while the MouseTracker is still
+    // dispatching a device-update, which triggers !_debugDuringDeviceUpdate.
     if (context.mounted) {
-      context.go('/employee');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go('/employee');
+      });
     }
   }
 
@@ -172,6 +190,13 @@ class ImpersonationNotifier extends StateNotifier<ImpersonationState> {
     }
 
     state = const ImpersonationState(isImpersonating: false);
+
+    // Invalidate user-scoped providers to clear impersonated session state
+    ref.invalidate(attendanceProvider);
+    ref.invalidate(todayTasksProvider);
+    ref.invalidate(employeeLeavesProvider);
+    ref.invalidate(employeeProfileProvider);
+    ref.invalidate(employeesProvider);
 
     if (context.mounted) {
       context.go('/admin/employees');

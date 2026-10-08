@@ -25,6 +25,12 @@ class InquiryService {
         'Authorization': 'Bearer $token',
       };
 
+  String _cleanId(String id) {
+    final digits = id.replaceAll(RegExp(r'[^\d]'), '');
+    return digits.isNotEmpty ? digits : id;
+  }
+
+
   // ─────────────────────────────────────────────────────────────
   // Fetch all inquiries
   // ─────────────────────────────────────────────────────────────
@@ -85,7 +91,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.patch(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}'),
         headers: _authHeaders(token),
         body: jsonEncode(data),
       );
@@ -108,7 +114,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.patch(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id/status'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}/status'),
         headers: _authHeaders(token),
         body: jsonEncode({'status': newStatus}),
       );
@@ -131,7 +137,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.patch(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id/visibility'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}/visibility'),
         headers: _authHeaders(token),
         body: jsonEncode({'is_visible_to_employee': isVisible}),
       );
@@ -151,6 +157,55 @@ class InquiryService {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // Request Project Conversion (Employee / Sales)
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> requestConversion(String id, {String? notes, double? quotedBudget}) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}/request-conversion'),
+        headers: _authHeaders(token),
+        body: jsonEncode({
+          'notes': notes,
+          'quoted_budget': quotedBudget ?? 0.0,
+        }),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return InquiryModel.fromApi(jsonDecode(response.body));
+      }
+      throw Exception('Request conversion failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.requestConversion error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // Reject Project Conversion (Admin Only)
+  // ─────────────────────────────────────────────────────────────
+  Future<InquiryModel?> rejectConversion(String id, {required String reason}) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}/reject-conversion'),
+        headers: _authHeaders(token),
+        body: jsonEncode({'reason': reason}),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return InquiryModel.fromApi(jsonDecode(response.body));
+      }
+      throw Exception('Reject conversion failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.rejectConversion error: $e');
+      rethrow;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // Delete inquiry
   // ─────────────────────────────────────────────────────────────
   Future<void> deleteInquiry(String id) async {
@@ -158,7 +213,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.delete(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$id'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(id)}'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -179,7 +234,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) return [];
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/followups'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/followups'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -212,7 +267,7 @@ class InquiryService {
         body['followup_date'] = followupDate.toIso8601String();
       }
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/followups'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/followups'),
         headers: _authHeaders(token),
         body: jsonEncode(body),
       );
@@ -223,6 +278,61 @@ class InquiryService {
       throw Exception('Add follow-up failed: ${response.statusCode} ${response.body}');
     } catch (e) {
       debugPrint('InquiryService.addFollowUp error: $e');
+      rethrow;
+    }
+  }
+
+  Future<LeadFollowup?> updateFollowUp(
+    String inquiryId,
+    int followupId,
+    String note, {
+    DateTime? followupDate,
+    String followupType = 'Call',
+  }) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final body = <String, dynamic>{
+        'note': note,
+        'followup_type': followupType,
+      };
+      if (followupDate != null) {
+        body['followup_date'] = followupDate.toIso8601String();
+      }
+      final response = await http.put(
+        Uri.parse(
+            '${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/followups/$followupId'),
+        headers: _authHeaders(token),
+        body: jsonEncode(body),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode == 200) {
+        return LeadFollowup.fromJson(jsonDecode(response.body));
+      }
+      throw Exception(
+          'Update follow-up failed: ${response.statusCode} ${response.body}');
+    } catch (e) {
+      debugPrint('InquiryService.updateFollowUp error: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> deleteFollowUp(String inquiryId, int followupId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) throw Exception('Not authenticated');
+      final response = await http.delete(
+        Uri.parse(
+            '${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/followups/$followupId'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+      if (response.statusCode != 200) {
+        throw Exception(
+            'Delete follow-up failed: ${response.statusCode} ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('InquiryService.deleteFollowUp error: $e');
       rethrow;
     }
   }
@@ -260,7 +370,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) return [];
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/documents'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/documents'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -285,7 +395,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/documents'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/documents'),
         headers: _authHeaders(token),
         body: jsonEncode({
           'title': title,
@@ -313,7 +423,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) return [];
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/payments'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/payments'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -335,7 +445,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) return [];
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/contacts'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -366,7 +476,7 @@ class InquiryService {
         'is_primary': isPrimary,
       };
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/contacts'),
         headers: _authHeaders(token),
         body: jsonEncode(body),
       );
@@ -386,7 +496,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.delete(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/contacts/$contactId'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/contacts/$contactId'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -407,7 +517,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) return null;
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/whatsapp-message'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/whatsapp-message'),
         headers: _authHeaders(token),
       );
       ApiConfig.checkRevokedSession(response);
@@ -432,7 +542,7 @@ class InquiryService {
       final token = await _getToken();
       if (token == null) throw Exception('Not authenticated');
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/$inquiryId/whatsapp-message'),
+        Uri.parse('${ApiConfig.baseUrl}/core/inquiries/${_cleanId(inquiryId)}/whatsapp-message'),
         headers: _authHeaders(token),
         body: jsonEncode({
           'message_template': messageTemplate,

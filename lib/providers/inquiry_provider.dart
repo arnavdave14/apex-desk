@@ -29,7 +29,8 @@ class LeadsState {
 }
 
 // ─── Providers ───────────────────────────────────────────────
-final inquiryServiceProvider = Provider<InquiryService>((ref) => InquiryService());
+final inquiryServiceProvider =
+    Provider<InquiryService>((ref) => InquiryService());
 
 final leadsProvider = StateNotifierProvider<LeadsNotifier, LeadsState>((ref) {
   final service = ref.read(inquiryServiceProvider);
@@ -55,8 +56,10 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
   Future<void> refresh() => load();
 
   // ── Create ──────────────────────────────────────────────────
-  Future<InquiryModel> addLead(InquiryModel lead, {List<String>? extraPhones}) async {
-    final created = await _service.createInquiry(lead, extraPhones: extraPhones);
+  Future<InquiryModel> addLead(InquiryModel lead,
+      {List<String>? extraPhones}) async {
+    final created =
+        await _service.createInquiry(lead, extraPhones: extraPhones);
     if (created != null) {
       state = state.copyWith(leads: [created, ...state.leads]);
       return created;
@@ -115,10 +118,46 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
     }
   }
 
+  // ── Request Project Conversion (Employee) ───────────────────
+  Future<InquiryModel> requestConversion(
+    String id, {
+    String? notes,
+    double? quotedBudget,
+  }) async {
+    final updated = await _service.requestConversion(
+      id,
+      notes: notes,
+      quotedBudget: quotedBudget,
+    );
+    if (updated != null) {
+      state = state.copyWith(
+        leads: state.leads.map((l) => l.id == id ? updated : l).toList(),
+      );
+      return updated;
+    }
+    throw Exception('Failed to request project conversion');
+  }
+
+  // ── Reject Project Conversion (Admin) ───────────────────────
+  Future<InquiryModel> rejectConversion(
+    String id, {
+    required String reason,
+  }) async {
+    final updated = await _service.rejectConversion(id, reason: reason);
+    if (updated != null) {
+      state = state.copyWith(
+        leads: state.leads.map((l) => l.id == id ? updated : l).toList(),
+      );
+      return updated;
+    }
+    throw Exception('Failed to reject project conversion');
+  }
+
   // ── Delete ──────────────────────────────────────────────────
   Future<void> deleteLead(String id) async {
     await _service.deleteInquiry(id);
-    state = state.copyWith(leads: state.leads.where((l) => l.id != id).toList());
+    state =
+        state.copyWith(leads: state.leads.where((l) => l.id != id).toList());
   }
 
   // ── Frontend-only Batch Delete ──────────────────────────────
@@ -131,7 +170,10 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
   // ── Frontend-only Reorder ───────────────────────────────────
   void reorderLocal(int oldIndex, int newIndex) {
     final List<InquiryModel> current = List.from(state.leads);
-    if (oldIndex >= 0 && oldIndex < current.length && newIndex >= 0 && newIndex < current.length) {
+    if (oldIndex >= 0 &&
+        oldIndex < current.length &&
+        newIndex >= 0 &&
+        newIndex < current.length) {
       final item = current.removeAt(oldIndex);
       current.insert(newIndex, item);
       state = state.copyWith(leads: current);
@@ -168,6 +210,53 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
       return followup;
     }
     throw Exception('Failed to add follow-up');
+  }
+
+  Future<LeadFollowup> updateFollowUp(
+    String leadId,
+    int followupId,
+    String note, {
+    DateTime? followupDate,
+    String followupType = 'Call',
+  }) async {
+    final updated = await _service.updateFollowUp(
+      leadId,
+      followupId,
+      note,
+      followupDate: followupDate,
+      followupType: followupType,
+    );
+    if (updated != null) {
+      state = state.copyWith(
+        leads: state.leads.map((l) {
+          if (l.id == leadId) {
+            return l.copyWith(
+              nextFollowup: followupDate ?? l.nextFollowup,
+              followUps: l.followUps
+                  .map((f) => f.id == followupId ? updated : f)
+                  .toList(),
+            );
+          }
+          return l;
+        }).toList(),
+      );
+      return updated;
+    }
+    throw Exception('Failed to update follow-up');
+  }
+
+  Future<void> deleteFollowUp(String leadId, int followupId) async {
+    await _service.deleteFollowUp(leadId, followupId);
+    state = state.copyWith(
+      leads: state.leads.map((l) {
+        if (l.id == leadId) {
+          return l.copyWith(
+            followUps: l.followUps.where((f) => f.id != followupId).toList(),
+          );
+        }
+        return l;
+      }).toList(),
+    );
   }
 
   // ── Convert Lead to Project ──────────────────────────────────
@@ -290,3 +379,6 @@ final adminInquiriesProvider = StreamProvider<List<InquiryModel>>((ref) {
     yield ref.watch(leadsProvider).leads;
   });
 });
+
+/// Alias pointing to leadsProvider for inquiry/lead access
+final inquiriesProvider = leadsProvider;

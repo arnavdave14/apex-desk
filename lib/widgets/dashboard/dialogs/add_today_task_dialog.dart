@@ -1,23 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:uuid/uuid.dart';
 import '../../../models/today_task_model.dart';
 import '../../../providers/today_tasks_provider.dart';
 import '../../../providers/employees_provider.dart';
-import 'package:project_office/utils/workspace_utils.dart';
-import 'package:project_office/widgets/common/custom_overlay_dropdown.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../providers/impersonation_provider.dart';
+import '../../../theme/app_colors.dart';
+import '../../common/apex_action_menu.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Public entry point — reused for both Add and Edit
+//  Public Entry Point
 // ═══════════════════════════════════════════════════════════════════════════════
 
 bool _isAddDialogOpen = false;
 
+@visibleForTesting
+void resetAddTodayTaskDialogState() {
+  _isAddDialogOpen = false;
+}
+
 Future<void> showAddTodayTaskDialog(
   BuildContext context, {
   TodayTask? editTask,
+  bool isEmployeeMode = false,
 }) async {
   if (_isAddDialogOpen) return;
   _isAddDialogOpen = true;
@@ -27,7 +35,8 @@ Future<void> showAddTodayTaskDialog(
       barrierDismissible: true,
       barrierLabel: 'Dismiss',
       transitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (ctx, _, __) => _TaskFormDialog(editTask: editTask),
+      pageBuilder: (ctx, _, __) =>
+          RepaintBoundary(child: TaskFormDialog(editTask: editTask, isEmployeeMode: isEmployeeMode)),
       transitionBuilder: (ctx, animation, _, child) {
         final curved = CurvedAnimation(
           parent: animation,
@@ -36,7 +45,7 @@ Future<void> showAddTodayTaskDialog(
         return FadeTransition(
           opacity: curved,
           child: ScaleTransition(
-            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
             child: child,
           ),
         );
@@ -48,28 +57,29 @@ Future<void> showAddTodayTaskDialog(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Dialog form
+//  Dialog Form
 // ═══════════════════════════════════════════════════════════════════════════════
 
-class _TaskFormDialog extends ConsumerStatefulWidget {
+class TaskFormDialog extends ConsumerStatefulWidget {
   final TodayTask? editTask;
-  const _TaskFormDialog({this.editTask});
+  final bool isEmployeeMode;
+  const TaskFormDialog({super.key, this.editTask, this.isEmployeeMode = false});
 
   @override
-  ConsumerState<_TaskFormDialog> createState() => _TaskFormDialogState();
+  ConsumerState<TaskFormDialog> createState() => _TaskFormDialogState();
 }
 
-class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
+class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
   // ── Form ──────────────────────────────────────────────────────────────────
   final _formKey = GlobalKey<FormState>();
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
 
   // ── Task Fields ───────────────────────────────────────────────────────────
-  String _priority = 'Medium';
   String _status = 'Pending';
-  String _taskType = 'Personal';
-  String _category = 'General';
+  DateTime? _workDate;
+
+  // ── Admin-Only Assignment ─────────────────────────────────────────────────
   String _assignedEmployeeId = '';
   String _assignedEmployeeName = '';
 
@@ -87,11 +97,9 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
     if (t != null) {
       _titleCtrl.text = t.title;
       _descCtrl.text = t.description;
-      _priority = t.priority;
       _status = t.status;
-      _taskType = t.taskType;
-      _category = t.category;
-      _assignedEmployeeId = t.assignedEmployeeId;
+      _workDate = t.taskDate ?? DateTime.now();
+      _assignedEmployeeId = t.assignedTo ?? '';
       _assignedEmployeeName = t.assignedEmployeeName;
       _dueDate = t.dueDate;
       if (t.dueTime != null) {
@@ -103,6 +111,9 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
           );
         }
       }
+    } else {
+      // Default to the date selected in Today's Tasks
+      _workDate = ref.read(todayTasksSelectedDateProvider);
     }
   }
 
@@ -116,130 +127,158 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
   // ── Save ──────────────────────────────────────────────────────────────────
 
   Future<void> _save() async {
+    if (_isSaving) return;
     if (!_formKey.currentState!.validate()) return;
-    if (_taskType == 'Employee' && _assignedEmployeeId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select an employee to assign.')),
-      );
-      return;
-    }
     setState(() => _isSaving = true);
 
-    // Build combined due datetime
-    DateTime? dueDatetime;
-    String? dueTimeStr;
-    if (_dueDate != null && _dueTime != null) {
-      dueDatetime = DateTime(
-        _dueDate!.year,
-        _dueDate!.month,
-        _dueDate!.day,
-        _dueTime!.hour,
-        _dueTime!.minute,
-      );
-      dueTimeStr =
-          '${_dueTime!.hour.toString().padLeft(2, '0')}:${_dueTime!.minute.toString().padLeft(2, '0')}';
-    } else if (_dueDate != null) {
-      dueDatetime = _dueDate;
-    } else if (_dueTime != null) {
-      final now = DateTime.now();
-      dueDatetime = DateTime(
-        now.year,
-        now.month,
-        now.day,
-        _dueTime!.hour,
-        _dueTime!.minute,
-      );
-      dueTimeStr =
-          '${_dueTime!.hour.toString().padLeft(2, '0')}:${_dueTime!.minute.toString().padLeft(2, '0')}';
-    }
-
-    final now = DateTime.now();
-    final notifier = ref.read(todayTasksProvider.notifier);
-
-    if (_isEditing) {
-      final updated = widget.editTask!.copyWith(
-        title: _titleCtrl.text.trim(),
-        description: _descCtrl.text.trim(),
-        priority: _priority,
-        status: _status,
-        taskType: _taskType,
-        category: _category,
-        assignedEmployeeId: _taskType == 'Personal' ? '' : _assignedEmployeeId,
-        assignedEmployeeName: _taskType == 'Personal'
-            ? ''
-            : _assignedEmployeeName,
-        dueDate: dueDatetime,
-        clearDueDate: dueDatetime == null,
-        dueTime: dueTimeStr,
-        clearDueTime: dueTimeStr == null,
-        updatedAt: now,
-      );
-      await notifier.updateTask(updated);
-    } else {
-      final newTask = TodayTask(
-        id: 'task_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}',
-        title: _titleCtrl.text.trim(),
-        description: _descCtrl.text.trim(),
-        priority: _priority,
-        status: 'Pending',
-        taskType: _taskType,
-        category: _category,
-        assignedEmployeeId: _taskType == 'Personal' ? '' : _assignedEmployeeId,
-        assignedEmployeeName: _taskType == 'Personal'
-            ? ''
-            : _assignedEmployeeName,
-        createdBy: 'Admin',
-        dueDate: dueDatetime,
-        dueTime: dueTimeStr,
-        createdAt: now,
-        updatedAt: now,
-      );
-      await notifier.addTask(newTask);
-    }
-
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  bool _isPickerOpen = false;
-
-  Future<void> _openEmployeePicker() async {
-    if (_isPickerOpen) return;
-    _isPickerOpen = true;
     try {
-      final employees = ref
-          .read(employeesProvider)
-          .where((e) => e.role == 'Employee')
-          .toList();
+      final impersonation = ref.read(impersonationProvider);
+      final currentUser = ref.read(currentUserProvider).value;
+      final isImpersonating = impersonation.isImpersonating;
+      final effectiveEmployeeId = isImpersonating
+          ? (impersonation.impersonatedEmployeeId ?? '')
+          : (currentUser?.employeeId ?? currentUser?.uid ?? '');
+      final effectiveEmployeeName = isImpersonating
+          ? (impersonation.impersonatedEmployeeName ?? '')
+          : (currentUser?.name ?? '');
+      final isEmployee = widget.isEmployeeMode || isImpersonating || (currentUser?.role ?? '').toUpperCase() != 'ADMIN';
+      final isAdmin = !isEmployee;
 
-      final result = await showWorkspaceDialog<EmployeeModel>(
-        context: context,
-        builder: (ctx) => _EmployeePickerDialog(employees: employees),
-      );
+      // Build combined due datetime
+      DateTime? dueDatetime;
+      String? dueTimeStr;
+      if (_dueDate != null && _dueTime != null) {
+        dueDatetime = DateTime(
+          _dueDate!.year,
+          _dueDate!.month,
+          _dueDate!.day,
+          _dueTime!.hour,
+          _dueTime!.minute,
+        );
+        dueTimeStr =
+            '${_dueTime!.hour.toString().padLeft(2, '0')}:${_dueTime!.minute.toString().padLeft(2, '0')}';
+      } else if (_dueDate != null) {
+        dueDatetime = _dueDate;
+      } else if (_dueTime != null) {
+        final baseDate = _workDate ?? DateTime.now();
+        dueDatetime = DateTime(
+          baseDate.year,
+          baseDate.month,
+          baseDate.day,
+          _dueTime!.hour,
+          _dueTime!.minute,
+        );
+        dueTimeStr =
+            '${_dueTime!.hour.toString().padLeft(2, '0')}:${_dueTime!.minute.toString().padLeft(2, '0')}';
+      }
 
-      if (result != null) {
-        setState(() {
-          _assignedEmployeeId = result.id;
-          _assignedEmployeeName = result.name;
-        });
+      // Role-aware assignment resolution
+      final String resolvedTaskType;
+      final String? resolvedAssignedTo;
+      final String resolvedAssignedName;
+
+      if (!isAdmin) {
+        // Employee creates/updates only personal tasks for self
+        resolvedTaskType = 'Personal';
+        resolvedAssignedTo = effectiveEmployeeId.isNotEmpty ? effectiveEmployeeId : null;
+        resolvedAssignedName = effectiveEmployeeName;
+      } else {
+        // Admin: check if delegated to employee or personal
+        if (_assignedEmployeeId.isNotEmpty) {
+          resolvedTaskType = 'Employee';
+          resolvedAssignedTo = _assignedEmployeeId;
+          resolvedAssignedName = _assignedEmployeeName;
+        } else {
+          resolvedTaskType = 'Personal';
+          resolvedAssignedTo = null;
+          resolvedAssignedName = '';
+        }
+      }
+
+      final now = DateTime.now();
+      final notifier = ref.read(todayTasksProvider.notifier);
+
+      if (_isEditing) {
+        final bool isAssigningToEmployee = isAdmin && resolvedAssignedTo != null && resolvedAssignedTo.isNotEmpty;
+        final updated = widget.editTask!.copyWith(
+          title: _titleCtrl.text.trim(),
+          description: _descCtrl.text.trim(),
+          status: _status,
+          taskType: isAdmin ? resolvedTaskType : widget.editTask!.taskType,
+          category: widget.editTask!.category,
+          assignedTo: isAdmin ? resolvedAssignedTo : widget.editTask!.assignedTo,
+          clearAssignedTo: isAdmin && (resolvedAssignedTo == null || resolvedAssignedTo.isEmpty),
+          assignedEmployeeName:
+              isAdmin ? resolvedAssignedName : widget.editTask!.assignedEmployeeName,
+          clearAssignedEmployeeName: isAdmin && resolvedAssignedName.isEmpty,
+          assignedAt: isAdmin
+              ? (isAssigningToEmployee ? (widget.editTask!.assignedAt ?? now) : null)
+              : widget.editTask!.assignedAt,
+          clearAssignedAt: isAdmin && !isAssigningToEmployee,
+          taskDate: _workDate,
+          dueDate: dueDatetime,
+          clearDueDate: dueDatetime == null,
+          dueTime: dueTimeStr,
+          clearDueTime: dueTimeStr == null,
+          updatedAt: now,
+        );
+        await notifier.updateTask(updated);
+      } else {
+        final newTask = TodayTask(
+          id: 0,
+          title: _titleCtrl.text.trim(),
+          description: _descCtrl.text.trim(),
+          priority: 'Medium', // Preserved for backend schema compatibility
+          status: 'Pending',
+          taskType: resolvedTaskType,
+          category: 'General',
+          assignedTo: resolvedAssignedTo,
+          assignedEmployeeName: resolvedAssignedName,
+          createdBy: effectiveEmployeeId.isNotEmpty ? effectiveEmployeeId : null,
+          taskDate: _workDate,
+          dueDate: dueDatetime,
+          dueTime: dueTimeStr,
+          createdAt: now,
+          updatedAt: now,
+        );
+        await notifier.addTask(newTask);
+      }
+
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save task: $e')),
+        );
       }
     } finally {
-      _isPickerOpen = false;
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  // ── Date / Time Pickers ───────────────────────────────────────────────────
+  // ── Date Pickers ──────────────────────────────────────────────────────────
 
-  Future<void> _pickDate() async {
+  Future<void> _pickWorkDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _dueDate ?? DateTime.now(),
+      initialDate: _workDate ?? DateTime.now(),
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now().add(const Duration(days: 730)),
+    );
+    if (picked != null) setState(() => _workDate = picked);
+  }
+
+  Future<void> _pickDueDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dueDate ?? _workDate ?? DateTime.now(),
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 730)),
     );
     if (picked != null) setState(() => _dueDate = picked);
   }
 
-  Future<void> _pickTime() async {
+  Future<void> _pickDueTime() async {
     final picked = await showTimePicker(
       context: context,
       initialTime: _dueTime ?? TimeOfDay.now(),
@@ -254,13 +293,29 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final impersonation = ref.watch(impersonationProvider);
+    final currentUser = ref.watch(currentUserProvider).value;
+    final isImpersonating = impersonation.isImpersonating;
+    final isEmployee = widget.isEmployeeMode || isImpersonating || (currentUser?.role ?? '').toUpperCase() != 'ADMIN';
+    final isAdmin = !isEmployee;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor: isDark ? AppColors.cardDark : AppColors.cardLight,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 680),
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
         child: FocusableActionDetector(
-          autofocus: true,
+          autofocus: false,
           shortcuts: {
             LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.enter):
                 const ActivateIntent(),
@@ -278,144 +333,123 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
             children: [
               // Header
               _buildHeader(isDark),
+
               // Scrollable body
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
                   child: Form(
                     key: _formKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // ── Task Type ────────────────────────────────────
-                        _sectionLabel('Task Type'),
-                        _buildTaskTypeSelector(isDark),
-                        const SizedBox(height: 16),
-
-                        // ── Employee selector (conditional) ──────────────
-                        if (_taskType == 'Employee') ...[
-                          _sectionLabel('Assigned Employee *'),
-                          _buildEmployeeSelector(isDark),
+                        // ── 1. Admin-Only Assign To ──────────────────────────
+                        if (isAdmin) ...[
+                          _sectionLabel('ASSIGN TO', isDark),
+                          _buildAssignToSelector(isDark),
                           const SizedBox(height: 16),
                         ],
 
-                        // ── Title ────────────────────────────────────────
-                        _sectionLabel('Task Title *'),
+                        // ── 2. Task Title ────────────────────────────────────
+                        _sectionLabel('TASK TITLE', isDark),
                         TextFormField(
                           controller: _titleCtrl,
-                          autofocus: _taskType == 'Personal',
+                          autofocus: true,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
                           decoration: _inputDecoration(
-                            'e.g. Prepare monthly report',
+                            hint: 'What needs to be done?',
+                            isDark: isDark,
                           ),
                           validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Title is required'
+                              ? 'Task title is required'
                               : null,
                         ),
                         const SizedBox(height: 16),
 
-                        // ── Description ──────────────────────────────────
-                        _sectionLabel('Description'),
+                        // ── 3. Description ───────────────────────────────────
+                        _sectionLabel('DESCRIPTION', isDark),
                         TextFormField(
                           controller: _descCtrl,
-                          maxLines: 2,
-                          decoration: _inputDecoration('Optional details…'),
+                          minLines: 2,
+                          maxLines: 3,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                          decoration: _inputDecoration(
+                            hint: 'Add context or notes (optional)',
+                            isDark: isDark,
+                          ),
                         ),
                         const SizedBox(height: 16),
 
-                        // ── Category + Priority ──────────────────────────
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _sectionLabel('Category'),
-                                  _buildDropdown<String>(
-                                    value: _category,
-                                    items: TodayTask.categories,
-                                    onChanged: (v) =>
-                                        setState(() => _category = v!),
-                                    icon: LucideIcons.tag,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _sectionLabel('Priority'),
-                                  _buildPriorityDropdown(),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                        // ── 4. Work Date ─────────────────────────────────────
+                        _sectionLabel('WORK DATE', isDark),
+                        _buildWorkDatePicker(isDark),
                         const SizedBox(height: 16),
 
-                        // ── Status (edit only) ───────────────────────────
-                        if (_isEditing) ...[
-                          _sectionLabel('Status'),
-                          _buildStatusDropdown(),
-                          const SizedBox(height: 16),
-                        ],
+                        // ── 5. Deadline Section ──────────────────────────────
+                        _sectionLabel('DEADLINE', isDark),
+                        _buildDeadlineSection(isDark),
 
-                        // ── Due Date / Time ──────────────────────────────
-                        _sectionLabel('Due Date & Time'),
-                        Row(
-                          children: [
-                            Expanded(child: _buildDateButton()),
-                            const SizedBox(width: 8),
-                            Expanded(child: _buildTimeButton()),
-                            if (_dueDate != null || _dueTime != null)
-                              IconButton(
-                                icon: Icon(
-                                  LucideIcons.x,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.white38
-                                      : Colors.black38,
-                                ),
-                                tooltip: 'Clear date/time',
-                                onPressed: () => setState(() {
-                                  _dueDate = null;
-                                  _dueTime = null;
-                                }),
-                              ),
-                          ],
-                        ),
+
                         const SizedBox(height: 24),
 
-                        // ── Actions ──────────────────────────────────────
+                        // ── 7. Actions ───────────────────────────────────────
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              child: const Text('Cancel'),
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => Navigator.of(context).pop(),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                foregroundColor: isDark
+                                    ? Colors.white70
+                                    : const Color(0xFF64748B),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
                             ),
-                            const SizedBox(width: 12),
-                            FilledButton.icon(
+                            const SizedBox(width: 10),
+                            FilledButton(
                               onPressed: _isSaving ? null : _save,
-                              icon: _isSaving
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF10B981),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: _isSaving
                                   ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
+                                      width: 16,
+                                      height: 16,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: Colors.white,
                                       ),
                                     )
-                                  : Icon(
-                                      _isEditing
-                                          ? LucideIcons.save
-                                          : LucideIcons.checkCircle,
-                                      size: 16,
+                                  : Text(
+                                      _isEditing ? 'Update Task' : 'Create Task',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                              label: Text(
-                                _isEditing ? 'Update Task' : 'Save Task',
-                              ),
                             ),
                           ],
                         ),
@@ -435,38 +469,58 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
 
   Widget _buildHeader(bool isDark) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 20, 16),
+      padding: const EdgeInsets.fromLTRB(22, 20, 16, 16),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: const Color(0xFF10B981).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              _isEditing ? LucideIcons.edit2 : LucideIcons.plusCircle,
+              _isEditing ? LucideIcons.edit3 : LucideIcons.plus,
               color: const Color(0xFF10B981),
-              size: 20,
+              size: 18,
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              _isEditing ? 'Edit Task' : 'Add New Task',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF1E293B),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isEditing ? 'Edit Task' : 'Add Task',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _isEditing
+                      ? 'Update task details and tracking'
+                      : 'Plan your work for this day',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                  ),
+                ),
+              ],
             ),
           ),
           IconButton(
             icon: Icon(
               LucideIcons.x,
               size: 18,
-              color: isDark ? Colors.white54 : Colors.black54,
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
             ),
+            splashRadius: 20,
+            tooltip: 'Close',
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -474,104 +528,127 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
     );
   }
 
-  Widget _buildTaskTypeSelector(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.05)
-            : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: TodayTask.taskTypes.map((type) {
-          final isActive = _taskType == type;
-          final isEmployee = type == 'Employee';
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _taskType = type;
-                  if (type == 'Personal') {
-                    _assignedEmployeeId = '';
-                    _assignedEmployeeName = '';
-                  }
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(vertical: 9),
+  Widget _buildAssignToSelector(bool isDark) {
+    final employees = ref.watch(employeesProvider);
+    final activeEmployees = employees
+        .where((e) =>
+            e.status.toLowerCase() == 'active' &&
+            e.role.toLowerCase() != 'admin')
+        .toList();
+
+    final bool isAssigned = _assignedEmployeeId.isNotEmpty;
+    final String displayLabel = isAssigned ? _assignedEmployeeName : 'Myself';
+
+    return PopupMenuButton<String>(
+      tooltip: 'Assign To',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      shape: apexPopupMenuShape(isDark),
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      onSelected: (val) {
+        setState(() {
+          if (val == 'myself') {
+            _assignedEmployeeId = '';
+            _assignedEmployeeName = '';
+          } else {
+            final emp = activeEmployees.firstWhere(
+              (e) => e.id == val || e.employeeId == val,
+              orElse: () => activeEmployees.first,
+            );
+            _assignedEmployeeId =
+                emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
+            _assignedEmployeeName = emp.name;
+          }
+        });
+      },
+      itemBuilder: (context) {
+        return [
+          PopupMenuItem<String>(
+            value: 'myself',
+            padding: EdgeInsets.zero,
+            child: ApexMenuHoverTile(
+              label: 'Myself',
+              subtitle: 'Personal task',
+              isDark: isDark,
+              isSelected: !isAssigned,
+              leading: Container(
+                width: 24,
+                height: 24,
                 decoration: BoxDecoration(
-                  color: isActive
-                      ? (isDark ? const Color(0xFF1E293B) : Colors.white)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : [],
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      isEmployee ? '👥' : '👤',
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      type,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isActive
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: isActive
-                            ? (isEmployee
-                                  ? const Color(0xFF8B5CF6)
-                                  : const Color(0xFF6366F1))
-                            : (isDark ? Colors.white54 : Colors.black54),
-                      ),
-                    ),
-                  ],
+                child: const Icon(
+                  LucideIcons.user,
+                  size: 13,
+                  color: Color(0xFF6366F1),
                 ),
               ),
+              trailing: !isAssigned
+                  ? const Icon(LucideIcons.check, size: 16, color: Color(0xFF6366F1))
+                  : null,
             ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildEmployeeSelector(bool isDark) {
-    final hasEmployee = _assignedEmployeeId.isNotEmpty;
-    return GestureDetector(
-      onTap: _openEmployeePicker,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: hasEmployee
-                ? const Color(0xFF8B5CF6).withValues(alpha: 0.5)
-                : (isDark
-                      ? Colors.white.withValues(alpha: 0.12)
-                      : Colors.black.withValues(alpha: 0.12)),
           ),
+          if (activeEmployees.isNotEmpty) const PopupMenuDivider(),
+          ...activeEmployees.map((emp) {
+            final isThisOne = isAssigned &&
+                (_assignedEmployeeId == emp.id ||
+                    _assignedEmployeeId == emp.employeeId);
+            final initial = emp.name.trim().isNotEmpty
+                ? emp.name.trim()[0].toUpperCase()
+                : '?';
+            return PopupMenuItem<String>(
+              value: emp.id,
+              padding: EdgeInsets.zero,
+              child: ApexMenuHoverTile(
+                label: emp.name,
+                subtitle: emp.designation.isNotEmpty ? emp.designation : null,
+                isDark: isDark,
+                isSelected: isThisOne,
+                leading: CircleAvatar(
+                  radius: 12,
+                  backgroundColor:
+                      const Color(0xFF8B5CF6).withValues(alpha: 0.18),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF8B5CF6),
+                    ),
+                  ),
+                ),
+                trailing: isThisOne
+                    ? const Icon(
+                        LucideIcons.check,
+                        size: 16,
+                        color: Color(0xFF8B5CF6),
+                      )
+                    : null,
+              ),
+            );
+          }),
+        ];
+      },
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.04)
+              : const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(10),
-          color: hasEmployee
-              ? const Color(0xFF8B5CF6).withValues(alpha: 0.06)
-              : Colors.transparent,
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : const Color(0xFFE2E8F0),
+          ),
         ),
         child: Row(
           children: [
-            if (hasEmployee) ...[
+            if (isAssigned) ...[
               CircleAvatar(
-                radius: 14,
+                radius: 11,
                 backgroundColor: const Color(0xFF8B5CF6),
                 child: Text(
                   _assignedEmployeeName.isNotEmpty
@@ -579,7 +656,7 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
                       : '?',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 12,
+                    fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -587,421 +664,275 @@ class _TaskFormDialogState extends ConsumerState<_TaskFormDialog> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _assignedEmployeeName,
+                  displayLabel,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Icon(
-                LucideIcons.chevronsUpDown,
-                size: 14,
-                color: isDark ? Colors.white38 : Colors.black38,
-              ),
             ] else ...[
-              Icon(
-                LucideIcons.userSearch,
-                size: 16,
-                color: isDark ? Colors.white38 : Colors.black45,
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  LucideIcons.user,
+                  size: 12,
+                  color: Color(0xFF6366F1),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Select Employee…',
+                  'Myself',
                   style: TextStyle(
                     fontSize: 13,
-                    color: isDark ? Colors.white38 : Colors.black45,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
                   ),
                 ),
-              ),
-              Icon(
-                LucideIcons.chevronsUpDown,
-                size: 14,
-                color: isDark ? Colors.white38 : Colors.black38,
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPriorityDropdown() {
-    return CustomOverlayDropdown<String>(
-      label: 'Priority',
-      value: _priority,
-      items: TodayTask.priorities,
-      itemLabel: (p) => p,
-      prefixIcon: LucideIcons.flag,
-      isDark: Theme.of(context).brightness == Brightness.dark,
-      leadingBuilder: (p) {
-        final color = TodayTask.priorityColorFor(p);
-        return Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        );
-      },
-      onChanged: (v) => setState(() => _priority = v),
-    );
-  }
-
-  Widget _buildStatusDropdown() {
-    return CustomOverlayDropdown<String>(
-      label: 'Status',
-      value: _status,
-      items: TodayTask.statuses,
-      itemLabel: (s) => s,
-      prefixIcon: LucideIcons.activity,
-      isDark: Theme.of(context).brightness == Brightness.dark,
-      leadingBuilder: (s) {
-        final color = TodayTask.statusColorFor(s);
-        return Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        );
-      },
-      onChanged: (v) => setState(() => _status = v),
-    );
-  }
-
-  Widget _buildDropdown<T>({
-    required T value,
-    required List<T> items,
-    required ValueChanged<T?> onChanged,
-    required IconData icon,
-  }) {
-    return CustomOverlayDropdown<T>(
-      label: 'Select',
-      value: value,
-      items: items,
-      itemLabel: (i) => '$i',
-      prefixIcon: icon,
-      isDark: Theme.of(context).brightness == Brightness.dark,
-      onChanged: onChanged,
-    );
-  }
-
-  Widget _buildDateButton() {
-    return OutlinedButton.icon(
-      icon: const Icon(LucideIcons.calendar, size: 15),
-      label: Text(
-        _dueDate == null
-            ? 'Set Date'
-            : '${_dueDate!.day.toString().padLeft(2, '0')}/${_dueDate!.month.toString().padLeft(2, '0')}/${_dueDate!.year}',
-        style: const TextStyle(fontSize: 12),
-        overflow: TextOverflow.ellipsis,
-      ),
-      onPressed: _pickDate,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-        alignment: Alignment.centerLeft,
-      ),
-    );
-  }
-
-  Widget _buildTimeButton() {
-    return OutlinedButton.icon(
-      icon: const Icon(LucideIcons.clock, size: 15),
-      label: Text(
-        _dueTime == null ? 'Set Time' : _dueTime!.format(context),
-        style: const TextStyle(fontSize: 12),
-        overflow: TextOverflow.ellipsis,
-      ),
-      onPressed: _pickTime,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-        alignment: Alignment.centerLeft,
-      ),
-    );
-  }
-
-  Widget _sectionLabel(String label) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      label,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Colors.white54
-            : Colors.black54,
-        letterSpacing: 0.3,
-      ),
-    ),
-  );
-
-  InputDecoration _inputDecoration(String? hint) => InputDecoration(
-    hintText: hint,
-    hintStyle: const TextStyle(fontSize: 13),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    isDense: true,
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Employee Picker Dialog (searchable, shows Avatar + Name + ID + Department)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-class _EmployeePickerDialog extends StatefulWidget {
-  final List<EmployeeModel> employees;
-  const _EmployeePickerDialog({required this.employees});
-
-  @override
-  State<_EmployeePickerDialog> createState() => _EmployeePickerDialogState();
-}
-
-class _EmployeePickerDialogState extends State<_EmployeePickerDialog> {
-  final _searchCtrl = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  List<EmployeeModel> get _filtered {
-    if (_query.isEmpty) return widget.employees;
-    return widget.employees.where((e) {
-      final q = _query.toLowerCase();
-      return e.name.toLowerCase().contains(q) ||
-          e.id.toLowerCase().contains(q) ||
-          e.department.toLowerCase().contains(q);
-    }).toList();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filtered = _filtered;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
-        width: 400,
-        height: 480,
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
-              child: Row(
-                children: [
-                  const Icon(Icons.people_alt_outlined, size: 20),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Select Employee',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-
-            // Search
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: TextField(
-                controller: _searchCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'Search by name, ID or department…',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  isDense: true,
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 16),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                ),
-                onChanged: (v) =>
-                    setState(() => _query = v.toLowerCase().trim()),
-              ),
-            ),
-
-            // List
-            Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.person_off_outlined,
-                            size: 36,
-                            color: isDark ? Colors.white24 : Colors.black26,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'No employees found',
-                            style: TextStyle(
-                              color: isDark ? Colors.white54 : Colors.black54,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      itemCount: filtered.length,
-                      itemBuilder: (ctx, i) {
-                        final emp = filtered[i];
-                        return _EmployeeTile(
-                          employee: emp,
-                          isDark: isDark,
-                          onTap: () => Navigator.pop(context, emp),
-                        );
-                      },
-                    ),
+            Icon(
+              LucideIcons.chevronDown,
+              size: 15,
+              color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
             ),
           ],
         ),
       ),
     );
   }
-}
 
-// ── Employee List Tile ─────────────────────────────────────────────────────────
+  Widget _buildWorkDatePicker(bool isDark) {
+    final now = DateTime.now();
+    final d = _workDate ?? now;
+    final isToday =
+        d.year == now.year && d.month == now.month && d.day == now.day;
+    final labelText = isToday
+        ? 'Today, ${DateFormat('MMM d').format(d)}'
+        : DateFormat('MMM d, yyyy').format(d);
 
-class _EmployeeTile extends StatefulWidget {
-  final EmployeeModel employee;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _EmployeeTile({
-    required this.employee,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  State<_EmployeeTile> createState() => _EmployeeTileState();
-}
-
-class _EmployeeTileState extends State<_EmployeeTile> {
-  bool _hovered = false;
-
-  String get _initials {
-    final parts = widget.employee.name.trim().split(' ');
-    if (parts.length >= 2) return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    return parts[0].isNotEmpty ? parts[0][0].toUpperCase() : '?';
-  }
-
-  Color get _avatarColor {
-    // Deterministic colour from name hash
-    final colors = [
-      const Color(0xFF6366F1),
-      const Color(0xFF8B5CF6),
-      const Color(0xFF10B981),
-      const Color(0xFFF59E0B),
-      const Color(0xFFEF4444),
-      const Color(0xFF3B82F6),
-    ];
-    return colors[widget.employee.name.hashCode.abs() % colors.length];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final emp = widget.employee;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? (widget.isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : const Color(0xFFF8FAFC))
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+    return InkWell(
+      onTap: _pickWorkDate,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.04)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : const Color(0xFFE2E8F0),
           ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              LucideIcons.calendar,
+              size: 15,
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                labelText,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeadlineSection(bool isDark) {
+    final hasDate = _dueDate != null;
+    final hasTime = _dueTime != null;
+    final hasAny = hasDate || hasTime;
+
+    final dateStr = hasDate ? DateFormat('MMM d').format(_dueDate!) : 'Date';
+    final timeStr = hasTime ? _dueTime!.format(context) : 'Time';
+
+    final isDeadlineBeforeWorkDate = _dueDate != null &&
+        _workDate != null &&
+        DateTime(_dueDate!.year, _dueDate!.month, _dueDate!.day).isBefore(
+          DateTime(_workDate!.year, _workDate!.month, _workDate!.day),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 42,
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.04)
+                : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             children: [
-              // Avatar
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: _avatarColor,
-                child: Text(
-                  _initials,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
+              Icon(
+                LucideIcons.clock,
+                size: 15,
+                color: isDark ? Colors.white54 : const Color(0xFF64748B),
+              ),
+              const SizedBox(width: 10),
+              // Date trigger
+              InkWell(
+                onTap: _pickDueDate,
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    dateStr,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: hasDate ? FontWeight.w600 : FontWeight.w400,
+                      color: hasDate
+                          ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                          : (isDark ? Colors.white38 : const Color(0xFF94A3B8)),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              // Info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      emp.name,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: widget.isDark
-                            ? Colors.white
-                            : const Color(0xFF1E293B),
-                      ),
+              Container(
+                width: 1,
+                height: 16,
+                color: isDark ? Colors.white12 : const Color(0xFFCBD5E1),
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+              // Time trigger
+              InkWell(
+                onTap: _pickDueTime,
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    timeStr,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: hasTime ? FontWeight.w600 : FontWeight.w400,
+                      color: hasTime
+                          ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                          : (isDark ? Colors.white38 : const Color(0xFF94A3B8)),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${emp.id} · ${emp.department}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: widget.isDark ? Colors.white54 : Colors.black45,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-              // Status dot
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: emp.status == 'Active'
-                      ? const Color(0xFF10B981)
-                      : Colors.grey,
-                  shape: BoxShape.circle,
+              const Spacer(),
+              if (hasAny)
+                IconButton(
+                  icon: Icon(
+                    LucideIcons.x,
+                    size: 14,
+                    color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                  ),
+                  splashRadius: 14,
+                  tooltip: 'Clear deadline',
+                  onPressed: () => setState(() {
+                    _dueDate = null;
+                    _dueTime = null;
+                  }),
+                ),
+            ],
+          ),
+        ),
+        if (isDeadlineBeforeWorkDate) ...[
+          const SizedBox(height: 6),
+          const Row(
+            children: [
+              Icon(LucideIcons.alertCircle, size: 12, color: Color(0xFFF59E0B)),
+              SizedBox(width: 5),
+              Text(
+                'Deadline is before the planned work date',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFFF59E0B),
                 ),
               ),
             ],
           ),
-        ),
-      ),
+        ],
+      ],
     );
   }
+
+  Widget _sectionLabel(String label, bool isDark) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
+            color: isDark ? Colors.white60 : const Color(0xFF64748B),
+          ),
+        ),
+      );
+
+  InputDecoration _inputDecoration({
+    required String hint,
+    required bool isDark,
+  }) =>
+      InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(
+          fontSize: 13,
+          color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+        ),
+        filled: true,
+        fillColor: isDark
+            ? Colors.white.withValues(alpha: 0.04)
+            : const Color(0xFFF8FAFC),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : const Color(0xFFE2E8F0),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(
+            color: Color(0xFF10B981),
+            width: 1.5,
+          ),
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        isDense: true,
+      );
 }

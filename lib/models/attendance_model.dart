@@ -151,6 +151,11 @@ class OfficeSettingsDataModel {
   final bool overtimeEnabled;
   final bool weekoffOvertimeEnabled;
   final String timezone;
+  final String? officeWifiSsid;
+  final String? officeWifiBssid;
+  final String? officeIpRange;
+  final bool allowWfh;
+  final bool requireWfhApproval;
 
   OfficeSettingsDataModel({
     required this.workDayStart,
@@ -161,6 +166,11 @@ class OfficeSettingsDataModel {
     required this.overtimeEnabled,
     required this.weekoffOvertimeEnabled,
     required this.timezone,
+    this.officeWifiSsid,
+    this.officeWifiBssid,
+    this.officeIpRange,
+    this.allowWfh = true,
+    this.requireWfhApproval = false,
   });
 
   factory OfficeSettingsDataModel.fromJson(Map<String, dynamic> json) {
@@ -173,6 +183,11 @@ class OfficeSettingsDataModel {
       overtimeEnabled: json['overtime_enabled'] ?? true,
       weekoffOvertimeEnabled: json['weekoff_overtime_enabled'] ?? true,
       timezone: json['timezone'] ?? 'Asia/Kolkata',
+      officeWifiSsid: json['office_wifi_ssid'],
+      officeWifiBssid: json['office_wifi_bssid'],
+      officeIpRange: json['office_ip_range'],
+      allowWfh: json['allow_wfh'] ?? true,
+      requireWfhApproval: json['require_wfh_approval'] ?? false,
     );
   }
 }
@@ -195,6 +210,21 @@ class TodayAttendanceStateModel {
   final bool isWeekoff;
   final bool isHoliday;
   final String? holidayName;
+  // Upgraded attendance fields
+  final double targetHours;
+  final int targetSeconds;
+  final int remainingSeconds;
+  final String workMode;
+  final String? workSummary;
+  final String wfhStatus;
+  final bool canResumeDay;
+  final int? currentBreakId;
+  final String? currentBreakType;
+  final int breakDurationSeconds;
+  final int totalBreakMinutes;
+  final int sessionsCount;
+  final String? estimatedFinishTime;
+  final bool isAutoClockedOut;
 
   TodayAttendanceStateModel({
     required this.isClockedIn,
@@ -214,6 +244,20 @@ class TodayAttendanceStateModel {
     required this.isWeekoff,
     required this.isHoliday,
     this.holidayName,
+    this.targetHours = 8.0,
+    this.targetSeconds = 28800,
+    this.remainingSeconds = 0,
+    this.workMode = 'OFFICE',
+    this.workSummary,
+    this.wfhStatus = 'APPROVED',
+    this.canResumeDay = false,
+    this.currentBreakId,
+    this.currentBreakType,
+    this.breakDurationSeconds = 0,
+    this.totalBreakMinutes = 0,
+    this.sessionsCount = 0,
+    this.estimatedFinishTime,
+    this.isAutoClockedOut = false,
   });
 
   factory TodayAttendanceStateModel.fromJson(Map<String, dynamic> json) {
@@ -235,6 +279,20 @@ class TodayAttendanceStateModel {
       isWeekoff: json['is_weekoff'] ?? false,
       isHoliday: json['is_holiday'] ?? false,
       holidayName: json['holiday_name'],
+      targetHours: (json['target_hours'] as num?)?.toDouble() ?? 8.0,
+      targetSeconds: json['target_seconds'] ?? 28800,
+      remainingSeconds: json['remaining_seconds'] ?? 0,
+      workMode: json['work_mode'] ?? 'OFFICE',
+      workSummary: json['work_summary'],
+      wfhStatus: json['wfh_status'] ?? 'APPROVED',
+      canResumeDay: json['can_resume_day'] ?? false,
+      currentBreakId: json['current_break_id'],
+      currentBreakType: json['current_break_type'],
+      breakDurationSeconds: json['break_duration_seconds'] ?? 0,
+      totalBreakMinutes: json['total_break_minutes'] ?? 0,
+      sessionsCount: json['sessions_count'] ?? 0,
+      estimatedFinishTime: json['estimated_finish_time'],
+      isAutoClockedOut: json['is_auto_clocked_out'] ?? false,
     );
   }
 }
@@ -304,6 +362,9 @@ class CalendarDayDataModel {
   final int workingMinutes;
   final int lateMinutes;
   final int overtimeMinutes;
+  final int breakMinutes;
+  final String workMode;
+  final double targetHours;
   final String? holidayName;
   final bool isToday;
   final bool isFuture;
@@ -322,6 +383,9 @@ class CalendarDayDataModel {
     required this.workingMinutes,
     required this.lateMinutes,
     required this.overtimeMinutes,
+    this.breakMinutes = 0,
+    this.workMode = 'OFFICE',
+    this.targetHours = 8.0,
     this.holidayName,
     required this.isToday,
     required this.isFuture,
@@ -342,6 +406,9 @@ class CalendarDayDataModel {
       workingMinutes: json['working_minutes'] ?? 0,
       lateMinutes: json['late_minutes'] ?? 0,
       overtimeMinutes: json['overtime_minutes'] ?? 0,
+      breakMinutes: json['break_minutes'] ?? 0,
+      workMode: json['work_mode'] ?? 'OFFICE',
+      targetHours: (json['target_hours'] as num?)?.toDouble() ?? 8.0,
       holidayName: json['holiday_name'],
       isToday: json['is_today'] ?? false,
       isFuture: json['is_future'] ?? false,
@@ -501,3 +568,118 @@ class AttendanceDashboardData {
     );
   }
 }
+
+class AttendanceCorrectionModel {
+  final int id;
+  final String employeeId;
+  final String? employeeName;
+  final String attendanceDate;
+  final String? requestedPunchIn;
+  final String? requestedPunchOut;
+  final String reason;
+  final String status; // PENDING, APPROVED, REJECTED
+  final String? reviewedBy;
+  final String? reviewNote;
+  final String? reviewedAt;
+  final String createdAt;
+
+  AttendanceCorrectionModel({
+    required this.id,
+    required this.employeeId,
+    this.employeeName,
+    required this.attendanceDate,
+    this.requestedPunchIn,
+    this.requestedPunchOut,
+    required this.reason,
+    required this.status,
+    this.reviewedBy,
+    this.reviewNote,
+    this.reviewedAt,
+    required this.createdAt,
+  });
+
+  factory AttendanceCorrectionModel.fromJson(Map<String, dynamic> json) {
+    return AttendanceCorrectionModel(
+      id: json['id'] ?? 0,
+      employeeId: json['employee_id'] ?? '',
+      employeeName: json['employee_name'],
+      attendanceDate: json['attendance_date'] ?? '',
+      requestedPunchIn: json['requested_punch_in'],
+      requestedPunchOut: json['requested_punch_out'],
+      reason: json['reason'] ?? '',
+      status: json['status'] ?? 'PENDING',
+      reviewedBy: json['reviewed_by'],
+      reviewNote: json['review_note'],
+      reviewedAt: json['reviewed_at'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'employee_id': employeeId,
+      'employee_name': employeeName,
+      'attendance_date': attendanceDate,
+      'requested_punch_in': requestedPunchIn,
+      'requested_punch_out': requestedPunchOut,
+      'reason': reason,
+      'status': status,
+      'reviewed_by': reviewedBy,
+      'review_note': reviewNote,
+      'reviewed_at': reviewedAt,
+      'created_at': createdAt,
+    };
+  }
+}
+
+class WfhRequestModel {
+  final int id;
+  final String employeeId;
+  final String employeeName;
+  final String department;
+  final String attendanceDate;
+  final String? punchIn;
+  final String? punchOut;
+  final String workingHours;
+  final int workingMinutes;
+  final String? workSummary;
+  final String wfhStatus; // PENDING, APPROVED, REJECTED
+  final String status;
+  final DateTime? createdAt;
+
+  WfhRequestModel({
+    required this.id,
+    required this.employeeId,
+    required this.employeeName,
+    required this.department,
+    required this.attendanceDate,
+    this.punchIn,
+    this.punchOut,
+    required this.workingHours,
+    this.workingMinutes = 0,
+    this.workSummary,
+    this.wfhStatus = 'APPROVED',
+    this.status = 'PRESENT',
+    this.createdAt,
+  });
+
+  factory WfhRequestModel.fromJson(Map<String, dynamic> json) {
+    return WfhRequestModel(
+      id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
+      employeeId: json['employee_id'] ?? '',
+      employeeName: json['employee_name'] ?? json['employee_id'] ?? '',
+      department: json['department'] ?? 'General',
+      attendanceDate: json['attendance_date'] ?? '',
+      punchIn: json['punch_in'],
+      punchOut: json['punch_out'],
+      workingHours: json['working_hours'] ?? '0h 00m',
+      workingMinutes: json['working_minutes'] ?? 0,
+      workSummary: json['work_summary'],
+      wfhStatus: json['wfh_status'] ?? 'APPROVED',
+      status: json['status'] ?? 'PRESENT',
+      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+    );
+  }
+}
+

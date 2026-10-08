@@ -119,8 +119,6 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       },
     ];
 
-    final currentUser = 'EMP001';
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SingleChildScrollView(

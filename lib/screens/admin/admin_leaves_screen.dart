@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/leave_request_model.dart';
 import '../../providers/leave_provider.dart';
+import '../../services/document_storage_service.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 class AdminLeavesScreen extends ConsumerStatefulWidget {
   final String? targetId;
@@ -14,24 +18,336 @@ class AdminLeavesScreen extends ConsumerStatefulWidget {
   ConsumerState<AdminLeavesScreen> createState() => _AdminLeavesScreenState();
 }
 
-class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
+class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
+  AnimationController? _refreshAnimController;
+
+  AnimationController get _animController {
+    return _refreshAnimController ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+  }
+
   String _selectedStatus = 'All';
   String _selectedType = 'All';
   String? _processedTargetId;
 
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _isAllMonths = false;
+  bool _isRefreshing = false;
+
   final List<String> _statusFilters = ['All', 'Pending', 'Approved', 'Rejected'];
-  final List<String> _typeFilters = [
-    'All',
+
+  static const List<String> _defaultLeaveTypes = [
     'Casual Leave',
     'Sick Leave',
     'Earned Leave',
-    'Maternity/Paternity',
+    'Unpaid Leave',
   ];
+
+  void _goToPreviousMonth() {
+    setState(() {
+      _isAllMonths = false;
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1);
+    });
+  }
+
+  void _goToNextMonth() {
+    setState(() {
+      _isAllMonths = false;
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1);
+    });
+  }
+
+  void _toggleAllMonths() {
+    setState(() {
+      _isAllMonths = !_isAllMonths;
+    });
+  }
+
+  bool _isLeaveInSelectedMonth(LeaveRequestModel item) {
+    if (_isAllMonths) return true;
+    final monthStart = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
+    final monthEnd = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0, 23, 59, 59);
+    return (item.fromDate.isBefore(monthEnd.add(const Duration(seconds: 1))) &&
+            item.toDate.isAfter(monthStart.subtract(const Duration(seconds: 1)))) ||
+           (item.appliedOn.year == _selectedMonth.year && item.appliedOn.month == _selectedMonth.month);
+  }
+
+  Future<void> _handleRefresh() async {
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    _animController.repeat();
+    try {
+      await ref.read(adminLeavesProvider.notifier).refresh();
+    } finally {
+      if (mounted) {
+        _animController.stop();
+        _animController.reset();
+        setState(() => _isRefreshing = false);
+      }
+    }
+  }
+
+  Future<void> _quickApprove(LeaveRequestModel leave) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final success = await ref
+        .read(adminLeavesProvider.notifier)
+        .approveLeave(leave.id);
+    if (mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? "Leave for ${leave.employeeName} approved successfully!"
+                : "Failed to approve leave request.",
+          ),
+          backgroundColor: success ? const Color(0xFF10B981) : Colors.red,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  List<LeaveRequestModel> _filterLeaves(List<LeaveRequestModel> list) {
+    return list.where((item) {
+      if (_selectedStatus != 'All') {
+        if (item.status.toLowerCase() != _selectedStatus.toLowerCase()) return false;
+      }
+      if (_selectedType != 'All') {
+        if (item.leaveType.toLowerCase() != _selectedType.toLowerCase()) return false;
+      }
+      final search = _searchController.text.trim();
+      if (search.isNotEmpty) {
+        final q = search.toLowerCase();
+        final matchName = item.employeeName.toLowerCase().contains(q);
+        final matchReason = item.reason.toLowerCase().contains(q);
+        final matchType = item.leaveType.toLowerCase().contains(q);
+        if (!matchName && !matchReason && !matchType) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Widget _buildMonthSelectorPill(bool isDark) {
+    final monthText = _isAllMonths
+        ? 'All Months'
+        : DateFormat('MMMM yyyy').format(_selectedMonth);
+
+    return Container(
+      height: 38,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(LucideIcons.chevronLeft, size: 16),
+            onPressed: _goToPreviousMonth,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            splashRadius: 16,
+            color: isDark ? Colors.white70 : const Color(0xFF475569),
+            tooltip: 'Previous Month',
+          ),
+          Tooltip(
+            message: _isAllMonths ? 'Click to select current month' : 'Click to view all months',
+            child: InkWell(
+              onTap: _toggleAllMonths,
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: SizedBox(
+                  width: 135,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _isAllMonths ? LucideIcons.calendarRange : LucideIcons.calendarDays,
+                        size: 14,
+                        color: const Color(0xFF6366F1),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          monthText,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(LucideIcons.chevronRight, size: 16),
+            onPressed: _goToNextMonth,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            splashRadius: 16,
+            color: isDark ? Colors.white70 : const Color(0xFF475569),
+            tooltip: 'Next Month',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCircularRefreshButton(bool isDark) {
+    return Tooltip(
+      message: 'Refresh Leave Requests',
+      child: InkWell(
+        onTap: _handleRefresh,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: RotationTransition(
+            turns: _animController,
+            child: Icon(
+              LucideIcons.refreshCw,
+              size: 16,
+              color: isDark ? Colors.white70 : const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExportCsvButton(List<LeaveRequestModel> leaves, bool isDark) {
+    return Tooltip(
+      message: 'Export Filtered Leaves (CSV)',
+      child: InkWell(
+        onTap: () => _exportCsv(leaves),
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            LucideIcons.download,
+            size: 16,
+            color: isDark ? Colors.white70 : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportCsv(List<LeaveRequestModel> leaves) async {
+    if (leaves.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No leave records to export.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    try {
+      final rows = <List<dynamic>>[
+        [
+          'Employee ID',
+          'Employee Name',
+          'Leave Type',
+          'From Date',
+          'To Date',
+          'Total Days',
+          'Status',
+          'Applied On',
+          'Reason',
+          'Rejection Reason'
+        ],
+        ...leaves.map((l) => [
+          l.employeeId,
+          l.employeeName,
+          l.leaveType,
+          DateFormat('yyyy-MM-dd').format(l.fromDate),
+          DateFormat('yyyy-MM-dd').format(l.toDate),
+          l.totalDays,
+          l.status,
+          DateFormat('yyyy-MM-dd HH:mm').format(l.appliedOn),
+          l.reason,
+          l.rejectionReason ?? '',
+        ]),
+      ];
+
+      final csvString =
+          '\uFEFF${rows.map((r) => r.map((c) => '"${c.toString().replaceAll('"', '""')}"').join(',')).join('\r\n')}';
+      final csvBytes = utf8.encode(csvString);
+      final monthLabel = _isAllMonths
+          ? 'All_Time'
+          : DateFormat('MMMM_yyyy').format(_selectedMonth);
+      final fileName = 'Leaves_Report_$monthLabel.csv';
+      final savedPath = await DocumentStorageService.instance.saveApexDeskReport(fileName, csvBytes);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Leaves CSV report saved: $fileName'),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF10B981),
+            action: SnackBarAction(
+              label: 'Open',
+              textColor: Colors.white,
+              onPressed: () => DocumentStorageService.instance.openFileInExplorer(savedPath),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('CSV export failed: $e'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _refreshAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
     _checkTargetId();
   }
 
@@ -86,6 +402,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
 
   @override
   void dispose() {
+    _refreshAnimController?.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -94,6 +411,26 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final leavesAsync = ref.watch(adminLeavesProvider);
+    final leaveTypesAsync = ref.watch(employeeLeaveTypesProvider);
+
+    // Compute dynamic leave types
+    final availableConfiguredTypes = leaveTypesAsync.asData?.value ?? _defaultLeaveTypes;
+    final dynamicTypesSet = <String>{'All', ...availableConfiguredTypes};
+    leavesAsync.whenData((leaves) {
+      for (final l in leaves) {
+        if (l.leaveType.trim().isNotEmpty) {
+          dynamicTypesSet.add(l.leaveType.trim());
+        }
+      }
+    });
+    final typeFilters = dynamicTypesSet.toList();
+    if (!typeFilters.contains(_selectedType)) {
+      _selectedType = 'All';
+    }
+
+    final allLeaves = leavesAsync.asData?.value ?? [];
+    final monthLeaves = allLeaves.where(_isLeaveInSelectedMonth).toList();
+    final filtered = _filterLeaves(monthLeaves);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -103,10 +440,10 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Page Header
+              // 1. Page Header with Month Selector, Export CSV & Circular Refresh
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,18 +467,15 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                       ),
                     ],
                   ),
-                  ElevatedButton.icon(
-                    onPressed: () => ref.read(adminLeavesProvider.notifier).refresh(),
-                    icon: const Icon(LucideIcons.refreshCw, size: 16),
-                    label: const Text("Refresh"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF6366F1),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildMonthSelectorPill(isDark),
+                      const SizedBox(width: 10),
+                      _buildExportCsvButton(filtered, isDark),
+                      const SizedBox(width: 10),
+                      _buildCircularRefreshButton(isDark),
+                    ],
                   ),
                 ],
               ),
@@ -149,11 +483,11 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
 
               // 2. Summary Statistics Cards
               leavesAsync.maybeWhen(
-                data: (allLeaves) {
-                  final total = allLeaves.length;
-                  final pending = allLeaves.where((l) => l.status.toLowerCase() == 'pending').length;
-                  final approved = allLeaves.where((l) => l.status.toLowerCase() == 'approved').length;
-                  final rejected = allLeaves.where((l) => l.status.toLowerCase() == 'rejected').length;
+                data: (_) {
+                  final total = monthLeaves.length;
+                  final pending = monthLeaves.where((l) => l.status.toLowerCase() == 'pending').length;
+                  final approved = monthLeaves.where((l) => l.status.toLowerCase() == 'approved').length;
+                  final rejected = monthLeaves.where((l) => l.status.toLowerCase() == 'rejected').length;
 
                   return _buildSummaryCards(
                     isDark,
@@ -175,7 +509,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
               const SizedBox(height: 24),
 
               // 3. Search & Filter Bar
-              _buildFilterBar(isDark),
+              _buildFilterBar(isDark, typeFilters),
 
               const SizedBox(height: 20),
 
@@ -199,32 +533,13 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                       ),
                       const SizedBox(height: 12),
                       ElevatedButton(
-                        onPressed: () => ref.read(adminLeavesProvider.notifier).refresh(),
+                        onPressed: _handleRefresh,
                         child: const Text("Retry"),
                       ),
                     ],
                   ),
                 ),
-                data: (allLeaves) {
-                  // Instant Client-side Filter
-                  final filtered = allLeaves.where((item) {
-                    if (_selectedStatus != 'All') {
-                      if (item.status.toLowerCase() != _selectedStatus.toLowerCase()) return false;
-                    }
-                    if (_selectedType != 'All') {
-                      if (item.leaveType.toLowerCase() != _selectedType.toLowerCase()) return false;
-                    }
-                    final search = _searchController.text.trim();
-                    if (search.isNotEmpty) {
-                      final q = search.toLowerCase();
-                      final matchName = item.employeeName.toLowerCase().contains(q);
-                      final matchReason = item.reason.toLowerCase().contains(q);
-                      final matchType = item.leaveType.toLowerCase().contains(q);
-                      if (!matchName && !matchReason && !matchType) return false;
-                    }
-                    return true;
-                  }).toList();
-
+                data: (_) {
                   if (filtered.isEmpty) {
                     return _buildEmptyState(isDark);
                   }
@@ -281,6 +596,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
               icon: LucideIcons.clock,
               accentColor: const Color(0xFFF59E0B),
               isActive: _selectedStatus == 'Pending',
+              isHighlighted: pending > 0,
               onTap: () {
                 setState(() => _selectedStatus = 'Pending');
               },
@@ -315,93 +631,87 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
     );
   }
 
-  Widget _buildFilterBar(bool isDark) {
+  Widget _buildFilterBar(bool isDark, List<String> typeFilters) {
     return Row(
       children: [
         // Search input expanding up to the 'All' dropdown
-          Expanded(
-            child: SizedBox(
-              height: 40,
-              child: TextField(
-                controller: _searchController,
-                onChanged: (_) => setState(() {}),
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+        Expanded(
+          child: SizedBox(
+            height: 40,
+            child: TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              style: TextStyle(
+                fontSize: 13.5,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+              decoration: InputDecoration(
+                hintText: "Search employee or reason...",
+                hintStyle: TextStyle(
+                  fontSize: 13,
+                  color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
                 ),
-                decoration: InputDecoration(
-                  hintText: "Search employee or reason...",
-                  hintStyle: TextStyle(
-                    fontSize: 13,
-                    color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                prefixIcon: const Icon(LucideIcons.search, size: 16),
+                filled: true,
+                fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(
+                    color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
                   ),
-                  prefixIcon: const Icon(LucideIcons.search, size: 16),
-                  filled: true,
-                  fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide(
-                      color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-                    ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(
+                    color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
                   ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide(
-                      color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5),
-                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.5),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 16),
+        ),
+        const SizedBox(width: 16),
 
-          // Leave Type Filter Dropdown
-          Container(
-            height: 40,
-            constraints: const BoxConstraints(minWidth: 180),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-              ),
+        // Leave Type Filter Dropdown
+        Container(
+          height: 40,
+          constraints: const BoxConstraints(minWidth: 180),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
             ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
             child: PopupMenuButton<String>(
+              tooltip: '',
               position: PopupMenuPosition.under,
               offset: const Offset(0, 6),
-              elevation: 8,
+              elevation: 0,
+              shadowColor: Colors.transparent,
               constraints: const BoxConstraints(minWidth: 180),
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-                ),
-              ),
+              shape: apexPopupMenuShape(isDark),
               onSelected: (val) {
                 setState(() => _selectedType = val);
               },
               itemBuilder: (context) {
-                return _typeFilters.map((t) {
+                return typeFilters.map((t) {
                   final isSelected = t == _selectedType;
                   return PopupMenuItem<String>(
                     value: t,
                     height: 38,
-                    child: Text(
-                      t,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected
-                            ? const Color(0xFF6366F1)
-                            : (isDark ? Colors.white : const Color(0xFF0F172A)),
-                      ),
+                    child: _HoverPopupItem(
+                      label: t,
+                      isSelected: isSelected,
+                      isDark: isDark,
                     ),
                   );
                 }).toList();
@@ -429,31 +739,31 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+        ),
+        const SizedBox(width: 12),
 
-          // Status Filter Dropdown
-          Container(
-            height: 40,
-            constraints: const BoxConstraints(minWidth: 160),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-              ),
+        // Status Filter Dropdown
+        Container(
+          height: 40,
+          constraints: const BoxConstraints(minWidth: 160),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
             ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
             child: PopupMenuButton<String>(
+              tooltip: '',
               position: PopupMenuPosition.under,
               offset: const Offset(0, 6),
-              elevation: 8,
+              elevation: 0,
+              shadowColor: Colors.transparent,
               constraints: const BoxConstraints(minWidth: 160),
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
-                ),
-              ),
+              shape: apexPopupMenuShape(isDark),
               onSelected: (val) {
                 setState(() => _selectedStatus = val);
               },
@@ -463,15 +773,10 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                   return PopupMenuItem<String>(
                     value: s,
                     height: 38,
-                    child: Text(
-                      "Status: $s",
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected
-                            ? const Color(0xFF6366F1)
-                            : (isDark ? Colors.white : const Color(0xFF0F172A)),
-                      ),
+                    child: _HoverPopupItem(
+                      label: 'Status: $s',
+                      isSelected: isSelected,
+                      isDark: isDark,
                     ),
                   );
                 }).toList();
@@ -499,8 +804,9 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
               ),
             ),
           ),
-        ],
-      );
+        ),
+      ],
+    );
   }
 
   Widget _buildLeaveTable(List<LeaveRequestModel> leaves, bool isDark) {
@@ -518,6 +824,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final dataTable = DataTable(
+              showCheckboxColumn: false,
               headingRowColor: WidgetStateProperty.all(
                 isDark
                     ? const Color(0xFF0F172A).withValues(alpha: 0.6)
@@ -546,8 +853,10 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                 final fromStr = DateFormat('dd MMM yyyy').format(leave.fromDate);
                 final toStr = DateFormat('dd MMM yyyy').format(leave.toDate);
                 final appliedStr = DateFormat('dd MMM').format(leave.appliedOn);
+                final isPending = leave.status.toLowerCase() == 'pending';
 
                 return DataRow(
+                  onSelectChanged: (_) => _showLeaveDetailsDialog(leave, isDark),
                   cells: [
                     // Employee Info
                     DataCell(
@@ -628,13 +937,17 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                     DataCell(
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 180),
-                        child: Text(
-                          leave.reason,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                        child: Tooltip(
+                          message: leave.reason,
+                          waitDuration: const Duration(milliseconds: 300),
+                          child: Text(
+                            leave.reason,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                            ),
                           ),
                         ),
                       ),
@@ -643,27 +956,82 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
                     DataCell(Text(appliedStr, style: const TextStyle(fontSize: 12.5))),
                     // Status Badge
                     DataCell(_buildStatusBadge(leave.status)),
-                    // Action View
+                    // Action View & Quick Actions
                     DataCell(
-                      OutlinedButton(
-                        onPressed: () => _showLeaveDetailsDialog(leave, isDark),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          side: BorderSide(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isPending) ...[
+                            Tooltip(
+                              message: 'Quick Approve',
+                              child: InkWell(
+                                onTap: () => _quickApprove(leave),
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    LucideIcons.check,
+                                    size: 14,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: 'Reject Leave',
+                              child: InkWell(
+                                onTap: () => _showRejectDialog(leave, isDark),
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    LucideIcons.x,
+                                    size: 14,
+                                    color: Color(0xFFEF4444),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          OutlinedButton(
+                            onPressed: () => _showLeaveDetailsDialog(leave, isDark),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              side: BorderSide(
+                                color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: const Text(
+                              "View",
+                              style: TextStyle(
+                                color: Color(0xFF6366F1),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: const Text(
-                          "View",
-                          style: TextStyle(
-                            color: Color(0xFF6366F1),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        ],
                       ),
                     ),
                   ],
@@ -1095,7 +1463,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen> {
   }
 }
 
-class _KpiCard extends StatefulWidget {
+class _KpiCard extends StatelessWidget {
   final double width;
   final bool isDark;
   final String title;
@@ -1103,6 +1471,7 @@ class _KpiCard extends StatefulWidget {
   final IconData icon;
   final Color accentColor;
   final bool isActive;
+  final bool isHighlighted;
   final VoidCallback onTap;
 
   const _KpiCard({
@@ -1113,107 +1482,91 @@ class _KpiCard extends StatefulWidget {
     required this.icon,
     required this.accentColor,
     required this.isActive,
+    this.isHighlighted = false,
     required this.onTap,
   });
 
   @override
-  State<_KpiCard> createState() => _KpiCardState();
-}
-
-class _KpiCardState extends State<_KpiCard> {
-  bool _isHovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final isDark = widget.isDark;
-    final isActive = widget.isActive;
-    final accentColor = widget.accentColor;
-
     final bgColor = isActive
-        ? accentColor.withValues(alpha: isDark ? 0.20 : 0.08)
-        : (_isHovered
-            ? accentColor.withValues(alpha: isDark ? 0.12 : 0.05)
+        ? accentColor.withValues(alpha: isDark ? 0.12 : 0.04)
+        : (isHighlighted
+            ? accentColor.withValues(alpha: isDark ? 0.06 : 0.02)
             : (isDark ? const Color(0xFF1E293B) : Colors.white));
 
     final borderColor = isActive
-        ? accentColor
-        : (_isHovered
-            ? accentColor.withValues(alpha: 0.5)
+        ? accentColor.withValues(alpha: isDark ? 0.55 : 0.38)
+        : (isHighlighted
+            ? accentColor.withValues(alpha: isDark ? 0.30 : 0.20)
             : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)));
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          width: widget.width,
-          height: 50,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          width: width,
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: borderColor,
-              width: isActive ? 1.5 : (_isHovered ? 1.2 : 1.0),
+              width: 1.0,
             ),
-            boxShadow: [
-              if (isActive)
-                BoxShadow(
-                  color: accentColor.withValues(alpha: 0.15),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                )
-              else if (_isHovered)
-                BoxShadow(
-                  color: accentColor.withValues(alpha: 0.08),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                )
-              else if (!isDark)
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-            ],
+            boxShadow: isActive
+                ? [
+                    BoxShadow(
+                      color: accentColor.withValues(alpha: 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(widget.icon, color: accentColor, size: 16),
-              ),
+              Icon(icon, color: accentColor, size: 15),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  widget.title,
+                  title,
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isActive || _isHovered ? FontWeight.w700 : FontWeight.w600,
+                    fontSize: 12.5,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                    height: 1.15,
+                    leadingDistribution: TextLeadingDistribution.even,
                     color: isActive
                         ? (isDark ? Colors.white : accentColor)
-                        : (_isHovered
-                            ? (isDark ? Colors.white : accentColor)
-                            : (isDark ? Colors.white70 : const Color(0xFF64748B))),
+                        : (isDark ? Colors.white70 : const Color(0xFF64748B)),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 6),
+              if (isHighlighted && !isActive) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  margin: const EdgeInsets.only(right: 6),
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
               Text(
-                widget.value,
+                value,
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
-                  color: isActive || _isHovered
+                  height: 1.15,
+                  leadingDistribution: TextLeadingDistribution.even,
+                  color: isActive
                       ? accentColor
                       : (isDark ? Colors.white : const Color(0xFF0F172A)),
                 ),
@@ -1225,3 +1578,30 @@ class _KpiCardState extends State<_KpiCard> {
     );
   }
 }
+
+// ─── Reusable Hover Popup Item with signature progressive blue underline animation ─
+class _HoverPopupItem extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final bool isDark;
+
+  const _HoverPopupItem({
+    required this.label,
+    required this.isSelected,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ApexMenuHoverTile(
+      label: label,
+      isDark: isDark,
+      isSelected: isSelected,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      trailing: isSelected
+          ? const Icon(LucideIcons.check, size: 14, color: AppColors.primary)
+          : null,
+    );
+  }
+}
+

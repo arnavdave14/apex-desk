@@ -5,8 +5,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/user_model.dart';
 import '../providers/impersonation_provider.dart';
 import '../providers/employees_provider.dart';
+import '../providers/auth_provider.dart';
 import '../services/security_service.dart';
 import '../utils/app_router.dart' show rootNavigatorKey;
+import 'dialogs/employee_profile_modal.dart';
 
 class EmployeeSecurityDialog extends ConsumerStatefulWidget {
   final String? initialEmployeeId;
@@ -77,7 +79,8 @@ class _EmployeeSecurityDialogState
         });
       }
     } catch (e) {
-      debugPrint("Security summary API error ($e). Falling back to employeesProvider.");
+      debugPrint(
+          "Security summary API error ($e). Falling back to employeesProvider.");
       if (mounted) {
         setState(() {
           _employees = _getFallbackEmployees();
@@ -94,7 +97,8 @@ class _EmployeeSecurityDialogState
     return providerEmployees.map((emp) {
       return EmployeeSecurityModel(
         id: int.tryParse(emp.id) ?? 0,
-        employeeId: emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}',
+        employeeId:
+            emp.employeeId.isNotEmpty ? emp.employeeId : 'EMP-${emp.id}',
         name: emp.name,
         email: emp.email,
         department: emp.department,
@@ -161,9 +165,7 @@ class _EmployeeSecurityDialogState
 
       final targetCtx = rootNavigatorKey.currentContext;
       if (targetCtx != null && targetCtx.mounted) {
-        await ref
-            .read(impersonationProvider.notifier)
-            .startImpersonation(
+        await ref.read(impersonationProvider.notifier).startImpersonation(
               employeeId: emp.employeeId,
               employeeName: emp.name,
               impersonationToken: token,
@@ -267,18 +269,40 @@ class _EmployeeSecurityDialogState
                         )
                       else
                         ...passwordLogs.map(
-                          (p) => _auditTile(
-                            title: p['action'] ?? 'PASSWORD_CHANGED',
-                            subtitle:
-                                "Changed by: ${p['changed_by']} (${p['method']})",
-                            time: p['created_at'] != null
-                                ? DateFormat(
-                                    'dd MMM yyyy, hh:mm a',
-                                  ).format(DateTime.parse(p['created_at']))
-                                : '',
-                            icon: LucideIcons.key,
-                            isDark: isDark,
-                          ),
+                          (p) {
+                            final rawAction =
+                                (p['action'] ?? 'PASSWORD_CHANGED').toString();
+                            final cleanAction = rawAction == 'PASSWORD_CHANGED'
+                                ? 'Password Changed'
+                                : rawAction == 'PASSWORD_RESET'
+                                    ? 'Password Reset'
+                                    : rawAction == 'ADMIN_FORCED_RESET'
+                                        ? 'Admin Forced Reset'
+                                        : rawAction.replaceAll('_', ' ');
+                            final rawMethod =
+                                (p['method'] ?? 'Self-Service').toString();
+                            final method = rawMethod == 'EMPLOYEE_SELF_SERVICE'
+                                ? 'Employee Profile'
+                                : rawMethod == 'OTP_VERIFIED'
+                                    ? 'OTP Verification'
+                                    : rawMethod == 'ADMIN_FORCED_RESET'
+                                        ? 'Admin Forced Reset'
+                                        : rawMethod.replaceAll('_', ' ');
+                            return _auditTile(
+                              title: cleanAction,
+                              subtitle:
+                                  "Changed by: ${p['changed_by']} • Method: $method",
+                              stateChange:
+                                  "Previous state: Password configured → New state: Password updated",
+                              time: p['created_at'] != null
+                                  ? DateFormat(
+                                      'dd MMM yyyy, hh:mm a',
+                                    ).format(DateTime.parse(p['created_at']))
+                                  : '',
+                              icon: LucideIcons.key,
+                              isDark: isDark,
+                            );
+                          },
                         ),
                       const SizedBox(height: 16),
                       const Text(
@@ -325,9 +349,69 @@ class _EmployeeSecurityDialogState
     );
   }
 
+  Future<void> _showEmployeeDetailModal(EmployeeSecurityModel emp) async {
+    try {
+      final authService = ref.read(authServiceProvider);
+      final fullUser = await authService.getUserDetails(emp.id.toString());
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (_) => EmployeeProfileModal(
+            user: fullUser ??
+                UserModel(
+                  uid: emp.id.toString(),
+                  email: emp.email,
+                  name: emp.name,
+                  role: 'Employee',
+                  employeeId: emp.employeeId,
+                  designation: emp.designation,
+                  department: emp.department,
+                  status: emp.status,
+                  dob: emp.dob,
+                  about: emp.about,
+                  joiningDate: emp.joiningDate ?? emp.createdAt.toIso8601String(),
+                  profileImageUrl: emp.profileImageUrl,
+                  skills: emp.skills,
+                  socialLinkedin: emp.socialLinkedin,
+                  socialGithub: emp.socialGithub,
+                  socialInstagram: emp.socialInstagram,
+                ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        showDialog(
+          context: context,
+          builder: (_) => EmployeeProfileModal(
+            user: UserModel(
+              uid: emp.id.toString(),
+              email: emp.email,
+              name: emp.name,
+              role: 'Employee',
+              employeeId: emp.employeeId,
+              designation: emp.designation,
+              department: emp.department,
+              status: emp.status,
+              dob: emp.dob,
+              about: emp.about,
+              joiningDate: emp.joiningDate ?? emp.createdAt.toIso8601String(),
+              profileImageUrl: emp.profileImageUrl,
+              skills: emp.skills,
+              socialLinkedin: emp.socialLinkedin,
+              socialGithub: emp.socialGithub,
+              socialInstagram: emp.socialInstagram,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   Widget _auditTile({
     required String title,
     required String subtitle,
+    String? stateChange,
     required String time,
     required IconData icon,
     required bool isDark,
@@ -364,6 +448,18 @@ class _EmployeeSecurityDialogState
                     style: TextStyle(
                       fontSize: 11.5,
                       color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                    ),
+                  ),
+                if (stateChange != null && stateChange.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      stateChange,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF10B981),
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
               ],
@@ -577,12 +673,11 @@ class _EmployeeSecurityDialogState
                                               Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
                                                 decoration: BoxDecoration(
-                                                  color:
-                                                      emp.passwordStatus ==
+                                                  color: emp.passwordStatus ==
                                                           'SET'
                                                       ? const Color(
                                                           0xFF10B981,
@@ -604,8 +699,7 @@ class _EmployeeSecurityDialogState
                                                   style: TextStyle(
                                                     fontSize: 10.5,
                                                     fontWeight: FontWeight.bold,
-                                                    color:
-                                                        emp.passwordStatus ==
+                                                    color: emp.passwordStatus ==
                                                             'SET'
                                                         ? const Color(
                                                             0xFF10B981,
@@ -646,6 +740,15 @@ class _EmployeeSecurityDialogState
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         IconButton(
+                                          tooltip: "View Employee Profile Card",
+                                          icon: const Icon(
+                                            LucideIcons.user,
+                                            size: 16,
+                                          ),
+                                          onPressed: () =>
+                                              _showEmployeeDetailModal(emp),
+                                        ),
+                                        IconButton(
                                           tooltip: "View Security History",
                                           icon: const Icon(
                                             LucideIcons.history,
@@ -659,9 +762,9 @@ class _EmployeeSecurityDialogState
                                           onPressed: _isLoading
                                               ? null
                                               : () =>
-                                                    _handleEmployeeSpecificAccess(
-                                                      emp,
-                                                    ),
+                                                  _handleEmployeeSpecificAccess(
+                                                    emp,
+                                                  ),
                                           icon: const Icon(
                                             LucideIcons.userCheck,
                                             size: 14,
@@ -711,8 +814,7 @@ class _EmployeeAccessOtpModal extends StatefulWidget {
     String token,
     String sessionId,
     Map<String, dynamic> targetUserData,
-  )
-  onSuccess;
+  ) onSuccess;
 
   const _EmployeeAccessOtpModal({
     required this.employee,

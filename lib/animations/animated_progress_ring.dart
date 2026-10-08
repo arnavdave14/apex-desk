@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:math';
 import '../theme/app_colors.dart';
+import '../theme/app_motion.dart';
 
 class AnimatedProgressRing extends StatefulWidget {
   final double percentage; // 0.0 to 1.0
@@ -32,10 +33,10 @@ class _AnimatedProgressRingState extends State<AnimatedProgressRing>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: AppMotion.progress,
     );
     _animation = Tween<double>(begin: 0.0, end: widget.percentage).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOutCubic),
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
     _controller.forward();
   }
@@ -49,7 +50,7 @@ class _AnimatedProgressRingState extends State<AnimatedProgressRing>
             begin: _animation.value,
             end: widget.percentage,
           ).animate(
-            CurvedAnimation(parent: _controller, curve: Curves.easeInOutCubic),
+            CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
           );
       _controller.forward(from: 0.0);
     }

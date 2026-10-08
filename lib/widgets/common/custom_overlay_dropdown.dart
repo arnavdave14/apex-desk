@@ -149,7 +149,7 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.12),
+                            color: Colors.black.withValues(alpha: 0.12),
                             blurRadius: 16,
                             offset: const Offset(0, 8),
                           ),
@@ -158,14 +158,15 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                       clipBehavior: Clip.antiAlias,
                       child: ListView.separated(
                         shrinkWrap: true,
+                        physics: const BouncingScrollPhysics(),
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         itemCount: widget.items.length,
                         separatorBuilder: (context, index) => Divider(
                           height: 1,
                           thickness: 1,
                           color: widget.isDark
-                              ? Colors.white.withOpacity(0.04)
-                              : Colors.black.withOpacity(0.04),
+                              ? Colors.white.withValues(alpha: 0.04)
+                              : Colors.black.withValues(alpha: 0.04),
                         ),
                         itemBuilder: (context, index) {
                           final item = widget.items[index];
@@ -220,8 +221,10 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                 duration: const Duration(milliseconds: 200),
                 width: effectiveWidth,
                 height: widget.height ?? 48,
-                padding:
-                    widget.padding ?? const EdgeInsets.symmetric(horizontal: 14),
+                padding: widget.padding ??
+                    EdgeInsets.symmetric(
+                      horizontal: (widget.height != null && widget.height! < 42) ? 12 : 14,
+                    ),
                 decoration: widget.decoration ??
                     BoxDecoration(
                       color: widget.isDark
@@ -262,14 +265,14 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                     ] else if (widget.prefixIcon != null) ...[
                       Icon(
                         widget.prefixIcon,
-                        size: 18,
+                        size: (widget.height != null && widget.height! < 42) ? 16 : 18,
                         color: isSelected
                             ? AppColors.primary
                             : (widget.isDark
                                 ? Colors.white54
                                 : Colors.grey.shade500),
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: (widget.height != null && widget.height! < 42) ? 8 : 10),
                     ],
                     Expanded(
                       child: Text(
@@ -277,7 +280,7 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: (widget.height != null && widget.height! < 42) ? 13 : 14,
                           fontWeight:
                               isSelected ? FontWeight.w600 : FontWeight.normal,
                           color: isSelected
@@ -297,7 +300,7 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                       curve: Curves.easeInOut,
                       child: Icon(
                         LucideIcons.chevronDown,
-                        size: 18,
+                        size: (widget.height != null && widget.height! < 42) ? 15 : 18,
                         color: _isOpen
                             ? AppColors.primary
                             : (widget.isDark
@@ -380,8 +383,8 @@ class _HoverDropdownItemState<T> extends State<_HoverDropdownItem<T>> {
           decoration: BoxDecoration(
             color: _isHovered
                 ? (widget.isDark
-                    ? Colors.white.withOpacity(0.05)
-                    : Colors.black.withOpacity(0.04))
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.black.withValues(alpha: 0.04))
                 : Colors.transparent,
           ),
           child: Row(

@@ -33,11 +33,14 @@ class RajasthanCertificateExtractor:
         if not text:
             return False
         indicators = [
-            "LMA-", "LMA ", "RJ-", "विधिक माप", "सत्यापन प्रमाण",
-            "उपभोक्ता मामले विभाग", "मानक प्रयोगशाला", "Legal Metrology",
-            "Inspector", "MUNDOTIYA", "Vashistha", "JOSHI SCALES"
+            "lma-", "lma ", "rj-", "विधिक माप", "सत्यापन प्रमाण",
+            "उपभोक्ता मामले विभाग", "मानक प्रयोगशाला", "legal metrology",
+            "weights and measures", "verification certificate", "सत्यापन शुल्क",
+            "प्रस्तुतकर्ता", "आवेदक", "अधिकतम क्षमता", "मुहर संख्या", "seal number",
+            "inspector", "सहायक नियंत्रक"
         ]
-        return any(ind.lower() in text.lower() for ind in indicators)
+        text_lower = text.lower()
+        return any(ind in text_lower for ind in indicators)
 
     @staticmethod
     def _clean_ascii(text: str) -> str:

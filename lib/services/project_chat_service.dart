@@ -244,4 +244,104 @@ class ProjectChatService {
       return null;
     }
   }
+
+  // ─── Toggle Reaction ─────────────────────────────────────────
+  Future<Map<String, dynamic>?> toggleReaction(
+    int projectId,
+    int messageId,
+    String reaction,
+  ) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return null;
+
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/messages/$messageId/reactions'),
+        headers: _authHeaders(token),
+        body: jsonEncode({'reaction': reaction}),
+      );
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+    } catch (e) {
+      debugPrint('ProjectChatService.toggleReaction error: $e');
+    }
+    return null;
+  }
+
+  // ─── Toggle Pin ──────────────────────────────────────────────
+  Future<ProjectMessageModel?> togglePin(
+    int projectId,
+    int messageId,
+    bool isPinned,
+  ) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return null;
+
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/messages/$messageId/pin'),
+        headers: _authHeaders(token),
+        body: jsonEncode({'is_pinned': isPinned}),
+      );
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        return ProjectMessageModel.fromJson(jsonDecode(response.body));
+      }
+    } catch (e) {
+      debugPrint('ProjectChatService.togglePin error: $e');
+    }
+    return null;
+  }
+
+  // ─── Fetch Pinned Messages ───────────────────────────────────
+  Future<List<ProjectMessageModel>> fetchPinnedMessages(int projectId) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/messages/pinned'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body);
+        return list.map((j) => ProjectMessageModel.fromJson(j)).toList();
+      }
+    } catch (e) {
+      debugPrint('ProjectChatService.fetchPinnedMessages error: $e');
+    }
+    return [];
+  }
+
+  // ─── Search Messages ─────────────────────────────────────────
+  Future<List<ProjectMessageModel>> searchMessages(
+    int projectId,
+    String query,
+  ) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return [];
+
+      final encoded = Uri.encodeComponent(query.trim());
+      final response = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/messages/search?q=$encoded'),
+        headers: _authHeaders(token),
+      );
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final List<dynamic> list = jsonDecode(response.body);
+        return list.map((j) => ProjectMessageModel.fromJson(j)).toList();
+      }
+    } catch (e) {
+      debugPrint('ProjectChatService.searchMessages error: $e');
+    }
+    return [];
+  }
 }

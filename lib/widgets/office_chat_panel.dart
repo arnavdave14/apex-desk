@@ -193,11 +193,10 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
       final result = await FilePicker.pickFiles(
         type: type,
         allowedExtensions: allowed,
-        allowMultiple: false,
       );
-      if (result == null || result.files.isEmpty) return;
+      if (result.isEmpty) return;
 
-      final file = result.files.first;
+      final file = result.first;
       final profile = ref.read(profileProvider);
       final senderName = profile.name.isNotEmpty ? profile.name : 'Team Member';
 
@@ -206,6 +205,8 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
         _uploadLabel = 'Uploading ${file.name}…';
       });
 
+      final fileLength = await file.length();
+
       await ref
           .read(chatRepositoryProvider)
           .uploadAttachment(
@@ -213,7 +214,7 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
             senderId: _currentUid,
             senderName: senderName,
             fileName: file.name,
-            fileSize: _humanSize(file.size),
+            fileSize: _humanSize(fileLength),
             type: msgType,
             localPath: file.path,
           );
@@ -233,7 +234,8 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
     }
   }
 
-  String _humanSize(int bytes) {
+  String _humanSize(int? bytes) {
+    if (bytes == null || bytes <= 0) return '0 B';
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
@@ -769,20 +771,21 @@ class _ReplyQuote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: isMe ? 0.15 : 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border(
-          left: BorderSide(
-            color: isMe ? Colors.white60 : AppColors.primary,
-            width: 3,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: isMe ? 0.15 : 0.05),
+          border: Border(
+            left: BorderSide(
+              color: isMe ? Colors.white60 : AppColors.primary,
+              width: 3,
+            ),
           ),
         ),
-      ),
-      child: Column(
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -805,6 +808,7 @@ class _ReplyQuote extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

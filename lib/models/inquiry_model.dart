@@ -170,6 +170,12 @@ class InquiryModel {
   final String? projectId;   // Linked Project ID if converted
   final bool isVisibleToEmployee;
   final DateTime? archivedAt;
+  final String? conversionStatus; // PENDING, APPROVED, REJECTED
+  final String? conversionNotes;
+  final String? conversionRequestedBy;
+  final DateTime? conversionRequestedAt;
+  final String? conversionRejectionReason;
+  final double quotedBudget;
   final DateTime createdAt;
   final DateTime? updatedAt;
 
@@ -210,6 +216,12 @@ class InquiryModel {
     this.projectId,
     this.isVisibleToEmployee = true,
     this.archivedAt,
+    this.conversionStatus,
+    this.conversionNotes,
+    this.conversionRequestedBy,
+    this.conversionRequestedAt,
+    this.conversionRejectionReason,
+    this.quotedBudget = 0.0,
     required this.createdAt,
     this.updatedAt,
     this.followUps = const [],
@@ -263,6 +275,14 @@ class InquiryModel {
       archivedAt: data['archived_at'] != null
           ? DateTime.tryParse(data['archived_at'].toString())
           : null,
+      conversionStatus: data['conversion_status']?.toString(),
+      conversionNotes: data['conversion_notes']?.toString(),
+      conversionRequestedBy: data['conversion_requested_by']?.toString(),
+      conversionRequestedAt: data['conversion_requested_at'] != null
+          ? DateTime.tryParse(data['conversion_requested_at'].toString())
+          : null,
+      conversionRejectionReason: data['conversion_rejection_reason']?.toString(),
+      quotedBudget: (data['quoted_budget'] as num?)?.toDouble() ?? 0.0,
       createdAt: DateTime.tryParse(data['created_at']?.toString() ?? '') ?? DateTime.now(),
       updatedAt: data['updated_at'] != null
           ? DateTime.tryParse(data['updated_at'].toString())
@@ -306,6 +326,12 @@ class InquiryModel {
     String? projectId,
     bool? isVisibleToEmployee,
     DateTime? archivedAt,
+    String? conversionStatus,
+    String? conversionNotes,
+    String? conversionRequestedBy,
+    DateTime? conversionRequestedAt,
+    String? conversionRejectionReason,
+    double? quotedBudget,
     DateTime? createdAt,
     DateTime? updatedAt,
     List<LeadFollowup>? followUps,
@@ -344,6 +370,12 @@ class InquiryModel {
       projectId: projectId ?? this.projectId,
       isVisibleToEmployee: isVisibleToEmployee ?? this.isVisibleToEmployee,
       archivedAt: archivedAt ?? this.archivedAt,
+      conversionStatus: conversionStatus ?? this.conversionStatus,
+      conversionNotes: conversionNotes ?? this.conversionNotes,
+      conversionRequestedBy: conversionRequestedBy ?? this.conversionRequestedBy,
+      conversionRequestedAt: conversionRequestedAt ?? this.conversionRequestedAt,
+      conversionRejectionReason: conversionRejectionReason ?? this.conversionRejectionReason,
+      quotedBudget: quotedBudget ?? this.quotedBudget,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       followUps: followUps ?? this.followUps,

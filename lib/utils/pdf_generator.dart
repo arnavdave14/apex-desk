@@ -15,7 +15,8 @@ import '../services/api_config.dart';
 class PdfGenerator {
   /// Generates a professional, client-facing Project Requirement Summary PDF
   /// with dynamic company branding and multi-page support.
-  static Future<String> generateLeadPdf(
+  /// Generates raw PDF bytes for a professional, client-facing Project Requirement Summary PDF
+  static Future<Uint8List> buildLeadPdfBytes(
     InquiryModel inquiry,
     CompanySettings companySettings,
   ) async {
@@ -27,7 +28,8 @@ class PdfGenerator {
     final fontOblique = pw.Font.helveticaOblique();
 
     // Resolve company logo bytes dynamically from settings
-    final Uint8List? logoBytes = await _resolveLogoBytes(companySettings.companyLogoUrl);
+    final Uint8List? logoBytes =
+        await _resolveLogoBytes(companySettings.companyLogoUrl);
 
     // Color Palette: Clean, Light, Professional business document style
     final brandColor = _parseAccentColor(companySettings.primaryAccentColor);
@@ -144,7 +146,8 @@ class PdfGenerator {
               child: pw.Text(
                 'Thank you for your interest in ${companySettings.companyName}. This requirement summary is prepared for discussion and review.',
                 textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: fontOblique, fontSize: 8.5, color: mutedText),
+                style: pw.TextStyle(
+                    font: fontOblique, fontSize: 8.5, color: mutedText),
               ),
             ),
           ];
@@ -152,8 +155,16 @@ class PdfGenerator {
       ),
     );
 
-    // Save and export PDF to device / platform-accessible location
-    final bytes = await pdf.save();
+    return await pdf.save();
+  }
+
+  /// Generates a professional, client-facing Project Requirement Summary PDF
+  /// with dynamic company branding and multi-page support.
+  static Future<String> generateLeadPdf(
+    InquiryModel inquiry,
+    CompanySettings companySettings,
+  ) async {
+    final bytes = await buildLeadPdfBytes(inquiry, companySettings);
     return await _savePdfToStorage(inquiry, bytes);
   }
 
@@ -173,7 +184,7 @@ class PdfGenerator {
         ? companySettings.companyName.trim()
         : 'Company Name';
 
-    final tagline = companySettings.loginTagline.trim().replaceAll('\n', ' • ');
+    final tagline = companySettings.loginTagline.trim().replaceAll('\n', ' | ');
 
     // Contact info line (Phone | Email | Website)
     final contactParts = <String>[];
@@ -213,12 +224,14 @@ class PdfGenerator {
                         children: [
                           pw.Text(
                             companyName,
-                            style: pw.TextStyle(font: fontBold, fontSize: 14, color: darkText),
+                            style: pw.TextStyle(
+                                font: fontBold, fontSize: 14, color: darkText),
                           ),
                           if (tagline.isNotEmpty)
                             pw.Text(
                               tagline,
-                              style: pw.TextStyle(font: font, fontSize: 8.5, color: mutedText),
+                              style: pw.TextStyle(
+                                  font: font, fontSize: 8.5, color: mutedText),
                             ),
                         ],
                       ),
@@ -228,21 +241,24 @@ class PdfGenerator {
               ] else ...[
                 pw.Text(
                   companyName,
-                  style: pw.TextStyle(font: fontBold, fontSize: 16, color: darkText),
+                  style: pw.TextStyle(
+                      font: fontBold, fontSize: 16, color: darkText),
                 ),
                 if (tagline.isNotEmpty) ...[
                   pw.SizedBox(height: 2),
                   pw.Text(
                     tagline,
-                    style: pw.TextStyle(font: font, fontSize: 9, color: mutedText),
+                    style:
+                        pw.TextStyle(font: font, fontSize: 9, color: mutedText),
                   ),
                 ],
               ],
               if (contactParts.isNotEmpty) ...[
                 pw.SizedBox(height: 5),
                 pw.Text(
-                  contactParts.join('  •  '),
-                  style: pw.TextStyle(font: font, fontSize: 8, color: mutedText),
+                  contactParts.join('  |  '),
+                  style:
+                      pw.TextStyle(font: font, fontSize: 8, color: mutedText),
                 ),
               ],
             ],
@@ -270,12 +286,14 @@ class PdfGenerator {
               pw.SizedBox(height: 6),
               pw.Text(
                 'Ref: $leadRef',
-                style: pw.TextStyle(font: fontBold, fontSize: 8.5, color: darkText),
+                style: pw.TextStyle(
+                    font: fontBold, fontSize: 8.5, color: darkText),
               ),
               pw.SizedBox(height: 2),
               pw.Text(
                 'Date: $formattedDate',
-                style: pw.TextStyle(font: font, fontSize: 8.5, color: mutedText),
+                style:
+                    pw.TextStyle(font: font, fontSize: 8.5, color: mutedText),
               ),
             ],
           ),
@@ -293,7 +311,8 @@ class PdfGenerator {
     return pw.Container(
       decoration: const pw.BoxDecoration(
         border: pw.Border(
-          bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFCBD5E1), width: 0.8),
+          bottom:
+              pw.BorderSide(color: PdfColor.fromInt(0xFFCBD5E1), width: 0.8),
         ),
       ),
       padding: const pw.EdgeInsets.only(bottom: 3),
@@ -324,12 +343,14 @@ class PdfGenerator {
 
     // Client Name
     if (inquiry.clientName.trim().isNotEmpty) {
-      rows.add(_buildDetailRow('Client Name', inquiry.clientName.trim(), font, fontBold, darkText, mutedText));
+      rows.add(_buildDetailRow('Client Name', inquiry.clientName.trim(), font,
+          fontBold, darkText, mutedText));
     }
 
     // Company / Business Name
     if (inquiry.companyName.trim().isNotEmpty) {
-      rows.add(_buildDetailRow('Company / Business', inquiry.companyName.trim(), font, fontBold, bodyText, mutedText));
+      rows.add(_buildDetailRow('Company / Business', inquiry.companyName.trim(),
+          font, fontBold, bodyText, mutedText));
     }
 
     // Phone Numbers (Primary + secondary contacts)
@@ -338,23 +359,33 @@ class PdfGenerator {
       phoneItems.add(inquiry.clientPhone.trim());
     }
     for (var c in inquiry.contacts) {
-      if (c.phoneNumber.trim().isNotEmpty && !phoneItems.contains(c.phoneNumber.trim())) {
+      if (c.phoneNumber.trim().isNotEmpty &&
+          !phoneItems.contains(c.phoneNumber.trim())) {
         final label = c.contactType.isNotEmpty ? ' (${c.contactType})' : '';
         phoneItems.add('${c.phoneNumber.trim()}$label');
       }
     }
     if (phoneItems.isNotEmpty) {
-      rows.add(_buildDetailRow('Phone', phoneItems.join(', '), font, fontBold, bodyText, mutedText));
+      rows.add(_buildDetailRow(
+          'Phone', phoneItems.join(', '), font, fontBold, bodyText, mutedText));
     }
 
     // Email Address
     if (inquiry.clientEmail.trim().isNotEmpty) {
-      rows.add(_buildDetailRow('Email', inquiry.clientEmail.trim(), font, fontBold, bodyText, mutedText));
+      rows.add(_buildDetailRow('Email', inquiry.clientEmail.trim(), font,
+          fontBold, bodyText, mutedText));
     }
 
     // Preferred Contact Method (if specified)
-    if (inquiry.preferredContactMethod != null && inquiry.preferredContactMethod!.trim().isNotEmpty) {
-      rows.add(_buildDetailRow('Preferred Contact', inquiry.preferredContactMethod!.trim(), font, fontBold, bodyText, mutedText));
+    if (inquiry.preferredContactMethod != null &&
+        inquiry.preferredContactMethod!.trim().isNotEmpty) {
+      rows.add(_buildDetailRow(
+          'Preferred Contact',
+          inquiry.preferredContactMethod!.trim(),
+          font,
+          fontBold,
+          bodyText,
+          mutedText));
     }
 
     return pw.Container(
@@ -389,17 +420,27 @@ class PdfGenerator {
     final projectName = inquiry.projectName.trim().isNotEmpty
         ? inquiry.projectName.trim()
         : 'Project Requirement / Solution';
-    rows.add(_buildDetailRow('Project / Service', projectName, font, fontBold, darkText, mutedText));
+    rows.add(_buildDetailRow(
+        'Project / Service', projectName, font, fontBold, darkText, mutedText));
 
     // Requirement Type
-    if (inquiry.requirementType != null && inquiry.requirementType!.trim().isNotEmpty) {
-      rows.add(_buildDetailRow('Requirement Type', inquiry.requirementType!.trim(), font, fontBold, bodyText, mutedText));
+    if (inquiry.requirementType != null &&
+        inquiry.requirementType!.trim().isNotEmpty) {
+      rows.add(_buildDetailRow(
+          'Requirement Type',
+          inquiry.requirementType!.trim(),
+          font,
+          fontBold,
+          bodyText,
+          mutedText));
     }
 
     // Expected Decision / Target Timeline (if set)
     if (inquiry.expectedDecisionDate != null) {
-      final formattedDecision = DateFormat('dd MMMM yyyy').format(inquiry.expectedDecisionDate!);
-      rows.add(_buildDetailRow('Target Decision', formattedDecision, font, fontBold, bodyText, mutedText));
+      final formattedDecision =
+          DateFormat('dd MMMM yyyy').format(inquiry.expectedDecisionDate!);
+      rows.add(_buildDetailRow('Target Decision', formattedDecision, font,
+          fontBold, bodyText, mutedText));
     }
 
     return pw.Container(
@@ -425,7 +466,8 @@ class PdfGenerator {
     PdfColor borderColor,
     PdfColor cardBg,
   ) {
-    final rawText = (inquiry.requirements != null && inquiry.requirements!.trim().isNotEmpty)
+    final rawText = (inquiry.requirements != null &&
+            inquiry.requirements!.trim().isNotEmpty)
         ? inquiry.requirements!.trim()
         : inquiry.details.trim();
 
@@ -464,7 +506,8 @@ class PdfGenerator {
 
     if (inquiry.nextFollowup != null) {
       label = 'Next Discussion';
-      value = DateFormat('dd MMMM yyyy • hh:mm a').format(inquiry.nextFollowup!);
+      value =
+          DateFormat('dd MMMM yyyy, hh:mm a').format(inquiry.nextFollowup!);
     } else if (inquiry.expectedDecisionDate != null) {
       label = 'Target Decision';
       value = DateFormat('dd MMMM yyyy').format(inquiry.expectedDecisionDate!);
@@ -502,9 +545,8 @@ class PdfGenerator {
       contactItems.add(companySettings.contactEmail.trim());
     }
 
-    final contactLine = contactItems.isNotEmpty
-        ? '  •  ${contactItems.join('  •  ')}'
-        : '';
+    final contactLine =
+        contactItems.isNotEmpty ? '  |  ${contactItems.join('  |  ')}' : '';
 
     return pw.Container(
       padding: const pw.EdgeInsets.only(top: 8),
@@ -545,7 +587,8 @@ class PdfGenerator {
             width: 120,
             child: pw.Text(
               label,
-              style: pw.TextStyle(font: fontBold, fontSize: 9, color: labelColor),
+              style:
+                  pw.TextStyle(font: fontBold, fontSize: 9, color: labelColor),
             ),
           ),
           pw.Expanded(
@@ -565,7 +608,14 @@ class PdfGenerator {
     pw.Font font,
     PdfColor textColor,
   ) {
-    final clean = text.replaceAll('❯', '').replaceAll('>', '');
+    final clean = text
+        .replaceAll('\u276F', '>')
+        .replaceAll('❯', '>')
+        .replaceAll('›', '>')
+        .replaceAll('‹', '<')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll('…', '...');
     final lines = clean.split('\n');
     final widgets = <pw.Widget>[];
 
@@ -577,7 +627,10 @@ class PdfGenerator {
       }
 
       // Check if line looks like a bullet item
-      final isBullet = line.startsWith('-') || line.startsWith('*') || line.startsWith('•');
+      final isBullet = line.startsWith('-') ||
+          line.startsWith('*') ||
+          line.startsWith('•') ||
+          line.startsWith('>');
       final cleanLine = isBullet ? line.substring(1).trim() : line;
 
       if (isBullet) {
@@ -599,7 +652,11 @@ class PdfGenerator {
                 pw.Expanded(
                   child: pw.Text(
                     cleanLine,
-                    style: pw.TextStyle(font: font, fontSize: 9.5, color: textColor, lineSpacing: 1.3),
+                    style: pw.TextStyle(
+                        font: font,
+                        fontSize: 9.5,
+                        color: textColor,
+                        lineSpacing: 1.3),
                   ),
                 ),
               ],
@@ -612,7 +669,11 @@ class PdfGenerator {
             padding: const pw.EdgeInsets.only(bottom: 5),
             child: pw.Text(
               cleanLine,
-              style: pw.TextStyle(font: font, fontSize: 9.5, color: textColor, lineSpacing: 1.35),
+              style: pw.TextStyle(
+                  font: font,
+                  fontSize: 9.5,
+                  color: textColor,
+                  lineSpacing: 1.35),
             ),
           ),
         );
@@ -644,7 +705,9 @@ class PdfGenerator {
 
       // 2. HTTP / HTTPS URL
       if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        final response = await http.get(Uri.parse(trimmed)).timeout(const Duration(seconds: 4));
+        final response = await http
+            .get(Uri.parse(trimmed))
+            .timeout(const Duration(seconds: 4));
         if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
           return response.bodyBytes;
         }
@@ -653,7 +716,9 @@ class PdfGenerator {
       // 3. Relative backend path
       if (trimmed.startsWith('/')) {
         final fullUrl = '${ApiConfig.baseUrl}$trimmed';
-        final response = await http.get(Uri.parse(fullUrl)).timeout(const Duration(seconds: 4));
+        final response = await http
+            .get(Uri.parse(fullUrl))
+            .timeout(const Duration(seconds: 4));
         if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
           return response.bodyBytes;
         }
@@ -676,7 +741,11 @@ class PdfGenerator {
   // ─── Accent Color Parser ──────────────────────────────────────
   static PdfColor _parseAccentColor(String hex) {
     try {
-      String clean = hex.replaceAll('#', '').replaceAll('0x', '').replaceAll('0X', '').trim();
+      String clean = hex
+          .replaceAll('#', '')
+          .replaceAll('0x', '')
+          .replaceAll('0X', '')
+          .trim();
       if (clean.length == 6) clean = 'FF$clean';
       if (clean.length == 8) {
         final val = int.parse(clean, radix: 16);
@@ -697,9 +766,8 @@ class PdfGenerator {
         .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')
         .replaceAll(RegExp(r'_+'), '_');
 
-    final leadIdClean = inquiry.id
-        .trim()
-        .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    final leadIdClean =
+        inquiry.id.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
 
     final clientPart = clientNameClean.isNotEmpty ? clientNameClean : 'Client';
     final leadPart = leadIdClean.isNotEmpty
@@ -717,21 +785,25 @@ class PdfGenerator {
     // 3. Desktop / Mobile Directory Resolution (Documents/Lead PDFs)
     Directory baseDir;
     try {
-      baseDir = (await getDownloadsDirectory()) ?? (await getApplicationDocumentsDirectory());
+      baseDir = (await getDownloadsDirectory()) ??
+          (await getApplicationDocumentsDirectory());
     } catch (_) {
       baseDir = await getApplicationDocumentsDirectory();
     }
 
-    final targetFolder = Directory('${baseDir.path}${Platform.pathSeparator}Lead PDFs');
+    final targetFolder =
+        Directory('${baseDir.path}${Platform.pathSeparator}Lead PDFs');
     if (!await targetFolder.exists()) {
       await targetFolder.create(recursive: true);
     }
 
     // 4. Duplicate Safe Filename Generation
-    String finalPath = '${targetFolder.path}${Platform.pathSeparator}$baseFileName.pdf';
+    String finalPath =
+        '${targetFolder.path}${Platform.pathSeparator}$baseFileName.pdf';
     int suffix = 1;
     while (await File(finalPath).exists()) {
-      finalPath = '${targetFolder.path}${Platform.pathSeparator}$baseFileName ($suffix).pdf';
+      finalPath =
+          '${targetFolder.path}${Platform.pathSeparator}$baseFileName ($suffix).pdf';
       suffix++;
     }
 
@@ -743,7 +815,9 @@ class PdfGenerator {
 
   /// Generates a sanitized, work-only Requirement PDF for Employees
   /// Explicitly EXCLUDES: client phone, email, client company name, our company contact info, budget, and commercial data.
-  static Future<String> generateEmployeeRequirementPdf(InquiryModel inquiry) async {
+  /// Generates raw PDF bytes for an internal Employee Requirement Work Order
+  static Future<Uint8List> buildEmployeeRequirementPdfBytes(
+      InquiryModel inquiry) async {
     final pdf = pw.Document();
 
     final font = pw.Font.helvetica();
@@ -773,18 +847,21 @@ class PdfGenerator {
           return pw.Container(
             padding: const pw.EdgeInsets.only(top: 8),
             decoration: const pw.BoxDecoration(
-              border: pw.Border(top: pw.BorderSide(color: borderColor, width: 0.8)),
+              border:
+                  pw.Border(top: pw.BorderSide(color: borderColor, width: 0.8)),
             ),
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'CONFIDENTIAL · Internal Work Order Document · $leadRef',
-                  style: pw.TextStyle(font: font, fontSize: 8, color: mutedText),
+                  'CONFIDENTIAL | Internal Work Order Document | $leadRef',
+                  style:
+                      pw.TextStyle(font: font, fontSize: 8, color: mutedText),
                 ),
                 pw.Text(
                   'Page ${context.pageNumber} of ${context.pagesCount}',
-                  style: pw.TextStyle(font: fontBold, fontSize: 8, color: mutedText),
+                  style: pw.TextStyle(
+                      font: fontBold, fontSize: 8, color: mutedText),
                 ),
               ],
             ),
@@ -794,7 +871,8 @@ class PdfGenerator {
           return [
             // ─── Header ───
             pw.Container(
-              padding: const pw.EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              padding:
+                  const pw.EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               decoration: pw.BoxDecoration(
                 color: brandColor,
                 borderRadius: pw.BorderRadius.circular(8),
@@ -854,7 +932,8 @@ class PdfGenerator {
             // ─── Section 1: Work Order Metadata ───
             pw.Text(
               'WORK ORDER OVERVIEW',
-              style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+              style:
+                  pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
             ),
             pw.SizedBox(height: 6),
             pw.Container(
@@ -870,9 +949,15 @@ class PdfGenerator {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        pw.Text('Priority', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.Text('Priority',
+                            style: pw.TextStyle(
+                                font: font, fontSize: 8, color: mutedText)),
                         pw.SizedBox(height: 2),
-                        pw.Text(inquiry.priority, style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText)),
+                        pw.Text(inquiry.priority,
+                            style: pw.TextStyle(
+                                font: fontBold,
+                                fontSize: 9.5,
+                                color: darkText)),
                       ],
                     ),
                   ),
@@ -880,9 +965,15 @@ class PdfGenerator {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        pw.Text('Status', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.Text('Status',
+                            style: pw.TextStyle(
+                                font: font, fontSize: 8, color: mutedText)),
                         pw.SizedBox(height: 2),
-                        pw.Text(inquiry.status, style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText)),
+                        pw.Text(inquiry.status,
+                            style: pw.TextStyle(
+                                font: fontBold,
+                                fontSize: 9.5,
+                                color: darkText)),
                       ],
                     ),
                   ),
@@ -890,13 +981,17 @@ class PdfGenerator {
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        pw.Text('Target Delivery', style: pw.TextStyle(font: font, fontSize: 8, color: mutedText)),
+                        pw.Text('Target Delivery',
+                            style: pw.TextStyle(
+                                font: font, fontSize: 8, color: mutedText)),
                         pw.SizedBox(height: 2),
                         pw.Text(
                           inquiry.expectedDelivery != null
-                              ? DateFormat('dd MMM yyyy').format(inquiry.expectedDelivery!)
+                              ? DateFormat('dd MMM yyyy')
+                                  .format(inquiry.expectedDelivery!)
                               : 'Not specified',
-                          style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: darkText),
+                          style: pw.TextStyle(
+                              font: fontBold, fontSize: 9.5, color: darkText),
                         ),
                       ],
                     ),
@@ -909,7 +1004,8 @@ class PdfGenerator {
             // ─── Section 2: Technical Requirements ───
             pw.Text(
               'TECHNICAL REQUIREMENTS & SCOPE',
-              style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+              style:
+                  pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
             ),
             pw.SizedBox(height: 6),
             pw.Container(
@@ -920,19 +1016,28 @@ class PdfGenerator {
                 borderRadius: pw.BorderRadius.circular(6),
                 border: pw.Border.all(color: borderColor, width: 0.8),
               ),
-              child: pw.Text(
-                (inquiry.requirements != null && inquiry.requirements!.trim().isNotEmpty)
-                    ? inquiry.requirements!.trim()
-                    : (inquiry.details.trim().isNotEmpty ? inquiry.details.trim() : 'Detailed requirement specification pending.'),
-                style: pw.TextStyle(font: font, fontSize: 9.5, color: bodyText, lineSpacing: 3),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: _formatRequirementParagraphs(
+                  (inquiry.requirements != null &&
+                          inquiry.requirements!.trim().isNotEmpty)
+                      ? inquiry.requirements!.trim()
+                      : (inquiry.details.trim().isNotEmpty
+                          ? inquiry.details.trim()
+                          : 'Detailed requirement specification pending.'),
+                  font,
+                  bodyText,
+                ),
               ),
             ),
 
-            if (inquiry.assignmentNote != null && inquiry.assignmentNote!.isNotEmpty) ...[
+            if (inquiry.assignmentNote != null &&
+                inquiry.assignmentNote!.isNotEmpty) ...[
               pw.SizedBox(height: 14),
               pw.Text(
                 'ASSIGNMENT INSTRUCTIONS',
-                style: pw.TextStyle(font: fontBold, fontSize: 10, color: brandColor),
+                style: pw.TextStyle(
+                    font: fontBold, fontSize: 10, color: brandColor),
               ),
               pw.SizedBox(height: 6),
               pw.Container(
@@ -941,11 +1046,17 @@ class PdfGenerator {
                 decoration: pw.BoxDecoration(
                   color: const PdfColor(0.96, 0.98, 1),
                   borderRadius: pw.BorderRadius.circular(6),
-                  border: pw.Border.all(color: const PdfColor(0.8, 0.88, 1), width: 0.8),
+                  border: pw.Border.all(
+                      color: const PdfColor(0.8, 0.88, 1), width: 0.8),
                 ),
                 child: pw.Text(
-                  inquiry.assignmentNote!,
-                  style: pw.TextStyle(font: fontOblique, fontSize: 9, color: bodyText),
+                  inquiry.assignmentNote!
+                      .replaceAll('\u276F', '>')
+                      .replaceAll('❯', '>')
+                      .replaceAll('—', '-')
+                      .replaceAll('–', '-'),
+                  style: pw.TextStyle(
+                      font: fontOblique, fontSize: 9, color: bodyText),
                 ),
               ),
             ],
@@ -955,7 +1066,8 @@ class PdfGenerator {
               alignment: pw.Alignment.center,
               child: pw.Text(
                 'Strictly for internal task execution. Do not distribute externally.',
-                style: pw.TextStyle(font: fontOblique, fontSize: 8, color: mutedText),
+                style: pw.TextStyle(
+                    font: fontOblique, fontSize: 8, color: mutedText),
               ),
             ),
           ];
@@ -963,12 +1075,21 @@ class PdfGenerator {
       ),
     );
 
-    final bytes = await pdf.save();
+    return await pdf.save();
+  }
+
+  /// Generates a sanitized, work-only Requirement PDF for Employees
+  /// Explicitly EXCLUDES: client phone, email, client company name, our company contact info, budget, and commercial data.
+  static Future<String> generateEmployeeRequirementPdf(
+      InquiryModel inquiry) async {
+    final bytes = await buildEmployeeRequirementPdfBytes(inquiry);
     return await _saveEmployeePdfToStorage(inquiry, bytes);
   }
 
-  static Future<String> _saveEmployeePdfToStorage(InquiryModel inquiry, Uint8List bytes) async {
-    final leadIdClean = inquiry.id.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+  static Future<String> _saveEmployeePdfToStorage(
+      InquiryModel inquiry, Uint8List bytes) async {
+    final leadIdClean =
+        inquiry.id.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
     final leadPart = leadIdClean.isNotEmpty
         ? (leadIdClean.startsWith('LD') ? leadIdClean : 'LD$leadIdClean')
         : 'LD0001';
@@ -982,12 +1103,14 @@ class PdfGenerator {
 
     Directory baseDir;
     try {
-      baseDir = (await getDownloadsDirectory()) ?? (await getApplicationDocumentsDirectory());
+      baseDir = (await getDownloadsDirectory()) ??
+          (await getApplicationDocumentsDirectory());
     } catch (_) {
       baseDir = await getApplicationDocumentsDirectory();
     }
 
-    final targetFolder = Directory('${baseDir.path}${Platform.pathSeparator}Lead PDFs');
+    final targetFolder =
+        Directory('${baseDir.path}${Platform.pathSeparator}Lead PDFs');
     if (!await targetFolder.exists()) {
       await targetFolder.create(recursive: true);
     }

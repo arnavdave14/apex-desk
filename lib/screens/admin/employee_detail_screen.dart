@@ -197,6 +197,7 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   String _statusFilter = 'All';
   String _searchQuery = '';
   final _searchCtrl = TextEditingController();
+  final _searchFocusNode = FocusNode();
   
   List<_AttendanceRecord> _apiRecords = [];
   bool _isLoadingAttendance = true;
@@ -204,7 +205,17 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   @override
   void initState() {
     super.initState();
+    _searchFocusNode.addListener(() {
+      if (mounted) setState(() {});
+    });
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchData() async {
@@ -310,12 +321,6 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   int? _selectedBarIndex;
   int? _selectedLineIndex;
   int? _selectedMonthlyIndex;
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
 
   // ── Derived employee data ─────────────────────────────────────────────────
 
@@ -1126,21 +1131,21 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                         ),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? color.withValues(alpha: 0.15)
-                              : color.withValues(alpha: 0.05),
+                              ? color.withValues(alpha: 0.12)
+                              : color.withValues(alpha: 0.04),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isSelected
-                                ? color
-                                : color.withValues(alpha: 0.2),
-                            width: isSelected ? 1.5 : 1.0,
+                                ? color.withValues(alpha: 0.45)
+                                : color.withValues(alpha: 0.18),
+                            width: 1.0,
                           ),
                           boxShadow: isSelected
                               ? [
                                   BoxShadow(
-                                    color: color.withValues(alpha: 0.2),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
+                                    color: color.withValues(alpha: 0.05),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
                                   ),
                                 ]
                               : null,
@@ -2709,40 +2714,76 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     onChanged: (v) => setState(() => _statusFilter = v),
   );
 
-  Widget _searchBox() => Container(
-    width: 170,
-    height: 38,
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    decoration: _controlDecoration,
-    child: Row(
-      children: [
-        Icon(LucideIcons.search, size: 14, color: _kTextMuted),
-        const SizedBox(width: 8),
-        Expanded(
-          child: TextField(
-            controller: _searchCtrl,
-            style: TextStyle(color: _kTextPrimary, fontSize: 13),
-            decoration: InputDecoration(
-              hintText: 'Search date...',
-              hintStyle: TextStyle(color: _kTextMuted, fontSize: 13),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-            ),
-            onChanged: (v) => setState(() => _searchQuery = v.trim()),
-          ),
+  Widget _searchBox() {
+    final isFocused = _searchFocusNode.hasFocus;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: 185,
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: _kBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isFocused
+              ? _kAccent
+              : _kCardBorder.withValues(alpha: 0.6),
+          width: isFocused ? 1.5 : 1.0,
         ),
-        if (_searchQuery.isNotEmpty)
-          GestureDetector(
-            onTap: () {
-              _searchCtrl.clear();
-              setState(() => _searchQuery = '');
-            },
-            child: Icon(LucideIcons.x, size: 13, color: _kTextMuted),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            LucideIcons.search,
+            size: 14,
+            color: isFocused ? _kAccent : _kTextMuted,
           ),
-      ],
-    ),
-  );
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchCtrl,
+              focusNode: _searchFocusNode,
+              style: TextStyle(
+                color: _kTextPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+              cursorColor: _kAccent,
+              cursorWidth: 1.5,
+              decoration: InputDecoration(
+                hintText: 'Search date...',
+                hintStyle: TextStyle(
+                  color: _kTextMuted.withValues(alpha: 0.7),
+                  fontSize: 13,
+                  fontWeight: FontWeight.normal,
+                ),
+                border: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 9),
+              ),
+              onChanged: (v) => setState(() => _searchQuery = v.trim()),
+            ),
+          ),
+          if (_searchQuery.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchCtrl.clear();
+                setState(() => _searchQuery = '');
+              },
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Icon(LucideIcons.x, size: 13, color: _kTextMuted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   void _showMonthPicker() {
     const months = [

@@ -18,6 +18,7 @@ class AddTaskDialog extends ConsumerStatefulWidget {
 }
 
 class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
+  late final TextEditingController _codeCtrl;
   late final TextEditingController _titleCtrl;
   late final TextEditingController _descCtrl;
 
@@ -29,12 +30,14 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
   @override
   void initState() {
     super.initState();
+    _codeCtrl = TextEditingController(text: 'TASK-1');
     _titleCtrl = TextEditingController();
     _descCtrl = TextEditingController();
   }
 
   @override
   void dispose() {
+    _codeCtrl.dispose();
     _titleCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
@@ -109,19 +112,42 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                TextFormField(
-                  controller: _titleCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Task Title *',
-                    hintText: 'e.g. Design Landing Page Wireframes',
-                    prefixIcon: const Icon(LucideIcons.type, size: 18),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 130,
+                      child: TextFormField(
+                        controller: _codeCtrl,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        decoration: InputDecoration(
+                          labelText: 'Task #',
+                          hintText: 'TASK-1',
+                          prefixIcon: const Icon(LucideIcons.hash, size: 16),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Title is required'
-                      : null,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _titleCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Task Title *',
+                          hintText: 'e.g. Design Landing Page Wireframes',
+                          prefixIcon: const Icon(LucideIcons.type, size: 18),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Title is required'
+                            : null,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -260,11 +286,15 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
           ? _selectedEmployee!
           : defaultEmp;
 
+      final code = _codeCtrl.text.trim();
+      final rawTitle = _titleCtrl.text.trim();
+      final fullTitle = code.isNotEmpty ? '[$code] $rawTitle' : rawTitle;
+
       ref
           .read(projectTasksProvider.notifier)
           .addTask(
             projectId: widget.projectId,
-            title: _titleCtrl.text.trim(),
+            title: fullTitle,
             description: _descCtrl.text.trim(),
             assignedTo: assignedTo,
             priority: _selectedPriority,

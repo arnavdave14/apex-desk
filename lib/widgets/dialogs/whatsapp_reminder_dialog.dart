@@ -1,26 +1,34 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/document_model.dart';
+import '../../services/document_service.dart';
+import '../../services/document_storage_service.dart';
+import '../../services/whatsapp_template_service.dart';
 import '../../theme/app_colors.dart';
 
 class WhatsAppReminderDialog extends StatefulWidget {
   final ProjectDocumentModel doc;
   final DateTime? dueDate;
+  final bool sendDocumentAlso;
 
   const WhatsAppReminderDialog({
     super.key,
     required this.doc,
     this.dueDate,
+    this.sendDocumentAlso = false,
   });
 
   static Future<void> show(
     BuildContext context, {
     required ProjectDocumentModel doc,
     DateTime? dueDate,
+    bool sendDocumentAlso = false,
   }) {
     return showDialog<void>(
       context: context,
@@ -28,6 +36,7 @@ class WhatsAppReminderDialog extends StatefulWidget {
       builder: (ctx) => WhatsAppReminderDialog(
         doc: doc,
         dueDate: dueDate,
+        sendDocumentAlso: sendDocumentAlso,
       ),
     );
   }
@@ -42,10 +51,15 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
   late TextEditingController _messageController;
   late DateTime? _effectiveDueDate;
   int? _daysRemaining;
+  late bool _sendDocumentAlso;
+  bool _isTemplateEditUnlocked = false;
+  String _currentTemplate = WhatsAppTemplateService.fallbackDocumentCardTemplate;
+  bool _isAttachingFile = false;
 
   @override
   void initState() {
     super.initState();
+    _sendDocumentAlso = widget.sendDocumentAlso;
     _effectiveDueDate = widget.dueDate ?? _extractDueDate(widget.doc);
 
     if (_effectiveDueDate != null) {
@@ -61,27 +75,90 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
 
     _nameController = TextEditingController(text: initialName);
     _phoneController = TextEditingController(text: initialPhone);
+    _messageController = TextEditingController();
 
-    final initialMessage = _buildHindiMessage(
-      clientName: initialName,
-      dueDate: _effectiveDueDate,
-      daysRemaining: _daysRemaining,
-    );
-
-    _messageController = TextEditingController(text: initialMessage);
+    _loadTemplateAndBuildMessage(initialName);
 
     _nameController.addListener(_onFieldChanged);
   }
 
+  Future<void> _loadTemplateAndBuildMessage(String clientName) async {
+    final template = await WhatsAppTemplateService.getDocumentTemplate();
+    if (!mounted) return;
+    final activeName = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : clientName;
+    setState(() {
+      _currentTemplate = template;
+      _messageController.text = _formatMessage(clientName: activeName);
+    });
+  }
+
+  String _formatMessage({required String clientName}) {
+    final dateStr = _effectiveDueDate != null
+        ? DateFormat('dd-MMM-yyyy').format(_effectiveDueDate!)
+        : 'निकटतम तिथि';
+
+    String daysText = '';
+    final days = _daysRemaining;
+    if (days != null) {
+      if (days == 0) {
+        daysText = ' (आज ही)';
+      } else if (days == 1) {
+        daysText = ' (कल)';
+      } else if (days > 1) {
+        daysText = ' ($days दिन में)';
+      } else {
+        daysText = ' (समय समाप्त हो चुका है)';
+      }
+    }
+
+    return WhatsAppTemplateService.formatDocumentTemplate(
+      _currentTemplate,
+      clientName: clientName,
+      dueDate: dateStr,
+      daysText: daysText,
+    );
+  }
+
   void _onFieldChanged() {
-    final updatedMessage = _buildHindiMessage(
+    if (_isTemplateEditUnlocked) return;
+    final updatedMessage = _formatMessage(
       clientName: _nameController.text.trim().isEmpty
           ? 'व्यापारी / फर्म'
           : _nameController.text.trim(),
-      dueDate: _effectiveDueDate,
-      daysRemaining: _daysRemaining,
     );
     _messageController.text = updatedMessage;
+  }
+
+  Future<void> _saveAsDefaultTemplate() async {
+    var rawTemplate = _messageController.text.trim();
+    if (rawTemplate.isEmpty) return;
+
+    final clientName = _nameController.text.trim();
+    if (clientName.isNotEmpty && rawTemplate.contains(clientName)) {
+      rawTemplate = rawTemplate.replaceAll(clientName, '{clientName}');
+    } else {
+      rawTemplate = rawTemplate.replaceFirst(
+        RegExp(r'प्रिय ग्राहक\s+[^,\n]+'),
+        'प्रिय ग्राहक {clientName}',
+      );
+    }
+
+    await WhatsAppTemplateService.saveDocumentTemplate(rawTemplate);
+    _currentTemplate = rawTemplate;
+    setState(() {
+      _isTemplateEditUnlocked = false;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Document Card default WhatsApp template saved!'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -160,37 +237,6 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
     return null;
   }
 
-  String _buildHindiMessage({
-    required String clientName,
-    DateTime? dueDate,
-    int? daysRemaining,
-  }) {
-    final dateStr = dueDate != null
-        ? DateFormat('dd-MMM-yyyy').format(dueDate)
-        : 'निकटतम तिथि';
-
-    String daysText = '';
-    if (daysRemaining != null) {
-      if (daysRemaining == 0) {
-        daysText = ' (आज ही)';
-      } else if (daysRemaining == 1) {
-        daysText = ' (कल)';
-      } else if (daysRemaining > 1) {
-        daysText = ' ($daysRemaining दिन में)';
-      } else {
-        daysText = ' (समय समाप्त हो चुका है)';
-      }
-    }
-
-    return 'प्रिय ग्राहक $clientName,\n\n'
-        'यह एक अनुस्मारक (Reminder) है कि आपके धर्मकांटे का Weighbridge Verification Certificate (धर्मकांटा सत्यापन प्रमाण पत्र) $dateStr$daysText को नवीनीकरण (Renewal) के लिए देय है।\n\n'
-        'सुचारू संचालन और समय पर नवीनीकरण के लिए कृपया समय रहते आवश्यक प्रक्रिया पूर्ण कराएं।\n\n'
-        'Thank you,\n\n'
-        'SANJEEV JOSHI -  85608-61975\n'
-        'DEVI LAL JOSHI - 98298-36235\n'
-        'JOSHI SCALES';
-  }
-
   Future<void> _copyMessage() async {
     await Clipboard.setData(ClipboardData(text: _messageController.text));
     if (mounted) {
@@ -226,6 +272,68 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
         ? 'https://wa.me/$rawPhone?text=$encodedText'
         : 'https://wa.me/?text=$encodedText';
 
+    File? preparedFile;
+
+    if (_sendDocumentAlso) {
+      setState(() => _isAttachingFile = true);
+      try {
+        final doc = widget.doc;
+        final bytes = await DocumentService().downloadDocumentBytes(doc.id);
+        if (bytes == null || bytes.isEmpty) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Document file could not be retrieved from server. Sending text message only.'),
+                backgroundColor: AppColors.error,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        } else {
+          final filename = doc.originalFilename.isNotEmpty ? doc.originalFilename : 'document_${doc.id}.pdf';
+          final file = await DocumentStorageService.instance.saveDownloadFile(filename, bytes);
+          if (await file.exists() && await file.length() > 0) {
+            preparedFile = file;
+            if (Platform.isWindows) {
+              try {
+                await Process.run('powershell', ['-NoProfile', '-Command', "Set-Clipboard -Path '${file.path}'"]);
+              } catch (e) {
+                debugPrint('Set-Clipboard error: $e');
+              }
+              try {
+                await Process.run('explorer.exe', ['/select,', file.path]);
+              } catch (e) {
+                debugPrint('explorer select error: $e');
+              }
+            }
+          } else {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Saved document file is not readable. Cannot attach.'),
+                  backgroundColor: AppColors.error,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('Error preparing attachment: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Attachment preparation error: $e'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isAttachingFile = false);
+      }
+    }
+
     final uri = Uri.parse(urlString);
 
     try {
@@ -234,11 +342,32 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
       } else {
         await launchUrl(uri);
       }
+
+      if (preparedFile != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(LucideIcons.paperclip, color: Colors.white, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Document prepared: "${p.basename(preparedFile.path)}". Press Ctrl+V in WhatsApp to attach.',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF10B981),
+            duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('WhatsApp खोलने में असमर्थ: $e'),
+            content: Text('WhatsApp error: $e'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -272,361 +401,497 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
       }
     }
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Center(
-        child: Container(
-          width: 580,
-          constraints: const BoxConstraints(maxHeight: 720),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E2433) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.black.withValues(alpha: 0.08),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyM, control: true): () {
+          setState(() {
+            _isTemplateEditUnlocked = true;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Default Template Edit Mode Unlocked (Ctrl+M)'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── Header ──
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF25D366).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const FaIcon(
-                        FontAwesomeIcons.whatsapp,
-                        color: Color(0xFF25D366),
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'WhatsApp Expiry Reminder',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: isDark
-                              ? AppColors.textPrimaryDark
-                              : AppColors.textPrimaryLight,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        LucideIcons.x,
-                        size: 18,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
+          );
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Center(
+            child: Container(
+              width: 580,
+              constraints: const BoxConstraints(maxHeight: 740),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E2433) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.black.withValues(alpha: 0.08),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
               ),
-
-              const Divider(height: 1, thickness: 1),
-
-              // ── Body ──
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Dynamic Due Date Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                              color: badgeColor.withValues(alpha: 0.3)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ── Header ──
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF25D366).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const FaIcon(
+                            FontAwesomeIcons.whatsapp,
+                            color: Color(0xFF25D366),
+                            size: 20,
+                          ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _daysRemaining != null && _daysRemaining! <= 7
-                                  ? LucideIcons.alertTriangle
-                                  : LucideIcons.calendar,
-                              size: 14,
-                              color: badgeColor,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'WhatsApp Expiry Reminder',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.textPrimaryLight,
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              daysBadgeText,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: badgeColor,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
+                        IconButton(
+                          icon: Icon(
+                            LucideIcons.x,
+                            size: 18,
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
+                          ),
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
 
-                      // Input Fields Row: Client Name & Phone Number
-                      Row(
+                  const Divider(height: 1, thickness: 1),
+
+                  // ── Body ──
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Client Name
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          // Dynamic Due Date Badge
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                  color: badgeColor.withValues(alpha: 0.3)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
+                                Icon(
+                                  _daysRemaining != null && _daysRemaining! <= 7
+                                      ? LucideIcons.alertTriangle
+                                      : LucideIcons.calendar,
+                                  size: 14,
+                                  color: badgeColor,
+                                ),
+                                const SizedBox(width: 6),
                                 Text(
-                                  'Client / Firm Name',
+                                  daysBadgeText,
                                   style: TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark
-                                        ? AppColors.textSecondaryDark
-                                        : AppColors.textSecondaryLight,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                TextField(
-                                  controller: _nameController,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: isDark
-                                        ? AppColors.textPrimaryDark
-                                        : AppColors.textPrimaryLight,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Enter Client Name',
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 11),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                      borderSide: BorderSide(
-                                        color: isDark
-                                            ? Colors.white
-                                                .withValues(alpha: 0.12)
-                                            : const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
+                                    fontWeight: FontWeight.w700,
+                                    color: badgeColor,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(height: 16),
 
-                          // Phone Number
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Phone Number',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark
-                                        ? AppColors.textSecondaryDark
-                                        : AppColors.textSecondaryLight,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                TextField(
-                                  controller: _phoneController,
-                                  keyboardType: TextInputType.phone,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: isDark
-                                        ? AppColors.textPrimaryDark
-                                        : AppColors.textPrimaryLight,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: '98298-36235 / 10 digits',
-                                    prefixIcon: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 10),
-                                      margin: const EdgeInsets.only(right: 8),
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          right: BorderSide(
+                          // Input Fields Row: Client Name & Phone Number
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Client Name
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Client / Firm Name',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark
+                                            ? AppColors.textSecondaryDark
+                                            : AppColors.textSecondaryLight,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    TextField(
+                                      controller: _nameController,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: isDark
+                                            ? AppColors.textPrimaryDark
+                                            : AppColors.textPrimaryLight,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: 'Enter Client Name',
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 11),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(8),
+                                          borderSide: BorderSide(
                                             color: isDark
                                                 ? Colors.white
-                                                    .withValues(alpha: 0.1)
+                                                    .withValues(alpha: 0.12)
                                                 : const Color(0xFFCBD5E1),
                                           ),
                                         ),
                                       ),
-                                      child: Text(
-                                        '+91',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                          color: isDark
-                                              ? AppColors.textPrimaryDark
-                                              : AppColors.textPrimaryLight,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+
+                              // Phone Number
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Phone Number',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark
+                                            ? AppColors.textSecondaryDark
+                                            : AppColors.textSecondaryLight,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    TextField(
+                                      controller: _phoneController,
+                                      keyboardType: TextInputType.phone,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: isDark
+                                            ? AppColors.textPrimaryDark
+                                            : AppColors.textPrimaryLight,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: '98298-36235 / 10 digits',
+                                        prefixIcon: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 10),
+                                          margin: const EdgeInsets.only(right: 8),
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              right: BorderSide(
+                                                color: isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.1)
+                                                    : const Color(0xFFCBD5E1),
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '+91',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.bold,
+                                              color: isDark
+                                                  ? AppColors.textPrimaryDark
+                                                  : AppColors.textPrimaryLight,
+                                            ),
+                                          ),
+                                        ),
+                                        prefixIconConstraints: const BoxConstraints(
+                                            minWidth: 0, minHeight: 0),
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 11),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(8),
+                                          borderSide: BorderSide(
+                                            color: isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.12)
+                                                : const Color(0xFFCBD5E1),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    prefixIconConstraints: const BoxConstraints(
-                                        minWidth: 0, minHeight: 0),
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 11),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                      borderSide: BorderSide(
-                                        color: isDark
-                                            ? Colors.white
-                                                .withValues(alpha: 0.12)
-                                            : const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+
+                          // ── Send document also Checkbox Tile ──
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: _sendDocumentAlso
+                                  ? const Color(0xFF25D366).withValues(alpha: 0.08)
+                                  : (isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF1F5F9)),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _sendDocumentAlso
+                                    ? const Color(0xFF25D366).withValues(alpha: 0.3)
+                                    : (isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: Checkbox(
+                                    value: _sendDocumentAlso,
+                                    onChanged: (v) => setState(() => _sendDocumentAlso = v ?? false),
+                                    activeColor: const Color(0xFF25D366),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                                   ),
                                 ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Send document also',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${widget.doc.originalFilename.isNotEmpty ? widget.doc.originalFilename : widget.doc.title} (${widget.doc.formattedFileSize})',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_sendDocumentAlso)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF25D366).withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(LucideIcons.paperclip, size: 12, color: Color(0xFF25D366)),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Attachment Ready',
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF25D366)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
+                          const SizedBox(height: 16),
 
-                      // Message Preview Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Message Preview (Hindi Template)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                          // ── Template Edit Unlocked Banner (Ctrl+M) ──
+                          if (_isTemplateEditUnlocked) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(LucideIcons.unlock, size: 14, color: AppColors.primary),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Default Template Edit Mode Unlocked',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                    ),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: _saveAsDefaultTemplate,
+                                    icon: const Icon(LucideIcons.save, size: 12),
+                                    label: const Text('Save as Default', style: TextStyle(fontSize: 11)),
+                                    style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+
+                          // Message Preview Header
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Message Preview',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.textSecondaryLight,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _isTemplateEditUnlocked ? 'Template Edit Mode' : 'Editable',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontStyle: FontStyle.italic,
+                                  color: _isTemplateEditUnlocked ? AppColors.primary : (isDark ? Colors.white38 : Colors.black38),
+                                  fontWeight: _isTemplateEditUnlocked ? FontWeight.bold : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+
+                          // Message Card
+                          Container(
+                            decoration: BoxDecoration(
                               color: isDark
-                                  ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondaryLight,
+                                  ? const Color(0xFF131824)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : const Color(0xFFE2E8F0),
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Editable',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontStyle: FontStyle.italic,
-                              color: isDark ? Colors.white38 : Colors.black38,
+                            child: TextField(
+                              controller: _messageController,
+                              maxLines: 8,
+                              minLines: 6,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.45,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimaryLight,
+                              ),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.all(14),
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-
-                      // Message Card
-                      Container(
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF131824)
-                              : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.08)
-                                : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        child: TextField(
-                          controller: _messageController,
-                          maxLines: 8,
-                          minLines: 6,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.45,
-                            color: isDark
-                                ? AppColors.textPrimaryDark
-                                : AppColors.textPrimaryLight,
-                          ),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.all(14),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
 
-              const Divider(height: 1, thickness: 1),
+                  const Divider(height: 1, thickness: 1),
 
-              // ── Footer Actions ──
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    // Copy Message Button
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _copyMessage,
-                        icon: const Icon(LucideIcons.copy, size: 16),
-                        label: const Text('Copy Message'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                          side: BorderSide(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.2)
-                                : const Color(0xFFCBD5E1),
+                  // ── Footer Actions ──
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        // Copy Message Button
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _copyMessage,
+                            icon: const Icon(LucideIcons.copy, size: 16),
+                            label: const Text('Copy Message'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                              side: BorderSide(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.2)
+                                    : const Color(0xFFCBD5E1),
+                              ),
+                              foregroundColor: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.textPrimaryLight,
+                            ),
                           ),
-                          foregroundColor: isDark
-                              ? AppColors.textPrimaryDark
-                              : AppColors.textPrimaryLight,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
+                        const SizedBox(width: 12),
 
-                    // Open WhatsApp Button
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _openWhatsApp,
-                        icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 17),
-                        label: const Text(
-                          'Open WhatsApp',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                        // Open WhatsApp Button
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _isAttachingFile ? null : _openWhatsApp,
+                            icon: _isAttachingFile
+                                ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                : const FaIcon(FontAwesomeIcons.whatsapp, size: 17),
+                            label: Text(
+                              _isAttachingFile ? 'Preparing...' : 'Open WhatsApp',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF25D366),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                              elevation: 2,
+                            ),
+                          ),
                         ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF25D366),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10)),
-                          elevation: 2,
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

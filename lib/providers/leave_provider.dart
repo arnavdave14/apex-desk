@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/leave_request_model.dart';
 import '../services/leave_service.dart';
+import 'activity_log_provider.dart';
 
 final leaveServiceProvider = Provider<LeaveService>((ref) {
   return LeaveService();
@@ -28,6 +29,14 @@ class AdminLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
     state = state.whenData((leaves) {
       return leaves.map((l) => l.id == id ? updated : l).toList();
     });
+    try {
+      ref.read(activityLogProvider.notifier).addLog(
+            module: 'Leave Management',
+            description:
+                'Leave request for ${updated.employeeName} approved (${updated.leaveType})',
+            performedBy: 'Admin',
+          );
+    } catch (_) {}
     return true;
   }
 
@@ -37,6 +46,13 @@ class AdminLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
     state = state.whenData((leaves) {
       return leaves.map((l) => l.id == id ? updated : l).toList();
     });
+    try {
+      ref.read(activityLogProvider.notifier).addLog(
+            module: 'Leave Management',
+            description: 'Leave request for ${updated.employeeName} rejected',
+            performedBy: 'Admin',
+          );
+    } catch (_) {}
     return true;
   }
 }
@@ -64,6 +80,29 @@ class EmployeeLeavesNotifier extends AsyncNotifier<List<LeaveRequestModel>> {
 
   void addLeave(LeaveRequestModel leave) {
     state = state.whenData((leaves) => [leave, ...leaves]);
+    try {
+      ref.read(activityLogProvider.notifier).addLog(
+            module: 'Leave Management',
+            description: 'Applied for ${leave.leaveType} (${leave.totalDays} days)',
+            performedBy: leave.employeeName.isNotEmpty ? leave.employeeName : 'Employee',
+          );
+    } catch (_) {}
+  }
+
+  Future<void> deleteLeave(int id) async {
+    final service = ref.read(leaveServiceProvider);
+    await service.deleteEmployeeLeaveRequest(id);
+    state = state.whenData(
+      (leaves) => leaves.where((l) => l.id != id).toList(),
+    );
+  }
+
+  Future<void> updateLeave(int id, Map<String, dynamic> data) async {
+    final service = ref.read(leaveServiceProvider);
+    final updated = await service.updateEmployeeLeaveRequest(id, data);
+    state = state.whenData(
+      (leaves) => leaves.map((l) => l.id == id ? updated : l).toList(),
+    );
   }
 }
 
@@ -71,3 +110,14 @@ final employeeLeavesProvider =
     AsyncNotifierProvider.autoDispose<EmployeeLeavesNotifier, List<LeaveRequestModel>>(() {
   return EmployeeLeavesNotifier();
 });
+
+final employeeLeaveTypesProvider = FutureProvider.autoDispose<List<String>>((ref) async {
+  final service = ref.watch(leaveServiceProvider);
+  return service.getEmployeeLeaveTypes();
+});
+
+final adminLeaveTypesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final service = ref.watch(leaveServiceProvider);
+  return service.getAdminLeaveTypes();
+});
+

@@ -78,6 +78,8 @@ class ProjectTask {
       'assigned_to': assignedTo,
       'assigned_employee_name': assignedEmployeeName,
       'due_date': dueDate?.toIso8601String(),
+      if (githubLink != null) 'github_link': githubLink,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
     };
   }
 

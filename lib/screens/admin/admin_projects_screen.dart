@@ -1,18 +1,19 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../../widgets/common/custom_overlay_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
 import '../../models/project_model.dart';
+import '../../models/project_status.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/employees_provider.dart';
 import '../../widgets/project/project_chat_drawer.dart';
 import '../../providers/project_chat_provider.dart';
-import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../widgets/dialogs/add_edit_project_dialog.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 // ─── Gradient palette for project avatars ────────────────────
 const _projectGradients = [
@@ -33,19 +34,7 @@ List<Color> _gradientForProject(String name) {
 
 Color _statusColor(String status, bool isOverdue) {
   if (isOverdue) return AppColors.error;
-  switch (status.toLowerCase()) {
-    case 'done':
-    case 'completed':
-      return AppColors.success;
-    case 'running':
-    case 'in progress':
-      return const Color(0xFF3B82F6);
-    case 'review':
-      return const Color(0xFF8B5CF6);
-    case 'pending':
-    default:
-      return AppColors.warning;
-  }
+  return ProjectStatus.fromString(status).color;
 }
 
 // =============================================================
@@ -134,7 +123,20 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
     } else {
       list = list.where((p) => !p.isArchived).toList();
       if (_filterStatus != 'All') {
-        list = list.where((p) => p.status.toLowerCase() == _filterStatus.toLowerCase()).toList();
+        list = list.where((p) {
+          final filterLower = _filterStatus.toLowerCase();
+          if (filterLower == 'in progress' || filterLower == 'running') {
+            return p.canonicalStatus == ProjectStatus.inProgress;
+          }
+          if (filterLower == 'completed' || filterLower == 'done') {
+            return p.canonicalStatus == ProjectStatus.completed;
+          }
+          if (filterLower == 'pending') {
+            return p.canonicalStatus == ProjectStatus.pending;
+          }
+          return p.canonicalStatus.displayName.toLowerCase() == filterLower ||
+              p.status.toLowerCase() == filterLower;
+        }).toList();
       }
     }
 
@@ -191,9 +193,9 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
     // KPI counts (only for active projects)
     final activeProjects = allProjects.where((p) => !p.isArchived).toList();
     final totalCount = activeProjects.length;
-    final pendingCount = activeProjects.where((p) => p.status.toLowerCase() == 'pending').length;
-    final runningCount = activeProjects.where((p) => p.status.toLowerCase() == 'running' || p.status.toLowerCase() == 'in progress').length;
-    final completedCount = activeProjects.where((p) => p.status.toLowerCase() == 'completed' || p.status.toLowerCase() == 'done').length;
+    final pendingCount = activeProjects.where((p) => p.canonicalStatus == ProjectStatus.pending).length;
+    final inProgressCount = activeProjects.where((p) => p.canonicalStatus == ProjectStatus.inProgress).length;
+    final completedCount = activeProjects.where((p) => p.canonicalStatus == ProjectStatus.completed).length;
     final totalBudget = activeProjects.fold<double>(0.0, (sum, p) => sum + p.budget);
 
     return RefreshIndicator(
@@ -241,7 +243,7 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
                   const SizedBox(height: 20),
 
                   // Compact KPI Row (5 Cards)
-                  _buildKpiRow(context, isDark, totalCount, pendingCount, runningCount, completedCount, totalBudget),
+                  _buildKpiRow(context, isDark, totalCount, pendingCount, inProgressCount, completedCount, totalBudget),
                 ],
               ),
             ),
@@ -295,9 +297,9 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
         : NumberFormat.currency(symbol: '₹', decimalDigits: 0, locale: 'en_IN').format(totalBudget);
 
     final kpis = [
-      ('Total Projects', '$total', const Color(0xFF6366F1), LucideIcons.folder, 'All', true),
+      ('Total Projects', '$total', const Color(0xFF3B82F6), LucideIcons.folder, 'All', true),
       ('Pending', '$pending', const Color(0xFFF59E0B), LucideIcons.clock, 'Pending', true),
-      ('Running', '$running', const Color(0xFF3B82F6), LucideIcons.playCircle, 'Running', true),
+      ('In Progress', '$running', const Color(0xFF3B82F6), LucideIcons.playCircle, 'In Progress', true),
       ('Completed', '$completed', const Color(0xFF10B981), LucideIcons.checkCircle2, 'Completed', true),
     ];
 
@@ -310,7 +312,7 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
             children: [
               ...kpis.asMap().entries.map((entry) {
                 final (label, value, color, icon, targetFilter, isInteractive) = entry.value;
-                final isSelected = _filterStatus == targetFilter && targetFilter != 'All';
+                final isSelected = _filterStatus == targetFilter;
                 return Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(right: 12.0),
@@ -344,7 +346,7 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
             children: [
               ...kpis.map((kpi) {
                 final (label, value, color, icon, targetFilter, isInteractive) = kpi;
-                final isSelected = _filterStatus == targetFilter && targetFilter != 'All';
+                final isSelected = _filterStatus == targetFilter;
                 return SizedBox(
                   width: itemWidth,
                   child: _ProjectSummaryCard(
@@ -376,41 +378,29 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
 
   // ── Responsive Grid ──────────────────────────────────────────
   Widget _buildResponsiveGrid(List<ProjectModel> list, bool isDark, List<EmployeeModel> employees) {
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        int crossAxisCount = 3;
-        if (width < 800) {
-          crossAxisCount = 1;
-        } else if (width < 1200) {
-          crossAxisCount = 2;
-        }
-
-        return SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 18,
-            mainAxisSpacing: 18,
-            mainAxisExtent: 275, // Compact card height (-20 to -25% space)
-          ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final project = list[index];
-              return _AnimatedProjectCard(
-                key: _projectKeys.putIfAbsent(project.id, () => GlobalKey()),
-                project: project,
-                index: index,
-                isDark: isDark,
-                employees: employees,
-                onEdit: () => _showEditProjectDialog(context, isDark, project, employees),
-                onArchive: () => _toggleArchiveProject(project),
-                onDelete: () => _confirmDeleteProject(context, project),
-              );
-            },
-            childCount: list.length,
-          ),
-        );
-      },
+    return SliverGrid(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 440,
+        mainAxisExtent: 148,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final project = list[index];
+          return _AnimatedProjectCard(
+            key: _projectKeys.putIfAbsent(project.id, () => GlobalKey()),
+            project: project,
+            index: index,
+            isDark: isDark,
+            employees: employees,
+            onEdit: () => _showEditProjectDialog(context, isDark, project, employees),
+            onArchive: () => _toggleArchiveProject(project),
+            onDelete: () => _confirmDeleteProject(context, project),
+          );
+        },
+        childCount: list.length,
+      ),
     );
   }
 
@@ -424,7 +414,8 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+          width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
@@ -525,7 +516,7 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Text(
-                              p.isOverdue ? 'Overdue' : p.status,
+                              p.canonicalStatus.displayName,
                               style: TextStyle(color: statusClr, fontWeight: FontWeight.bold, fontSize: 11.5),
                             ),
                           ),
@@ -690,30 +681,11 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
   }
 
   void _showAddProjectDialog(BuildContext context, bool isDark, List<EmployeeModel> employees) {
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => _ProjectAddEditDialog(
-        isDark: isDark,
-        employees: employees,
-        onSave: (p) async {
-          await ref.read(projectsProvider.notifier).addProject(p);
-        },
-      ),
-    );
+    showAddEditProjectDialog(context);
   }
 
   void _showEditProjectDialog(BuildContext context, bool isDark, ProjectModel project, List<EmployeeModel> employees) {
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => _ProjectAddEditDialog(
-        isDark: isDark,
-        existing: project,
-        employees: employees,
-        onSave: (p) async {
-          await ref.read(projectsProvider.notifier).updateProject(project.id, p.toUpdateJson());
-        },
-      ),
-    );
+    showAddEditProjectDialog(context, existing: project);
   }
 }
 
@@ -768,8 +740,9 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
         border: Border(
           bottom: BorderSide(
             color: isPinned
-                ? (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0))
+                ? (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0))
                 : Colors.transparent,
+            width: 1.0,
           ),
         ),
       ),
@@ -809,13 +782,15 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
                     borderSide: BorderSide(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+                      width: 1.0,
                     ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
                     borderSide: BorderSide(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+                      width: 1.0,
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
@@ -836,7 +811,8 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+                width: 1.0,
               ),
             ),
             child: PopupMenuButton<String>(
@@ -845,12 +821,7 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
               elevation: 8,
               constraints: const BoxConstraints(minWidth: 180),
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                ),
-              ),
+              shape: apexPopupMenuShape(isDark),
               onSelected: (v) => onSortChanged(v),
               itemBuilder: (context) {
                 final options = [
@@ -866,15 +837,14 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
                   return PopupMenuItem<String>(
                     value: s,
                     height: 38,
-                    child: Text(
-                      s,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        color: isSelected
-                            ? AppColors.primary
-                            : (isDark ? Colors.white : Colors.black87),
-                      ),
+                    padding: EdgeInsets.zero,
+                    child: ApexMenuHoverTile(
+                      label: s,
+                      isDark: isDark,
+                      isSelected: isSelected,
+                      trailing: isSelected
+                          ? const Icon(LucideIcons.check, size: 14, color: AppColors.primary)
+                          : null,
                     ),
                   );
                 }).toList();
@@ -912,7 +882,8 @@ class _StickyToolbarDelegate extends SliverPersistentHeaderDelegate {
               color: isDark ? const Color(0xFF1E293B) : Colors.white,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+                width: 1.0,
               ),
             ),
             child: Row(
@@ -1011,16 +982,72 @@ class _AnimatedProjectCardState extends State<_AnimatedProjectCard>
     super.dispose();
   }
 
+  String _formatCreatedAgo(DateTime createdAt) {
+    final diff = DateTime.now().difference(createdAt);
+    if (diff.inDays <= 0) return 'Created today';
+    if (diff.inDays == 1) return 'Created yesterday';
+    if (diff.inDays < 30) return 'Created ${diff.inDays}d ago';
+    return 'Created ${DateFormat('d MMM').format(createdAt)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.project;
     final isDark = widget.isDark;
-    final colors = _gradientForProject(p.projectName);
-    final statusClr = _statusColor(p.status, p.isOverdue);
-    final currencyFmt = NumberFormat.currency(symbol: '₹', decimalDigits: 0, locale: 'en_IN');
-    final dateFmt = DateFormat('dd MMM yyyy');
 
-    final managerInitial = p.manager.isNotEmpty ? p.manager[0].toUpperCase() : 'U';
+    Color statusColor;
+    if (p.status == 'Done' ||
+        p.canonicalStatus == ProjectStatus.completed) {
+      statusColor = AppColors.success;
+    } else if (p.status == 'Running' ||
+        p.canonicalStatus == ProjectStatus.inProgress) {
+      statusColor = AppColors.info;
+    } else if (p.status == 'Review' ||
+        p.canonicalStatus == ProjectStatus.review) {
+      statusColor = const Color(0xFF8B5CF6);
+    } else {
+      statusColor = AppColors.warning;
+    }
+
+    final progress = p.progressFraction;
+    final isNewlyCreated =
+        DateTime.now().difference(p.createdAt).inDays <= 2;
+    final totalTasks = p.totalTasks > 0
+        ? p.totalTasks
+        : (p.tasks.isNotEmpty ? p.tasks.length : 0);
+
+    final currencyFmt = NumberFormat.currency(symbol: '₹', decimalDigits: 0, locale: 'en_IN');
+
+    // Subtitle logic: Clean manager / client resolution
+    final clientStr = p.clientName.trim();
+    final compStr = p.companyName.trim();
+    final clientDisplay = clientStr.isNotEmpty
+        ? (compStr.isNotEmpty && compStr.toLowerCase() != clientStr.toLowerCase()
+            ? '$clientStr ($compStr)'
+            : clientStr)
+        : (compStr.isNotEmpty ? compStr : '');
+
+    final hasRealManager = p.manager.trim().isNotEmpty &&
+        p.manager.trim().toLowerCase() != 'unassigned';
+    final pmMember = !hasRealManager
+        ? p.members.where((m) =>
+            m.role.toLowerCase().contains('manager') ||
+            m.role.toLowerCase() == 'project manager' ||
+            m.role.toLowerCase().contains('lead')).firstOrNull
+        : null;
+    String subTitle;
+    if (hasRealManager) {
+      subTitle = 'Manager: ${p.manager.trim()}';
+    } else if (pmMember != null &&
+        pmMember.employeeName.trim().isNotEmpty &&
+        pmMember.employeeName.trim().toLowerCase() != 'unassigned') {
+      final roleStr = pmMember.role.trim().isNotEmpty ? ' (${pmMember.role.trim()})' : '';
+      subTitle = 'Manager: ${pmMember.employeeName.trim()}$roleStr';
+    } else if (clientDisplay.isNotEmpty) {
+      subTitle = 'Client: $clientDisplay';
+    } else {
+      subTitle = 'Internal Project';
+    }
 
     return FadeTransition(
       opacity: _fadeAnim,
@@ -1029,312 +1056,367 @@ class _AnimatedProjectCardState extends State<_AnimatedProjectCard>
         child: MouseRegion(
           onEnter: (_) => setState(() => _isHovered = true),
           onExit: (_) => setState(() => _isHovered = false),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            transform: Matrix4.translationValues(0, _isHovered ? -3.5 : 0, 0),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: _isHovered
-                    ? AppColors.primary.withValues(alpha: 0.45)
-                    : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
-                width: _isHovered ? 1.5 : 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: isDark ? (_isHovered ? 0.35 : 0.18) : (_isHovered ? 0.10 : 0.04),
-                  ),
-                  blurRadius: _isHovered ? 16 : 8,
-                  offset: Offset(0, _isHovered ? 6 : 2),
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () => context.push('/admin/projects/${p.id}'),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              transform: Matrix4.translationValues(0, _isHovered ? -2.5 : 0.0, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? (_isHovered ? const Color(0xFF222F43) : AppColors.cardDark)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark
+                      ? (_isHovered
+                          ? Colors.white.withValues(alpha: 0.18)
+                          : Colors.white.withValues(alpha: 0.08))
+                      : (_isHovered
+                          ? AppColors.primary.withValues(alpha: 0.35)
+                          : const Color(0xFFE2E8F0)),
+                  width: 1.0,
                 ),
-              ],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => context.push('/admin/projects/${p.id}'),
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                boxShadow: [
+                  BoxShadow(
+                    color: isDark
+                        ? Colors.black.withValues(alpha: _isHovered ? 0.45 : 0.15)
+                        : const Color(0xFF0F172A).withValues(
+                            alpha: _isHovered ? 0.08 : 0.035),
+                    blurRadius: _isHovered ? 14 : 5,
+                    offset: Offset(0, _isHovered ? 4 : 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // ── Line 1: Title + NEW tag + Status Dot + Chat + Menu ─────
+                  Row(
                     children: [
-                      // ── Top Header Row (Icon + Title + Company + Status + Menu)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Project Avatar
-                          AnimatedScale(
-                            scale: _isHovered ? 1.05 : 1.0,
-                            duration: const Duration(milliseconds: 180),
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  colors: colors,
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: colors.first.withValues(alpha: 0.3),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                p.projectName.isNotEmpty ? p.projectName[0].toUpperCase() : 'P',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 16,
-                                ),
-                              ),
+                      if (isNewlyCreated) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1.5),
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white12
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark
+                                  ? Colors.white24
+                                  : const Color(0xFFE2E8F0),
+                              width: 0.8,
                             ),
                           ),
-                          const SizedBox(width: 12),
-
-                          // Title & Client/Company
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  p.projectName,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14.5,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  p.companyName.isNotEmpty ? p.companyName : p.clientName,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+                          child: Text(
+                            'NEW',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white70
+                                  : const Color(0xFF334155),
                             ),
                           ),
-
-                          // Status Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: statusClr.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: statusClr.withValues(alpha: 0.25)),
-                            ),
-                            child: Text(
-                              p.isOverdue ? 'Overdue' : p.status,
-                              style: TextStyle(
-                                color: statusClr,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 11,
-                              ),
-                            ),
+                        ),
+                      ],
+                      Expanded(
+                        child: Text(
+                          p.projectName,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14.5,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                            letterSpacing: -0.2,
                           ),
-
-                          const SizedBox(width: 6),
-
-                          // Project Chat Button
-                          _ProjectChatButton(project: p, isDark: isDark),
-
-                          // 3-Dots Menu
-                          _ProjectCardMenu(
-                            project: p,
-                            isDark: isDark,
-                            onEdit: widget.onEdit,
-                            onArchive: widget.onArchive,
-                            onDelete: widget.onDelete,
-                          ),
-                        ],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                      const SizedBox(width: 8),
 
-                      // ── Progress Bar & Percent ──────────────────────
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Progress',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                ),
-                              ),
-                              Text(
-                                '${p.calculatedProgress.toStringAsFixed(0)}%',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: p.calculatedProgress >= 100 ? AppColors.success : AppColors.primary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween(begin: 0.0, end: p.progressFraction),
-                              duration: const Duration(milliseconds: 500),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, value, child) {
-                                return LinearProgressIndicator(
-                                  value: value,
-                                  minHeight: 6,
-                                  backgroundColor: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    p.calculatedProgress >= 100 ? AppColors.success : AppColors.primary,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
+                      // Micro Status Dot & Text
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration:
+                            BoxDecoration(color: statusColor, shape: BoxShape.circle),
                       ),
-
-                      // ── Manager & Days Remaining ───────────────────
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          // Manager Avatar + Name
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 12,
-                                backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-                                child: Text(
-                                  managerInitial,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 130),
-                                child: Text(
-                                  p.manager.isNotEmpty ? p.manager : 'Unassigned',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          // Days Left / Overdue Chip
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: p.isOverdue
-                                  ? AppColors.error.withValues(alpha: 0.1)
-                                  : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  LucideIcons.calendar,
-                                  size: 12,
-                                  color: p.isOverdue ? AppColors.error : Colors.grey,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  p.deadlineLabel,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.isOverdue ? AppColors.error : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 5),
+                      Text(
+                        p.status,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : const Color(0xFF64748B),
+                        ),
                       ),
-
-                      const Divider(height: 1),
-
-                      // ── Budget & Deadline ─────────────────────────
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Budget',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                currencyFmt.format(p.budget),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                'Deadline',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                dateFmt.format(p.deadline),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                  color: p.isOverdue ? AppColors.error : null,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      const SizedBox(width: 8),
+                      _ProjectChatButton(project: p, isDark: isDark),
+                      const SizedBox(width: 4),
+                      _ProjectCardMenu(
+                        project: p,
+                        isDark: isDark,
+                        onEdit: widget.onEdit,
+                        onArchive: widget.onArchive,
+                        onDelete: widget.onDelete,
                       ),
                     ],
                   ),
-                ),
+
+                  // ── Line 2: Subtitle line + Created Ago ─────────────
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Icon(
+                        LucideIcons.briefcase,
+                        size: 12,
+                        color: isDark
+                            ? Colors.white38
+                            : const Color(0xFF94A3B8),
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          subTitle,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.15,
+                            leadingDistribution: TextLeadingDistribution.even,
+                            fontWeight: FontWeight.w500,
+                            color: isDark
+                                ? Colors.white60
+                                : const Color(0xFF475569),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        ' · ${_formatCreatedAgo(p.createdAt)}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.15,
+                          leadingDistribution: TextLeadingDistribution.even,
+                          color: isDark
+                              ? Colors.white38
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // ── Line 3: Thin 3px Progress Bar ───────────────────────────
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Progress',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? Colors.white38
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                          Text(
+                            progress > 0
+                                ? '${(progress * 100).toInt()}%'
+                                : '0% · Not started',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? Colors.white70
+                                  : (progress > 0
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFF94A3B8)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 0, end: progress),
+                          duration: const Duration(milliseconds: 500),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, val, _) => LinearProgressIndicator(
+                            value: val,
+                            minHeight: 3,
+                            backgroundColor: isDark
+                                ? Colors.white10
+                                : const Color(0xFFF1F5F9),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              progress > 0 ? statusColor : Colors.transparent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // ── Line 4: Due Date + Ghost Overdue Pill + Budget/Tasks ───────
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(
+                            LucideIcons.calendar,
+                            size: 12,
+                            color: isDark
+                                ? Colors.white38
+                                : const Color(0xFF94A3B8),
+                          ),
+                          const SizedBox(width: 4.5),
+                          Text(
+                            'Due: ${DateFormat('d MMM').format(p.deadline)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.15,
+                              leadingDistribution: TextLeadingDistribution.even,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? Colors.white70
+                                  : const Color(0xFF334155),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          _buildGhostDeadlinePill(p, isDark),
+                        ],
+                      ),
+                      Text(
+                        p.budget > 0
+                            ? currencyFmt.format(p.budget)
+                            : (totalTasks > 0
+                                ? '${p.completedTasks}/$totalTasks tasks'
+                                : 'No tasks yet'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: p.budget > 0 ? FontWeight.w700 : FontWeight.w400,
+                          color: isDark
+                              ? (p.budget > 0 ? Colors.white70 : Colors.white38)
+                              : (p.budget > 0 ? const Color(0xFF0F172A) : const Color(0xFF94A3B8)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // ── Ghost Slate Deadline Pill ──
+  Widget _buildGhostDeadlinePill(ProjectModel project, bool isDark) {
+    final isDone = project.status == 'Done' ||
+        project.status == 'Completed' ||
+        project.canonicalStatus == ProjectStatus.completed;
+
+    if (isDone) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF064E3B).withValues(alpha: 0.3)
+              : const Color(0xFFECFDF5),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDark
+                ? const Color(0xFF10B981).withValues(alpha: 0.35)
+                : const Color(0xFFA7F3D0),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          'Completed',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+          ),
+        ),
+      );
+    }
+
+    final days = project.daysRemaining;
+    final isOverdue = project.isOverdue;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: isOverdue
+            ? (isDark
+                ? const Color(0xFF451A03).withValues(alpha: 0.35)
+                : const Color(0xFFFEF3C7))
+            : (isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : const Color(0xFFF1F5F9)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isOverdue
+              ? (isDark
+                  ? const Color(0xFFF59E0B).withValues(alpha: 0.4)
+                  : const Color(0xFFFDE68A))
+              : (isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isOverdue) ...[
+            Container(
+              width: 5,
+              height: 5,
+              decoration: const BoxDecoration(
+                color: Color(0xFFD97706),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 4.5),
+          ],
+          Text(
+            isOverdue
+                ? '${days.abs()}d overdue'
+                : (days == 0
+                    ? 'Due today'
+                    : (days == 1 ? 'Due tomorrow' : '$days days left')),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: isOverdue
+                  ? (isDark
+                      ? const Color(0xFFFDE68A)
+                      : const Color(0xFFB45309))
+                  : (isDark
+                      ? Colors.white70
+                      : const Color(0xFF475569)),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1357,19 +1439,21 @@ class _ProjectChatButton extends ConsumerWidget {
     return Tooltip(
       message: 'Project Chat',
       child: InkWell(
-        onTap: () => showProjectChatDrawer(context, project),
+        onTap: () => showProjectChatDrawer(context, project, ref: ref),
         borderRadius: BorderRadius.circular(10),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
           decoration: BoxDecoration(
             color: unreadCount > 0
                 ? AppColors.primary.withValues(alpha: 0.15)
-                : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.withValues(alpha: 0.08)),
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF1F5F9)),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: unreadCount > 0
                   ? AppColors.primary.withValues(alpha: 0.35)
-                  : (isDark ? Colors.white10 : Colors.black12),
+                  : (isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
             ),
           ),
           child: Row(
@@ -1377,15 +1461,16 @@ class _ProjectChatButton extends ConsumerWidget {
             children: [
               Icon(
                 LucideIcons.messageSquare,
-                size: 15,
+                size: 13.5,
                 color: unreadCount > 0
                     ? AppColors.primary
-                    : (isDark ? Colors.white70 : Colors.black87),
+                    : (isDark ? Colors.white70 : const Color(0xFF475569)),
               ),
               if (unreadCount > 0) ...[
                 const SizedBox(width: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
                     color: AppColors.primary,
                     borderRadius: BorderRadius.circular(8),
@@ -1428,15 +1513,16 @@ class _ProjectCardMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      icon: Icon(
-        LucideIcons.moreVertical,
-        size: 16,
-        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      elevation: 6,
-      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+    final List<ApexMenuItem<String>> items = [
+      const ApexMenuItem(value: 'view', icon: LucideIcons.eye, label: 'View Details'),
+      const ApexMenuItem(value: 'edit', icon: LucideIcons.edit2, label: 'Edit Project'),
+      const ApexMenuItem(value: 'tasks', icon: LucideIcons.checkSquare, label: 'Manage Tasks'),
+      const ApexMenuItem(value: 'members', icon: LucideIcons.users, label: 'Team Members'),
+      const ApexMenuItem(value: 'delete', icon: LucideIcons.trash2, label: 'Delete Project', isDestructive: true),
+    ];
+
+    return ApexActionMenu<String>(
+      items: items,
       onSelected: (val) {
         switch (val) {
           case 'view':
@@ -1451,455 +1537,23 @@ class _ProjectCardMenu extends StatelessWidget {
           case 'members':
             context.push('/admin/projects/${project.id}?tab=members');
             break;
-          case 'archive':
-            onArchive();
-            break;
           case 'delete':
             onDelete();
             break;
         }
       },
-      itemBuilder: (ctx) => [
-        _menuItem('view', LucideIcons.eye, 'View Details'),
-        _menuItem('edit', LucideIcons.edit2, 'Edit Project'),
-        _menuItem('tasks', LucideIcons.checkSquare, 'Manage Tasks'),
-        _menuItem('members', LucideIcons.users, 'Team Members'),
-        const PopupMenuDivider(height: 1),
-        _menuItem(
-          'archive',
-          project.isArchived ? LucideIcons.archiveRestore : LucideIcons.archive,
-          project.isArchived ? 'Unarchive Project' : 'Archive Project',
+      child: Padding(
+        padding: const EdgeInsets.all(4.0),
+        child: Icon(
+          LucideIcons.moreVertical,
+          size: 16,
+          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
         ),
-        _menuItem('delete', LucideIcons.trash2, 'Delete Project', isDestructive: true),
-      ],
-    );
-  }
-
-  PopupMenuItem<String> _menuItem(
-    String value,
-    IconData icon,
-    String label, {
-    bool isDestructive = false,
-  }) {
-    return PopupMenuItem(
-      value: value,
-      height: 38,
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            size: 15,
-            color: isDestructive ? AppColors.error : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: isDestructive ? AppColors.error : null,
-            ),
-          ),
-        ],
       ),
     );
   }
 }
 
-// =============================================================
-// Add / Edit Project Dialog (Sectioned)
-// =============================================================
-class _ProjectAddEditDialog extends StatefulWidget {
-  final bool isDark;
-  final ProjectModel? existing;
-  final List<EmployeeModel> employees;
-  final Future<void> Function(ProjectModel p) onSave;
-
-  const _ProjectAddEditDialog({
-    required this.isDark,
-    this.existing,
-    required this.employees,
-    required this.onSave,
-  });
-
-  @override
-  State<_ProjectAddEditDialog> createState() => _ProjectAddEditDialogState();
-}
-
-class _ProjectAddEditDialogState extends State<_ProjectAddEditDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late TextEditingController _nameC;
-  late TextEditingController _clientC;
-  late TextEditingController _companyC;
-  late TextEditingController _budgetC;
-  late TextEditingController _descC;
-
-  String? _selectedManagerId;
-  String? _selectedManagerName;
-  late String _status;
-  late String _priority;
-  late DateTime _deadline;
-  bool _isSaving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final p = widget.existing;
-    _nameC = TextEditingController(text: p?.projectName ?? '');
-    _clientC = TextEditingController(text: p?.clientName ?? '');
-    _companyC = TextEditingController(text: p?.companyName ?? '');
-    _budgetC = TextEditingController(text: p != null ? p.budget.toStringAsFixed(0) : '');
-    _descC = TextEditingController(text: p?.description ?? '');
-
-    _selectedManagerId = p?.managerId;
-    _selectedManagerName = p?.manager;
-    _status = p?.status ?? 'Pending';
-    _priority = p?.priority ?? 'Medium';
-    _deadline = p?.deadline ?? DateTime.now().add(const Duration(days: 30));
-  }
-
-  @override
-  void dispose() {
-    _nameC.dispose();
-    _clientC.dispose();
-    _companyC.dispose();
-    _budgetC.dispose();
-    _descC.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = widget.isDark;
-    final isEdit = widget.existing != null;
-    final dateFmt = DateFormat('dd MMM yyyy');
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.all(24),
-      child: Container(
-        width: 560,
-        padding: const EdgeInsets.all(28),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E2D) : Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Modal Header
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        isEdit ? LucideIcons.edit2 : LucideIcons.folderPlus,
-                        color: AppColors.primary,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Text(
-                      isEdit ? 'Edit Project' : 'Create New Project',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(LucideIcons.x, size: 18),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-
-                // ── Section 1: Basic Information ──
-                _sectionTitle('Basic Information'),
-                const SizedBox(height: 10),
-                _field(_nameC, 'Project Name *', LucideIcons.folder, isDark, required: true),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _field(_clientC, 'Client Name *', LucideIcons.user, isDark, required: true)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _field(_companyC, 'Company Name *', LucideIcons.building, isDark, required: true)),
-                  ],
-                ),
-                const SizedBox(height: 20),
-
-                // ── Section 2: Project Management ──
-                _sectionTitle('Project Management'),
-                const SizedBox(height: 10),
-
-                // Real Employee Manager Dropdown
-                Builder(
-                  builder: (context) {
-                    final uniqueEmployees = <String, EmployeeModel>{};
-                    for (final e in widget.employees) {
-                      if (e.name.isNotEmpty) uniqueEmployees[e.name] = e;
-                    }
-                    final managerItems = uniqueEmployees.keys.toList();
-
-                    if (_selectedManagerName != null &&
-                        _selectedManagerName!.isNotEmpty &&
-                        !uniqueEmployees.containsKey(_selectedManagerName)) {
-                      managerItems.insert(0, _selectedManagerName!);
-                    }
-
-                    final effectiveValue = (_selectedManagerName != null &&
-                            _selectedManagerName!.isNotEmpty &&
-                            managerItems.contains(_selectedManagerName))
-                        ? _selectedManagerName
-                        : (managerItems.isNotEmpty ? managerItems.first : null);
-
-                    return CustomOverlayDropdown<String>(
-                      label: 'Project Manager *',
-                      value: effectiveValue,
-                      items: managerItems,
-                      itemLabel: (v) {
-                        if (v == _selectedManagerName && !uniqueEmployees.containsKey(v)) {
-                          return '$v (Current)';
-                        }
-                        final e = uniqueEmployees[v];
-                        if (e != null) {
-                          return '${e.name} (${e.designation.isNotEmpty ? e.designation : e.role})';
-                        }
-                        return v;
-                      },
-                      prefixIcon: LucideIcons.userCheck,
-                      isDark: isDark,
-                      onChanged: (v) {
-                        final emp = uniqueEmployees[v];
-                        setState(() {
-                          _selectedManagerName = v;
-                          if (emp != null) {
-                            _selectedManagerId = emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
-                          }
-                        });
-                      },
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(
-                        _budgetC,
-                        'Budget (₹) *',
-                        LucideIcons.indianRupee,
-                        isDark,
-                        keyboardType: TextInputType.number,
-                        required: true,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _deadline,
-                            firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                            lastDate: DateTime.now().add(const Duration(days: 3650)),
-                          );
-                          if (picked != null) {
-                            setState(() => _deadline = picked);
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade300,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(LucideIcons.calendar, size: 18, color: AppColors.primary),
-                              const SizedBox(width: 10),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Deadline *', style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500)),
-                                  const SizedBox(height: 2),
-                                  Text(dateFmt.format(_deadline), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-
-                // ── Section 3: Description ──
-                _sectionTitle('Description'),
-                const SizedBox(height: 10),
-                _field(_descC, 'Project Description & Objectives', LucideIcons.fileText, isDark, multiLine: true),
-                const SizedBox(height: 28),
-
-                // Modal Actions
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isSaving ? null : _submit,
-                        icon: _isSaving
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Icon(LucideIcons.save, size: 18),
-                        label: Text(
-                          isEdit ? 'Save Changes' : 'Create Project',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          elevation: 0,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _isSaving = true);
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-
-    try {
-      final project = ProjectModel(
-        id: widget.existing?.id ?? '',
-        projectName: _nameC.text.trim(),
-        clientName: _clientC.text.trim(),
-        companyName: _companyC.text.trim(),
-        managerId: _selectedManagerId,
-        manager: _selectedManagerName ?? 'Unassigned',
-        budget: double.tryParse(_budgetC.text.replaceAll(',', '')) ?? 0.0,
-        startDate: widget.existing?.startDate ?? DateTime.now(),
-        deadline: _deadline,
-        status: _status,
-        priority: _priority,
-        description: _descC.text.trim(),
-        progress: widget.existing?.progress ?? 0.0,
-        createdAt: widget.existing?.createdAt ?? DateTime.now(),
-      );
-
-      await widget.onSave(project);
-      navigator.pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(widget.existing == null ? 'Project created successfully' : 'Project updated successfully'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
-      );
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
-
-  Widget _sectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontWeight: FontWeight.w700,
-        fontSize: 13,
-        color: AppColors.primary,
-        letterSpacing: 0.3,
-      ),
-    );
-  }
-
-  Widget _field(
-    TextEditingController controller,
-    String label,
-    IconData icon,
-    bool isDark, {
-    bool required = false,
-    bool multiLine = false,
-    TextInputType? keyboardType,
-  }) {
-    return TextFormField(
-      controller: controller,
-      maxLines: multiLine ? 3 : 1,
-      keyboardType: keyboardType,
-      style: const TextStyle(fontSize: 13.5),
-      validator: required
-          ? (v) => (v == null || v.trim().isEmpty) ? 'Required field' : null
-          : null,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 18),
-        filled: true,
-        fillColor: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.shade50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade300),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade300),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      ),
-    );
-  }
-}
-
-// =============================================================
-// Premium Glass-Style New Project Button =======================
-// =============================================================
 
 class _GlassNewProjectButton extends StatefulWidget {
   final VoidCallback onPressed;
@@ -1919,8 +1573,8 @@ class _GlassNewProjectButtonState extends State<_GlassNewProjectButton> {
     const primaryColor = AppColors.primary;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTapDown: (_) => setState(() => _isPressed = true),
@@ -1938,8 +1592,8 @@ class _GlassNewProjectButtonState extends State<_GlassNewProjectButton> {
             color: primaryColor.withValues(alpha: _isHovered ? 0.18 : 0.10),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: primaryColor.withValues(alpha: _isHovered ? 0.5 : 0.3),
-              width: 1.2,
+              color: primaryColor.withValues(alpha: _isHovered ? 0.45 : 0.28),
+              width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
@@ -2014,95 +1668,117 @@ class _ProjectSummaryCardState extends State<_ProjectSummaryCard> {
 
     return MouseRegion(
       onEnter: (_) {
-        if (isInteractive) setState(() => _isHovered = true);
+        if (isInteractive && mounted) setState(() => _isHovered = true);
       },
       onExit: (_) {
-        if (isInteractive) setState(() => _isHovered = false);
+        if (isInteractive && mounted) setState(() => _isHovered = false);
       },
       cursor: isInteractive ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         onTap: isInteractive ? widget.onTap : null,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, _isHovered ? -2 : 0, 0),
-          height: 68,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          transform: Matrix4.translationValues(0, _isHovered ? -1 : 0, 0),
+          height: 38,
           decoration: BoxDecoration(
             color: isSelected
-                ? color.withValues(alpha: isDark ? 0.20 : 0.08)
-                : (_isHovered
-                    ? (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white)
-                    : (isDark ? const Color(0xFF1E293B) : Colors.white)),
-            borderRadius: BorderRadius.circular(14),
+                ? color.withValues(alpha: isDark ? 0.12 : 0.04)
+                : (isDark ? const Color(0xFF1E293B) : Colors.white),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: isSelected
-                  ? color
-                  : (_isHovered
-                      ? color.withValues(alpha: 0.4)
-                      : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0))),
-              width: isSelected ? 1.5 : 1.0,
+                  ? color.withValues(alpha: isDark ? 0.55 : 0.38)
+                  : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+              width: 1.0,
             ),
             boxShadow: [
               if (isSelected)
                 BoxShadow(
-                  color: color.withValues(alpha: _isHovered ? 0.25 : 0.15),
-                  blurRadius: _isHovered ? 12 : 8,
-                  offset: Offset(0, _isHovered ? 4 : 2),
-                )
-              else if (_isHovered)
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+                  color: color.withValues(alpha: 0.05),
+                  blurRadius: 5,
+                  offset: const Offset(0, 1),
                 )
               else if (!isDark)
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
                 ),
             ],
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(widget.icon, color: color, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isSelected
-                        ? (isDark ? Colors.white : color)
-                        : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(widget.icon, color: color, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Text(
+                          widget.label,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.15,
+                            leadingDistribution: TextLeadingDistribution.even,
+                            color: isSelected
+                                ? (isDark ? Colors.white : color)
+                                : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: -4.5,
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 0.0,
+                              end: (_isHovered || isSelected) ? 1.0 : 0.0,
+                            ),
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, factor, _) => FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: factor,
+                              child: Container(
+                                height: 1.5,
+                                decoration: BoxDecoration(
+                                  color: isSelected ? color.withValues(alpha: 0.85) : const Color(0xFF3B82F6),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: 8),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: Text(
-                  widget.value,
-                  key: ValueKey(widget.value),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    color: isSelected ? color : (isDark ? Colors.white : Colors.black87),
+                const SizedBox(width: 6),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: Text(
+                    widget.value,
+                    key: ValueKey(widget.value),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                      height: 1.15,
+                      leadingDistribution: TextLeadingDistribution.even,
+                      color: isSelected ? color : (isDark ? Colors.white : Colors.black87),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2137,82 +1813,114 @@ class _ExpandableTotalBudgetCardState extends State<_ExpandableTotalBudgetCard> 
     final isDark = widget.isDark;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        if (mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted) setState(() => _isHovered = false);
+      },
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => setState(() => _isExpanded = !_isExpanded),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, _isHovered ? -2 : 0, 0),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          transform: Matrix4.translationValues(0, _isHovered && !_isExpanded ? -1 : 0, 0),
           decoration: BoxDecoration(
-            color: _isHovered
-                ? (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white)
-                : (isDark ? const Color(0xFF1E293B) : Colors.white),
-            borderRadius: BorderRadius.circular(14),
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(_isExpanded ? 16 : 999),
             border: Border.all(
-              color: _isHovered
-                  ? color.withValues(alpha: 0.4)
-                  : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+              color: _isExpanded
+                  ? color.withValues(alpha: isDark ? 0.55 : 0.38)
+                  : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
               width: 1.0,
             ),
             boxShadow: [
-              if (_isHovered)
+              if (_isExpanded)
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+                  color: isDark ? Colors.black.withValues(alpha: 0.15) : color.withValues(alpha: 0.05),
+                  blurRadius: 6,
+                  offset: const Offset(0, 1.5),
                 )
               else if (!isDark)
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
                 ),
             ],
           ),
           child: AnimatedSize(
             duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
+            curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: _isExpanded ? 10 : 0,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ─── Header Row ───
                   SizedBox(
-                    height: 44,
+                    height: 38,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(LucideIcons.indianRupee, color: color, size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Total Budget',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                            fontWeight: FontWeight.w600,
+                        const Icon(LucideIcons.indianRupee, color: color, size: 16),
+                        const SizedBox(width: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Text(
+                                'Total Budget',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.15,
+                                  leadingDistribution: TextLeadingDistribution.even,
+                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: -4.5,
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween<double>(
+                                    begin: 0.0,
+                                    end: (_isHovered || _isExpanded) ? 1.0 : 0.0,
+                                  ),
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, factor, _) => FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: factor,
+                                    child: Container(
+                                      height: 1.5,
+                                      decoration: BoxDecoration(
+                                        color: _isExpanded ? color.withValues(alpha: 0.85) : const Color(0xFF3B82F6),
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const Spacer(),
                         AnimatedRotation(
                           turns: _isExpanded ? 0.5 : 0.0,
                           duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOut,
+                          curve: Curves.easeOutCubic,
                           child: Icon(
                             LucideIcons.chevronDown,
-                            size: 18,
+                            size: 16,
                             color: isDark ? Colors.white70 : Colors.grey.shade600,
                           ),
                         ),
@@ -2220,26 +1928,25 @@ class _ExpandableTotalBudgetCardState extends State<_ExpandableTotalBudgetCard> 
                     ),
                   ),
                   if (_isExpanded) ...[
-                    const SizedBox(height: 10),
                     Divider(
                       height: 1,
                       thickness: 1,
                       color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade100,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     Text(
                       'Total Budget',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w500,
                         color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
                       widget.formattedBudget,
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: color,
                       ),

@@ -17,6 +17,14 @@ class EmployeeSecurityModel {
   final String? passwordChangedBy;
   final DateTime? lastLoginAt;
   final DateTime createdAt;
+  final String? dob;
+  final String? about;
+  final String? joiningDate;
+  final String? profileImageUrl;
+  final List<String> skills;
+  final String? socialLinkedin;
+  final String? socialGithub;
+  final String? socialInstagram;
 
   EmployeeSecurityModel({
     required this.id,
@@ -31,9 +39,25 @@ class EmployeeSecurityModel {
     this.passwordChangedBy,
     this.lastLoginAt,
     required this.createdAt,
+    this.dob,
+    this.about,
+    this.joiningDate,
+    this.profileImageUrl,
+    this.skills = const [],
+    this.socialLinkedin,
+    this.socialGithub,
+    this.socialInstagram,
   });
 
   factory EmployeeSecurityModel.fromJson(Map<String, dynamic> json) {
+    List<String> parsedSkills = [];
+    if (json['skills'] != null) {
+      if (json['skills'] is List) {
+        parsedSkills = (json['skills'] as List).map((e) => e.toString()).toList();
+      } else if (json['skills'] is String && (json['skills'] as String).isNotEmpty) {
+        parsedSkills = (json['skills'] as String).split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+      }
+    }
     return EmployeeSecurityModel(
       id: json['id'] ?? 0,
       employeeId: json['employee_id'] ?? '',
@@ -53,6 +77,14 @@ class EmployeeSecurityModel {
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'])
           : DateTime.now(),
+      dob: json['dob'] ?? json['date_of_birth'] ?? json['dateOfBirth'],
+      about: json['about'],
+      joiningDate: json['joining_date'] ?? json['joiningDate'],
+      profileImageUrl: json['profile_image_url'] ?? json['profileImageUrl'],
+      skills: parsedSkills,
+      socialLinkedin: json['social_linkedin'] ?? json['socialLinkedin'],
+      socialGithub: json['social_github'] ?? json['socialGithub'],
+      socialInstagram: json['social_instagram'] ?? json['socialInstagram'],
     );
   }
 }

@@ -27,10 +27,12 @@ dependencies:
   path: ^1.9.0
   csv: ^8.0.0
   table_calendar: ^3.2.0
-  file_picker: ^11.0.2  # <-- Yahan rehne dein
+  file_picker: ^13.1.0
 
   url_launcher: any
   shared_preferences: ^2.5.5
+  crypto: ^3.0.6
+  pointycastle: ^3.9.1
   http: ^1.6.0
   font_awesome_flutter: ^11.0.0
   uuid: ^4.6.0

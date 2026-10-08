@@ -161,7 +161,6 @@ class _ApplicationInformationSettingsTabState
     final helpAsync = ref.watch(helpCenterNotifierProvider);
     final suppAsync = ref.watch(supportSettingsNotifierProvider);
     final fbAsync = ref.watch(feedbackSettingsNotifierProvider);
-    final visAsync = ref.watch(visibilitySettingsNotifierProvider);
 
     return cpAsync.when(
       data: (cp) => aboutAsync.when(
@@ -361,7 +360,7 @@ class _ApplicationInformationSettingsTabState
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14),
             ),
-            const Spacer(),
+            const SizedBox(height: 32),
             const Text(
               "© 2026 ApexDesk Technologies. All rights reserved.",
               style: TextStyle(
@@ -1043,8 +1042,8 @@ class _HoverCardContainerState extends State<_HoverCardContainer> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         curve: Curves.easeInOut,

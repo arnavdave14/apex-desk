@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:intl/intl.dart';
 import '../theme/app_colors.dart';
 import '../animations/hover_scale_wrapper.dart';
 import '../providers/profile_provider.dart';
@@ -13,6 +12,7 @@ import '../providers/notification_provider.dart';
 import '../providers/employee_ui_provider.dart';
 import '../providers/impersonation_provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/api_config.dart';
 import 'notifications/notification_drawer.dart';
 import 'dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import 'package:project_office/utils/workspace_utils.dart';
@@ -35,50 +35,50 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
   late AnimationController _notifPanelCtrl;
   late Animation<double> _notifPanelAnim;
 
-  final List<Map<String, dynamic>> _menuItems = [
-    {
-      'title': 'Dashboard',
-      'icon': LucideIcons.layoutDashboard,
-      'route': '/employee',
-      'badge': null,
-    },
-    {
-      'title': 'My Leads',
-      'icon': LucideIcons.headset,
-      'route': '/employee/leads',
-      'badge': null,
-    },
-    {
-      'title': 'My Projects',
-      'icon': LucideIcons.briefcase,
-      'route': '/employee/projects',
-      'badge': null,
-    },
-    {
-      'title': 'My Tasks',
-      'icon': LucideIcons.checkSquare,
-      'route': '/employee/tasks',
-      'badge': null,
-    },
-    {
-      'title': 'Attendance',
-      'icon': LucideIcons.clock,
-      'route': '/employee/attendance',
-      'badge': null,
-    },
-    {
-      'title': 'Apply Leave',
-      'icon': LucideIcons.calendarOff,
-      'route': '/employee/leave',
-      'badge': null,
-    },
-    {
-      'title': 'Salary',
-      'icon': LucideIcons.banknote,
-      'route': '/employee/salary',
-      'badge': null,
-    },
-  ];
+  List<Map<String, dynamic>> get _menuItems => [
+        {
+          'title': 'Dashboard',
+          'icon': LucideIcons.layoutDashboard,
+          'route': '/employee',
+          'badge': null,
+        },
+        {
+          'title': 'My Leads',
+          'icon': LucideIcons.headset,
+          'route': '/employee/leads',
+          'badge': null,
+        },
+        {
+          'title': 'My Projects',
+          'icon': LucideIcons.briefcase,
+          'route': '/employee/projects',
+          'badge': null,
+        },
+        {
+          'title': 'Attendance',
+          'icon': LucideIcons.clock,
+          'route': '/employee/attendance',
+          'badge': null,
+        },
+        {
+          'title': 'Apply Leave',
+          'icon': LucideIcons.calendarOff,
+          'route': '/employee/leave',
+          'badge': null,
+        },
+        {
+          'title': 'Salary',
+          'icon': LucideIcons.banknote,
+          'route': '/employee/salary',
+          'badge': null,
+        },
+        {
+          'title': 'Notifications',
+          'icon': LucideIcons.bell,
+          'route': '/employee/notifications',
+          'badge': null,
+        },
+      ];
 
   @override
   void initState() {
@@ -102,7 +102,11 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(currentUserProvider.notifier).fetchCurrentUser();
+      // Use silent:true so this startup fetch does NOT transition the provider
+      // to AsyncValue.loading() and does NOT overwrite a mock employee user
+      // that may have been set by startImpersonation() just before the shell
+      // was mounted.  The 3-second auto-sync timer will keep the user in sync.
+      ref.read(currentUserProvider.notifier).fetchCurrentUser(silent: true);
     });
   }
 
@@ -116,8 +120,7 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
   bool _handleGlobalKey(KeyEvent event) {
     if (event is KeyDownEvent) {
-      final isControlOrCmd =
-          HardwareKeyboard.instance.isControlPressed ||
+      final isControlOrCmd = HardwareKeyboard.instance.isControlPressed ||
           HardwareKeyboard.instance.isMetaPressed;
 
       if (event.logicalKey == LogicalKeyboardKey.escape && _notifPanelOpen) {
@@ -186,7 +189,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
             : profile.name);
 
     final cleanName = dynamicName.trim();
-    final nameWords = cleanName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final nameWords =
+        cleanName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final initials = nameWords.isEmpty
         ? 'E'
         : (nameWords.length == 1
@@ -196,9 +200,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     final isSidebarExpanded = !uiPrefs.collapsedSidebar;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
       body: Stack(
         children: [
           Row(
@@ -208,28 +211,45 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                 (() {
                   final currentRoute = GoRouterState.of(context).uri.toString();
                   final activeIndex = _menuItems.indexWhere((item) {
-                    return currentRoute == item['route'] ||
-                        (item['route'] == '/employee' &&
-                            (currentRoute == '/employee' ||
-                                currentRoute == '/employee/dashboard'));
+                    final route = item['route'] as String;
+                    if (route == '/employee') {
+                      return currentRoute == '/employee' ||
+                          currentRoute == '/employee/' ||
+                          currentRoute == '/employee/dashboard';
+                    }
+                    return currentRoute == route ||
+                        currentRoute.startsWith('$route/') ||
+                        currentRoute.startsWith('$route?');
                   });
 
+                  final unreadNotifCount =
+                      notifications.where((n) => !n.isRead).length;
+
                   final items = _menuItems.map((item) {
+                    final isNotif = item['route'] == '/employee/notifications';
                     return SidebarNavigationItem(
                       title: item['title'] as String,
                       icon: item['icon'] as IconData,
                       route: item['route'] as String,
+                      badgeCount: isNotif
+                          ? (unreadNotifCount > 0 ? unreadNotifCount : null)
+                          : (item['badge'] as int?),
                     );
                   }).toList();
 
                   return SidebarContainer(
                     isCollapsed: !isSidebarExpanded,
                     isDark: isDark,
-                    isDashboardPage: currentRoute == '/employee' || currentRoute == '/employee/',
-                    companyName: companySettings.companyName.isEmpty ? 'ApexDesk' : companySettings.companyName,
+                    isDashboardPage: currentRoute == '/employee' ||
+                        currentRoute == '/employee/',
+                    companyName: companySettings.companyName.isEmpty
+                        ? 'ApexDesk'
+                        : companySettings.companyName,
                     companyTagline: 'Employee Workspace',
                     logoUrl: companySettings.companyLogoUrl,
-                    onToggle: () => ref.read(employeeUiProvider.notifier).toggleCollapsedSidebar(),
+                    onToggle: () => ref
+                        .read(employeeUiProvider.notifier)
+                        .toggleCollapsedSidebar(),
                     items: items,
                     activeIndex: activeIndex,
                     onLogoutTap: () async {
@@ -237,7 +257,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                         context: context,
                         builder: (ctx) => AlertDialog(
                           title: const Text("Logout"),
-                          content: const Text("Are you sure you want to logout?"),
+                          content:
+                              const Text("Are you sure you want to logout?"),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.of(ctx).pop(false),
@@ -245,7 +266,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                             ),
                             FilledButton(
                               onPressed: () => Navigator.of(ctx).pop(true),
-                              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.error),
                               child: const Text("Logout"),
                             ),
                           ],
@@ -273,10 +295,6 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   },
                   child: Column(
                     children: [
-                      // ─── IMPERSONATION BANNER ──────────────────────
-                      if (impersonation.isImpersonating)
-                        _buildImpersonationBanner(context, impersonation),
-
                       // ─── TOP BAR ──────────────────────────────────
                       _buildTopBar(
                         context,
@@ -287,6 +305,7 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                         profile,
                         notifications,
                         uiPrefs,
+                        impersonation,
                       ),
 
                       // ─── CONTENT ───
@@ -370,79 +389,114 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     );
   }
 
-  // ─── IMPERSONATION BANNER ──────────────────────────────────────────────────
-  Widget _buildImpersonationBanner(BuildContext context, ImpersonationState impersonation) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      margin: const EdgeInsets.only(top: 12, right: 12, bottom: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7), // Light amber
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF59E0B)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+  // ─── COMPACT IMPERSONATION CAPSULE ──────────────────────────────────────────
+  Widget _buildCompactImpersonationCapsule(
+    BuildContext context,
+    ImpersonationState impersonation,
+    bool isDark,
+  ) {
+    final employeeName = impersonation.impersonatedEmployeeName ?? 'Employee';
+    final employeeId = impersonation.impersonatedEmployeeId;
+    final idText =
+        (employeeId != null && employeeId.isNotEmpty) ? ' ($employeeId)' : '';
+
+    return Tooltip(
+      message: 'Admin privileges are restricted in this mode.',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : const Color(0xFFE2E8F0),
+            width: 1.0,
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF59E0B),
-              borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
             ),
-            child: const Icon(LucideIcons.shieldAlert, color: Colors.white, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  "ADMINISTRATOR IMPERSONATION MODE",
-                  style: TextStyle(
-                    color: Color(0xFFB45309),
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Subtle Amber Dot Indicator
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF59E0B),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            // Text
+            Flexible(
+              child: Text(
+                'Viewing as: $employeeName$idText',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? const Color(0xFFE2E8F0)
+                      : const Color(0xFF334155),
+                  letterSpacing: -0.1,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Minimal Ghost Exit Button
+            InkWell(
+              onTap: () => ref
+                  .read(impersonationProvider.notifier)
+                  .exitImpersonation(context),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE2E8F0).withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.15)
+                        : const Color(0xFFCBD5E1),
+                    width: 0.8,
                   ),
                 ),
-                RichText(
-                  text: TextSpan(
-                    style: const TextStyle(color: Color(0xFF78350F), fontSize: 13),
-                    children: [
-                      const TextSpan(text: "You are currently viewing this portal as "),
-                      TextSpan(
-                        text: "${impersonation.impersonatedEmployeeName ?? 'Employee'} (${impersonation.impersonatedEmployeeId ?? ''})",
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Exit',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            isDark ? Colors.white70 : const Color(0xFF475569),
                       ),
-                      const TextSpan(text: ". Admin privileges are restricted in this mode."),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 3),
+                    Icon(
+                      LucideIcons.x,
+                      size: 11,
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          ElevatedButton.icon(
-            onPressed: () => ref.read(impersonationProvider.notifier).exitImpersonation(context),
-            icon: const Icon(LucideIcons.logOut, size: 15),
-            label: const Text("Exit Employee View", style: TextStyle(fontWeight: FontWeight.bold)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0F172A),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              elevation: 2,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -457,88 +511,84 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     ProfileData profile,
     List<AppNotification> notifications,
     EmployeeUiPrefs uiPrefs,
+    ImpersonationState impersonation,
   ) {
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
     return Container(
-      margin: isDesktop
-          ? const EdgeInsets.only(top: 12, right: 12)
-          : EdgeInsets.zero,
+      margin: EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
         color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: isDesktop
-            ? const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-              )
-            : BorderRadius.zero,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.06),
+            width: 1,
+          ),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
       child: Row(
         children: [
           if (isDesktop) ...[
-            StreamBuilder<DateTime>(
-              stream: Stream.periodic(
-                const Duration(seconds: 1),
-                (_) => DateTime.now(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: (isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.06),
+                ),
               ),
-              builder: (context, snapshot) {
-                final now = snapshot.data ?? DateTime.now();
-                final greeting = now.hour < 12
-                    ? 'Good Morning'
-                    : now.hour < 17
-                    ? 'Good Afternoon'
-                    : 'Good Evening';
-                final dateStr = DateFormat(
-                  'EEEE, dd MMMM yyyy • hh:mm a',
-                ).format(now);
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '$greeting, ${displayName.isNotEmpty ? displayName.split(" ").first : "Employee"} 👋',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.textPrimaryLight,
-                      ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.user,
+                    size: 14,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Employee Panel',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color:
+                          isDark ? Colors.white70 : AppColors.textPrimaryLight,
+                      letterSpacing: -0.2,
                     ),
-                    Text(
-                      dateStr,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
-                    ),
-                  ],
-                );
-              },
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 20),
+            const SizedBox(width: 16),
           ],
           const Spacer(),
-          const SizedBox(width: 12),
+          if (impersonation.isImpersonating) ...[
+            _buildCompactImpersonationCapsule(
+              context,
+              impersonation,
+              isDark,
+            ),
+            const SizedBox(width: 12),
+          ],
           _topBarIconBtn(
             isDark ? LucideIcons.sun : LucideIcons.moon,
             isDark ? Colors.amber : AppColors.primary,
             isDark,
             () {
               final cur = ref.read(themeModeProvider);
-              ref
-                  .read(themeModeProvider.notifier)
-                  .setThemeMode(
+              ref.read(themeModeProvider.notifier).setThemeMode(
                     cur == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
                   );
             },
@@ -547,9 +597,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           const SizedBox(width: 8),
           Builder(
             builder: (context) {
-              final unreadNotifCount = notifications
-                  .where((n) => !n.isRead)
-                  .length;
+              final unreadNotifCount =
+                  notifications.where((n) => !n.isRead).length;
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -619,8 +668,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   color: _settingsPanelOpen
                       ? AppColors.primary
                       : (isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.grey.withValues(alpha: 0.08)),
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.grey.withValues(alpha: 0.08)),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
@@ -658,13 +707,22 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                     child: CircleAvatar(
                       radius: 16,
                       backgroundColor: AppColors.primary,
-                      backgroundImage: profile.imageBytes != null
-                          ? MemoryImage(profile.imageBytes!)
-                          : profile.imagePath != null
-                          ? FileImage(File(profile.imagePath!)) as ImageProvider
-                          : null,
-                      child:
-                          profile.imageBytes == null &&
+                      backgroundImage: currentUser?.profileImageUrl != null &&
+                              currentUser!.profileImageUrl!.isNotEmpty
+                          ? NetworkImage(
+                              currentUser.profileImageUrl!.startsWith('http')
+                                  ? currentUser.profileImageUrl!
+                                  : '${ApiConfig.baseUrl}${currentUser.profileImageUrl!}',
+                            )
+                          : profile.imageBytes != null
+                              ? MemoryImage(profile.imageBytes!)
+                              : profile.imagePath != null
+                                  ? FileImage(File(profile.imagePath!))
+                                      as ImageProvider
+                                  : null,
+                      child: (currentUser?.profileImageUrl == null ||
+                                  currentUser!.profileImageUrl!.isEmpty) &&
+                              profile.imageBytes == null &&
                               profile.imagePath == null
                           ? Text(
                               initials,
@@ -684,9 +742,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.textPrimaryLight,
+                        color:
+                            isDark ? Colors.white : AppColors.textPrimaryLight,
                       ),
                     ),
                   ],
@@ -934,7 +991,6 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                               context.go('/employee/leave');
                             },
                           ),
-
                           _quickActionBtn(
                             context,
                             isDark,
@@ -1042,14 +1098,14 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           color: isSelected
               ? AppColors.primary.withValues(alpha: 0.1)
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : Colors.grey.withValues(alpha: 0.05)),
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.grey.withValues(alpha: 0.05)),
           border: Border.all(
             color: isSelected
                 ? AppColors.primary
                 : (isDark
-                      ? Colors.white12
-                      : Colors.grey.withValues(alpha: 0.2)),
+                    ? Colors.white12
+                    : Colors.grey.withValues(alpha: 0.2)),
           ),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -1061,8 +1117,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
               color: isSelected
                   ? AppColors.primary
                   : (isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight),
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1074,8 +1130,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   color: isSelected
                       ? AppColors.primary
                       : (isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight),
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight),
                 ),
               ),
             ),
@@ -1112,14 +1168,14 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           color: isSelected
               ? AppColors.secondary.withValues(alpha: 0.1)
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : Colors.grey.withValues(alpha: 0.05)),
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.grey.withValues(alpha: 0.05)),
           border: Border.all(
             color: isSelected
                 ? AppColors.secondary
                 : (isDark
-                      ? Colors.white12
-                      : Colors.grey.withValues(alpha: 0.2)),
+                    ? Colors.white12
+                    : Colors.grey.withValues(alpha: 0.2)),
           ),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -1131,8 +1187,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
               color: isSelected
                   ? AppColors.secondary
                   : (isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight),
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1144,8 +1200,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   color: isSelected
                       ? AppColors.secondary
                       : (isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight),
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight),
                 ),
               ),
             ),
@@ -1182,14 +1238,14 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           color: isSelected
               ? AppColors.accent.withValues(alpha: 0.1)
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : Colors.grey.withValues(alpha: 0.05)),
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.grey.withValues(alpha: 0.05)),
           border: Border.all(
             color: isSelected
                 ? AppColors.accent
                 : (isDark
-                      ? Colors.white12
-                      : Colors.grey.withValues(alpha: 0.2)),
+                    ? Colors.white12
+                    : Colors.grey.withValues(alpha: 0.2)),
           ),
           borderRadius: BorderRadius.circular(10),
         ),
@@ -1201,8 +1257,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
               color: isSelected
                   ? AppColors.accent
                   : (isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight),
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1214,8 +1270,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   color: isSelected
                       ? AppColors.accent
                       : (isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight),
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight),
                 ),
               ),
             ),
@@ -1380,22 +1436,30 @@ class _EmployeeSidebarItemState extends State<_EmployeeSidebarItem> {
     final iconColor = widget.isSelected
         ? Colors.white
         : (widget.isDark
-              ? AppColors.textSecondaryDark
-              : AppColors.textSecondaryLight);
+            ? AppColors.textSecondaryDark
+            : AppColors.textSecondaryLight);
 
     final textColor = widget.isSelected
         ? Colors.white
         : (widget.isDark
-              ? AppColors.textSecondaryDark
-              : AppColors.textSecondaryLight);
+            ? AppColors.textSecondaryDark
+            : AppColors.textSecondaryLight);
 
     return Tooltip(
       message: !widget.isSidebarExpanded ? title : '',
       preferBelow: false,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+        onEnter: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = true);
+          });
+        },
+        onExit: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = false);
+          });
+        },
         child: Listener(
           onPointerDown: (_) {
             if (mounted) setState(() => _isPressed = true);
@@ -1417,8 +1481,8 @@ class _EmployeeSidebarItemState extends State<_EmployeeSidebarItem> {
               decoration: BoxDecoration(
                 color: _isHovered && !widget.isSelected
                     ? (widget.isDark
-                          ? Colors.white.withValues(alpha: 0.05)
-                          : Colors.black.withValues(alpha: 0.05))
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : Colors.black.withValues(alpha: 0.05))
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -1430,8 +1494,9 @@ class _EmployeeSidebarItemState extends State<_EmployeeSidebarItem> {
                   onTap: widget.onTap,
                   hoverColor: Colors.transparent,
                   focusColor: Colors.transparent,
-                  splashColor: AppColors.primary.withValues(alpha: 0.15),
-                  highlightColor: AppColors.primary.withValues(alpha: 0.05),
+                  splashFactory: NoSplash.splashFactory,
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: widget.isSidebarExpanded ? 12 : 6,

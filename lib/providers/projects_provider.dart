@@ -9,6 +9,10 @@ import '../models/project_task_model.dart';
 import '../services/project_service.dart';
 import 'notification_provider.dart';
 import 'profile_provider.dart';
+import 'auth_provider.dart';
+import 'project_task_provider.dart';
+
+import 'impersonation_provider.dart';
 
 // ─── Service Provider ─────────────────────────────────────────
 final projectServiceProvider = Provider<ProjectService>((ref) => ProjectService());
@@ -28,25 +32,115 @@ final dynamicProjectsProvider = Provider<List<ProjectModel>>((ref) {
 // ─── Employee Filtered Projects Provider ───────────────────────
 final employeeProjectsProvider = Provider<List<ProjectModel>>((ref) {
   final projects = ref.watch(projectsProvider);
+  final currentUser = ref.watch(currentUserProvider).asData?.value;
   final userProfile = ref.watch(profileProvider);
-  final myId = (userProfile.name.isNotEmpty) ? userProfile.name : '';
+  final impersonation = ref.watch(impersonationProvider);
 
-  if (myId.isEmpty) return projects;
+  // Admins see all projects ONLY when NOT impersonating a specific employee
+  if (!impersonation.isImpersonating && currentUser != null && (currentUser.role.toUpperCase() == 'ADMIN')) {
+    return projects;
+  }
+
+  final empName = impersonation.isImpersonating
+      ? (impersonation.impersonatedEmployeeName?.trim() ?? '')
+      : ((currentUser?.name.isNotEmpty == true)
+          ? currentUser!.name.trim()
+          : userProfile.name.trim());
+
+  final empId = impersonation.isImpersonating
+      ? (impersonation.impersonatedEmployeeId?.trim() ?? empName)
+      : ((currentUser?.employeeId?.isNotEmpty == true)
+          ? currentUser!.employeeId!.trim()
+          : (userProfile.employeeId.trim().isNotEmpty ? userProfile.employeeId.trim() : empName));
+
+  if (empId.isEmpty && empName.isEmpty) {
+    return const <ProjectModel>[];
+  }
+
+  final allTasks = ref.watch(projectTasksProvider);
+  final eNameLower = empName.toLowerCase();
+  final eIdLower = empId.toLowerCase();
 
   final matched = projects.where((p) {
-    if (p.manager.toLowerCase().contains(myId.toLowerCase()) ||
-        myId.toLowerCase().contains(p.manager.toLowerCase())) {
+    // 1. Check Project Manager relationship (by ID or exact name)
+    if (eIdLower.isNotEmpty && p.managerId != null && p.managerId!.toLowerCase() == eIdLower) {
       return true;
     }
-    if (p.teamMembers.any((m) =>
-        m.toLowerCase().contains(myId.toLowerCase()) ||
-        myId.toLowerCase().contains(m.toLowerCase()))) {
+    if (eNameLower.isNotEmpty && p.manager.toLowerCase() == eNameLower) {
       return true;
     }
+
+    // 2. Check Project Members relationship (by ID or name)
+    if (p.members.isNotEmpty) {
+      final isMember = p.members.any((m) {
+        final mId = m.employeeId.toLowerCase().trim();
+        final mName = m.employeeName.toLowerCase().trim();
+        return (eIdLower.isNotEmpty && mId == eIdLower) ||
+            (eNameLower.isNotEmpty && mName == eNameLower) ||
+            (eNameLower.isNotEmpty && (mName.contains(eNameLower) || eNameLower.contains(mName)));
+      });
+      if (isMember) return true;
+    }
+
+    // Fallback for teamMembers string array
+    if (p.teamMembers.isNotEmpty && eNameLower.isNotEmpty) {
+      if (p.teamMembers.any((m) {
+        final mLower = m.toLowerCase().trim();
+        return mLower == eNameLower || mLower == eIdLower;
+      })) {
+        return true;
+      }
+    }
+
+    // 3. Check Task Assignment relationship (both ID and name)
+    final hasAssignedTask = allTasks.any((t) {
+      if (t.projectId != p.id) return false;
+      final assignedTo = t.assignedTo.toLowerCase().trim();
+      final assignedName = t.assignedEmployeeName?.toLowerCase().trim() ?? '';
+      if (eIdLower.isNotEmpty && (assignedTo == eIdLower || assignedName == eIdLower)) {
+        return true;
+      }
+      if (eNameLower.isNotEmpty &&
+          (assignedTo == eNameLower ||
+           assignedName == eNameLower ||
+           assignedName.contains(eNameLower) ||
+           assignedTo.contains(eNameLower))) {
+        return true;
+      }
+      return false;
+    });
+    if (hasAssignedTask) return true;
+
     return false;
   }).toList();
 
-  return matched.isEmpty ? projects : matched;
+  return matched;
+});
+
+// ─── Role-Based Budget Visibility Provider ─────────────────────
+final canViewProjectBudgetProvider = Provider.family<bool, ProjectModel>((ref, project) {
+  final currentUser = ref.watch(currentUserProvider).asData?.value;
+  if (currentUser != null && currentUser.role.toUpperCase() == 'ADMIN') {
+    return true;
+  }
+
+  final userProfile = ref.watch(profileProvider);
+  final empId = (currentUser?.employeeId?.isNotEmpty == true)
+      ? currentUser!.employeeId!.trim()
+      : userProfile.employeeId.trim();
+  final empName = (currentUser?.name.isNotEmpty == true)
+      ? currentUser!.name.trim()
+      : userProfile.name.trim();
+
+  // Project manager is authorized to see budget
+  if (empId.isNotEmpty && project.managerId != null && project.managerId == empId) {
+    return true;
+  }
+  if (empName.isNotEmpty && project.manager.toLowerCase() == empName.toLowerCase()) {
+    return true;
+  }
+
+  return false;
 });
 
 // ─── Projects Notifier ─────────────────────────────────────────
@@ -138,9 +232,31 @@ class ProjectsNotifier extends StateNotifier<List<ProjectModel>> {
   Future<void> addMember(String projectId, String employeeId, String employeeName, {String role = 'Member'}) async {
     final newMember = await _service.addProjectMember(projectId, employeeId, employeeName, role: role);
     if (newMember != null) {
+      final updated = await loadProjectDetail(projectId);
+      if (updated == null) {
+        state = state.map((p) {
+          if (p.id == projectId) {
+            final updatedMembers = [...p.members, newMember];
+            return p.copyWith(
+              members: updatedMembers,
+              memberCount: updatedMembers.length,
+              teamMembers: updatedMembers.map((m) => m.employeeName).toList(),
+            );
+          }
+          return p;
+        }).toList();
+      }
+      _notify('Added $employeeName to project', LucideIcons.userPlus);
+    }
+  }
+
+  Future<void> removeMember(String projectId, String employeeId) async {
+    await _service.removeProjectMember(projectId, employeeId);
+    final updated = await loadProjectDetail(projectId);
+    if (updated == null) {
       state = state.map((p) {
         if (p.id == projectId) {
-          final updatedMembers = [...p.members, newMember];
+          final updatedMembers = p.members.where((m) => m.employeeId != employeeId).toList();
           return p.copyWith(
             members: updatedMembers,
             memberCount: updatedMembers.length,
@@ -149,23 +265,7 @@ class ProjectsNotifier extends StateNotifier<List<ProjectModel>> {
         }
         return p;
       }).toList();
-      _notify('Added $employeeName to project', LucideIcons.userPlus);
     }
-  }
-
-  Future<void> removeMember(String projectId, String employeeId) async {
-    await _service.removeProjectMember(projectId, employeeId);
-    state = state.map((p) {
-      if (p.id == projectId) {
-        final updatedMembers = p.members.where((m) => m.employeeId != employeeId).toList();
-        return p.copyWith(
-          members: updatedMembers,
-          memberCount: updatedMembers.length,
-          teamMembers: updatedMembers.map((m) => m.employeeName).toList(),
-        );
-      }
-      return p;
-    }).toList();
   }
 
   // ── Tasks ──
@@ -204,7 +304,15 @@ class ProjectsNotifier extends StateNotifier<List<ProjectModel>> {
   Future<ProjectModel?> loadProjectDetail(String id) async {
     final detail = await _service.fetchProjectDetail(id);
     if (detail != null) {
-      state = state.map((p) => p.id == id ? detail : p).toList();
+      final index = state.indexWhere((p) => p.id == id);
+      if (index >= 0) {
+        state = [
+          for (int i = 0; i < state.length; i++)
+            if (i == index) detail else state[i]
+        ];
+      } else {
+        state = [detail, ...state];
+      }
     }
     return detail;
   }

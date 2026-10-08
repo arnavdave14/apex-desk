@@ -24,6 +24,11 @@ class UserModel {
   final String? socialLinkedin;
   final String? socialGithub;
   final String? socialInstagram;
+  final String? passwordUpdatedAt;
+  final String? passwordStatus;
+  final String? status;
+  final String? shiftType;
+  final double? targetHours;
 
   UserModel({
     required this.uid,
@@ -51,6 +56,11 @@ class UserModel {
     this.socialLinkedin,
     this.socialGithub,
     this.socialInstagram,
+    this.passwordUpdatedAt,
+    this.passwordStatus,
+    this.status = 'Active',
+    this.shiftType = 'FULL_TIME',
+    this.targetHours = 8.0,
   });
 
   String get firstName {
@@ -66,7 +76,8 @@ class UserModel {
   String get initials {
     final clean = name.trim();
     if (clean.isEmpty) return 'A';
-    final parts = clean.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts =
+        clean.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return 'A';
     if (parts.length == 1) return parts[0][0].toUpperCase();
     return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -111,16 +122,32 @@ class UserModel {
       attendanceAlerts: data['attendance_alerts'] ?? true,
       leaveAlerts: data['leave_alerts'] ?? true,
       lastLoginAt: data['last_login_at'],
-      dob: data['dob'],
+      dob: (data['dob'] ?? data['date_of_birth'] ?? data['dateOfBirth'])?.toString().trim().isNotEmpty == true
+          ? (data['dob'] ?? data['date_of_birth'] ?? data['dateOfBirth']).toString().trim()
+          : null,
       about: data['about'],
-      joiningDate: data['joining_date'] ?? data['joiningDate'],
+      joiningDate: (data['joining_date'] ?? data['joiningDate'] ?? data['created_at'])?.toString().trim().isNotEmpty == true
+          ? (data['joining_date'] ?? data['joiningDate'] ?? data['created_at']).toString().trim()
+          : null,
       education: data['education'],
       experience: data['experience'],
       skills: parsedSkills,
-      requireOtpLogin: data['require_otp_login'] ?? data['requireOtpLogin'] ?? true,
+      requireOtpLogin:
+          data['require_otp_login'] ?? data['requireOtpLogin'] ?? true,
       socialLinkedin: data['social_linkedin'] ?? data['socialLinkedin'],
       socialGithub: data['social_github'] ?? data['socialGithub'],
       socialInstagram: data['social_instagram'] ?? data['socialInstagram'],
+      passwordUpdatedAt: data['password_updated_at']?.toString() ??
+          data['passwordUpdatedAt']?.toString(),
+      passwordStatus: data['password_status']?.toString() ??
+          data['passwordStatus']?.toString(),
+      status: data['status']?.toString() ?? 'Active',
+      shiftType: data['shift_type']?.toString() ??
+          data['shiftType']?.toString() ??
+          'FULL_TIME',
+      targetHours: (data['target_hours'] ?? data['targetHours'] ?? 8.0) is num
+          ? (data['target_hours'] ?? data['targetHours'] ?? 8.0).toDouble()
+          : 8.0,
     );
   }
 
@@ -150,6 +177,11 @@ class UserModel {
       'social_linkedin': socialLinkedin,
       'social_github': socialGithub,
       'social_instagram': socialInstagram,
+      'password_updated_at': passwordUpdatedAt,
+      'password_status': passwordStatus,
+      'status': status,
+      'shift_type': shiftType,
+      'target_hours': targetHours,
     };
   }
 
@@ -179,6 +211,11 @@ class UserModel {
     String? socialLinkedin,
     String? socialGithub,
     String? socialInstagram,
+    String? passwordUpdatedAt,
+    String? passwordStatus,
+    String? status,
+    String? shiftType,
+    double? targetHours,
   }) {
     return UserModel(
       uid: uid ?? this.uid,
@@ -207,6 +244,39 @@ class UserModel {
       socialLinkedin: socialLinkedin ?? this.socialLinkedin,
       socialGithub: socialGithub ?? this.socialGithub,
       socialInstagram: socialInstagram ?? this.socialInstagram,
+      passwordUpdatedAt: passwordUpdatedAt ?? this.passwordUpdatedAt,
+      passwordStatus: passwordStatus ?? this.passwordStatus,
+      status: status ?? this.status,
+      shiftType: shiftType ?? this.shiftType,
+      targetHours: targetHours ?? this.targetHours,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UserModel &&
+          runtimeType == other.runtimeType &&
+          uid == other.uid &&
+          email == other.email &&
+          name == other.name &&
+          role == other.role &&
+          profileImageUrl == other.profileImageUrl &&
+          phone == other.phone &&
+          designation == other.designation &&
+          department == other.department &&
+          employeeId == other.employeeId;
+
+  @override
+  int get hashCode => Object.hash(
+        uid,
+        email,
+        name,
+        role,
+        profileImageUrl,
+        phone,
+        designation,
+        department,
+        employeeId,
+      );
 }

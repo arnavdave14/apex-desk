@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../theme/app_colors.dart';
+import 'apex_action_menu.dart';
 
 class AppCompactDropdown<T> extends StatelessWidget {
   final String label;
@@ -55,16 +56,12 @@ class AppCompactDropdown<T> extends StatelessWidget {
           ),
           child: PopupMenuButton<T>(
             tooltip: label,
-            offset: const Offset(0, 44),
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 6),
             elevation: 8,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(
-                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-              ),
-            ),
+            shape: apexPopupMenuShape(isDark),
             color: isDark ? const Color(0xFF1E293B) : Colors.white,
-            constraints: const BoxConstraints(maxHeight: 260, minWidth: 180),
+            constraints: const BoxConstraints(maxHeight: 280, minWidth: 180),
             onSelected: onChanged,
             itemBuilder: (ctx) {
               return items.map((item) {
@@ -74,52 +71,20 @@ class AppCompactDropdown<T> extends StatelessWidget {
                 return PopupMenuItem<T>(
                   value: item,
                   height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      if (leadingBuilder != null) ...[
-                        leadingBuilder!(item),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              text,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                                color: isCurrent
-                                    ? AppColors.primary
-                                    : (isDark ? Colors.white : const Color(0xFF1E293B)),
-                              ),
-                            ),
-                            if (subtitleBuilder != null) ...[
-                              const SizedBox(height: 1),
-                              Text(
-                                subtitleBuilder!(item),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: isDark ? Colors.white54 : Colors.grey.shade600,
-                                ),
-                              ),
-                            ]
-                          ],
-                        ),
-                      ),
-                      if (isCurrent)
-                        const Icon(
-                          LucideIcons.check,
-                          size: 15,
-                          color: AppColors.primary,
-                        ),
-                    ],
+                  padding: EdgeInsets.zero,
+                  child: ApexMenuHoverTile(
+                    label: text,
+                    isDark: isDark,
+                    isSelected: isCurrent,
+                    leading: leadingBuilder != null ? leadingBuilder!(item) : null,
+                    subtitle: subtitleBuilder != null ? subtitleBuilder!(item) : null,
+                    trailing: isCurrent
+                        ? const Icon(
+                            LucideIcons.check,
+                            size: 15,
+                            color: AppColors.primary,
+                          )
+                        : null,
                   ),
                 );
               }).toList();

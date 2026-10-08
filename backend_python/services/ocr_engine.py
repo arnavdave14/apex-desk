@@ -16,6 +16,7 @@ Provides:
 import os
 import re
 import math
+import shutil
 import logging
 from dataclasses import dataclass, field as dc_field
 from typing import List, Optional, Tuple, Dict, Any
@@ -293,15 +294,27 @@ class TesseractRunner:
     @classmethod
     def _find_tesseract_binary(cls) -> bool:
         global HAS_TESSERACT
-        if not HAS_TESSERACT:
-            try:
-                # pyrefly: ignore [missing-import]
-                import pytesseract
-                HAS_TESSERACT = True
-            except ImportError:
-                return False
-        
-        # Check standard binary locations if default fails
+        try:
+            # pyrefly: ignore [missing-import]
+            import pytesseract
+        except ImportError:
+            HAS_TESSERACT = False
+            return False
+
+        # 1. Check if configured pytesseract tesseract_cmd exists as an executable file
+        cmd = getattr(getattr(pytesseract, "pytesseract", None), "tesseract_cmd", None)
+        if cmd and cmd != "tesseract" and os.path.exists(cmd) and os.path.isfile(cmd):
+            HAS_TESSERACT = True
+            return True
+
+        # 2. Check system PATH via shutil.which
+        which_path = shutil.which("tesseract")
+        if which_path and os.path.exists(which_path) and os.path.isfile(which_path):
+            pytesseract.pytesseract.tesseract_cmd = which_path
+            HAS_TESSERACT = True
+            return True
+
+        # 3. Check standard Windows installation paths
         _TESS_PATHS = [
             r"C:\Program Files\Tesseract-OCR\tesseract.exe",
             r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
@@ -309,10 +322,13 @@ class TesseractRunner:
             os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe")
         ]
         for _p in _TESS_PATHS:
-            if os.path.exists(_p):
+            if os.path.exists(_p) and os.path.isfile(_p):
                 pytesseract.pytesseract.tesseract_cmd = _p
+                HAS_TESSERACT = True
                 return True
-        return True
+
+        HAS_TESSERACT = False
+        return False
 
     @classmethod
     def run(
@@ -536,19 +552,69 @@ class PdfRasterizer:
             return 0
 
     @classmethod
-    def page_has_text(cls, pdf_path: str, page_index: int, min_chars: int = 80) -> bool:
+    def evaluate_page_ocr_necessity(cls, pdf_path: str, page_index: int) -> Tuple[bool, str]:
+        """
+        Quality-driven page-aware evaluation.
+        Determines if a PDF page requires OCR or is hybrid.
+        Returns (needs_ocr, native_text).
+        
+        Evaluates:
+          1. Native text length and readable word count
+          2. Embedded images count and dimensions
+          3. Malformed/garbled character ratio
+          4. Hybrid page condition: Digital header/text present + scanned image block present
+        """
         try:
-            # pyrefly: ignore [missing-import]
             import fitz
             doc = fitz.open(pdf_path)
             if page_index >= len(doc):
                 doc.close()
-                return False
-            text = doc[page_index].get_text("text")
+                return False, ""
+            
+            page = doc[page_index]
+            native_text = page.get_text("text") or ""
+            images = page.get_images(full=True)
             doc.close()
-            return len(text.strip()) >= min_chars
-        except Exception:
-            return False
+
+            clean_text = native_text.strip()
+            words = [w for w in re.split(r'\s+', clean_text) if len(w) > 1]
+            word_count = len(words)
+
+            # Check for embedded scanned images on this page
+            has_large_image = False
+            for img in images:
+                xref = img[0]
+                width = img[2]
+                height = img[3]
+                # If image covers significant area (e.g. scanned body or certificate stamp/table)
+                if width >= 400 and height >= 400:
+                    has_large_image = True
+                    break
+
+            # 1. Pure empty or very short native text
+            if word_count < 15:
+                return True, clean_text
+
+            # 2. Check text quality / garbled characters
+            alpha_num_count = sum(1 for c in clean_text if c.isalnum())
+            total_count = max(len(clean_text), 1)
+            ratio = alpha_num_count / total_count
+            if ratio < 0.45:
+                # Text looks like corrupted font encoding
+                return True, clean_text
+
+            # 3. Hybrid Page Detection:
+            # Page has some native text, but ALSO contains a large scanned image (e.g. scanned certificate body)
+            if has_large_image and word_count < 120:
+                logger.info(f"Page {page_index + 1} detected as HYBRID (native words: {word_count}, large image present). OCR required.")
+                return True, clean_text
+
+            # Native text is rich, coherent, and no massive unparsed image
+            return False, clean_text
+
+        except Exception as e:
+            logger.warning(f"Error evaluating page {page_index}: {e}")
+            return True, ""
 
 
 # ---------------------------------------------------------------------------
@@ -638,17 +704,28 @@ class OcrEngine:
             return results
 
         for page_idx in range(min(page_count, max_pages)):
-            if PdfRasterizer.page_has_text(pdf_path, page_idx, min_chars=80):
+            needs_ocr, native_text = PdfRasterizer.evaluate_page_ocr_necessity(pdf_path, page_idx)
+            if not needs_ocr:
                 results.append(OcrResult(
                     words=[], page=page_idx + 1,
-                    preprocessing_variant="pdf_text_embedded", raw_text=""
+                    preprocessing_variant="pdf_text_embedded", raw_text=native_text
                 ))
                 continue
+
             img = PdfRasterizer.rasterize_page(pdf_path, page_index=page_idx, dpi=dpi)
             if img is None:
-                results.append(OcrResult(words=[], page=page_idx + 1))
+                results.append(OcrResult(words=[], page=page_idx + 1, raw_text=native_text))
                 continue
-            results.append(cls.ocr_image(img, page=page_idx + 1, adaptive=True))
+
+            ocr_res = cls.ocr_image(img, page=page_idx + 1, adaptive=True)
+            # If page was hybrid (had some native text), combine non-duplicated text
+            if native_text and ocr_res.raw_text:
+                combined_raw = f"{native_text}\n{ocr_res.raw_text}"
+                ocr_res.raw_text = combined_raw
+            elif native_text and not ocr_res.raw_text:
+                ocr_res.raw_text = native_text
+
+            results.append(ocr_res)
 
         return results
 

@@ -48,21 +48,21 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'shell',
 );
 
-const bool kDocumentsOnlyMode = bool.fromEnvironment('DOCUMENTS_ONLY', defaultValue: true);
+const bool kDocumentsOnlyMode = bool.fromEnvironment('DOCUMENTS_ONLY', defaultValue: false);
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: '/admin/documents',
+    initialLocation: kDocumentsOnlyMode ? '/admin/documents' : '/admin',
     routes: [
       GoRoute(
         path: '/',
-        redirect: (context, state) => '/admin/documents',
+        redirect: (context, state) => kDocumentsOnlyMode ? '/admin/documents' : '/admin',
       ),
       GoRoute(
         path: '/login',
         name: 'login',
-        redirect: (context, state) => kDocumentsOnlyMode ? '/admin/documents' : '/admin',
+        redirect: (context, state) => kDocumentsOnlyMode ? '/admin/documents' : null,
         builder: (context, state) => const LoginScreen(initialIsAdmin: true),
       ),
       GoRoute(
@@ -221,6 +221,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               iconColor: Colors.blueGrey.shade400,
             ),
             // System
+            NavigationItem(
+              title: 'Documents',
+              icon: Icons.folder_special_rounded,
+              route: '/admin/documents',
+              group: 'System',
+              iconColor: Colors.blueGrey.shade400,
+            ),
             NavigationItem(
               title: 'Employees',
               icon: Icons.people_rounded,
@@ -421,7 +428,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/employee/leave',
-            builder: (context, state) => const LeaveScreen(),
+            builder: (context, state) => LeaveScreen(
+              targetId: state.uri.queryParameters['targetId'],
+            ),
           ),
           GoRoute(
             path: '/employee/salary',

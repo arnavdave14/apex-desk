@@ -4,7 +4,6 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/project_model.dart';
 import '../models/project_task_model.dart';
-import '../mock/demo_projects.dart';
 import '../services/api_config.dart';
 
 import '../services/auth_service.dart';
@@ -37,16 +36,13 @@ class ProjectService {
 
         if (response.statusCode == 200) {
           final List<dynamic> data = jsonDecode(response.body);
-          final list = data.map((j) => ProjectModel.fromApi(j)).toList();
-          if (list.isNotEmpty) {
-            return list;
-          }
+          return data.map((j) => ProjectModel.fromApi(j)).toList();
         }
       }
     } catch (e) {
       debugPrint('ProjectService.fetchProjects error: $e');
     }
-    return DemoProjectsData.projects;
+    return const [];
   }
 
   // ─── Fetch Project Detail ────────────────────────────────────
@@ -227,7 +223,14 @@ class ProjectService {
       if (response.statusCode == 201) {
         return ProjectMemberModel.fromJson(jsonDecode(response.body));
       }
-      throw Exception('Add member failed: ${response.statusCode} ${response.body}');
+      String errorMsg = 'Add member failed: ${response.statusCode}';
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['detail'] != null) {
+          errorMsg = decoded['detail'].toString();
+        }
+      } catch (_) {}
+      throw Exception(errorMsg);
     } catch (e) {
       debugPrint('ProjectService.addProjectMember error: $e');
       rethrow;
@@ -246,7 +249,14 @@ class ProjectService {
       ApiConfig.checkRevokedSession(response);
 
       if (response.statusCode != 200) {
-        throw Exception('Remove member failed: ${response.statusCode} ${response.body}');
+        String errorMsg = 'Remove member failed: ${response.statusCode}';
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['detail'] != null) {
+            errorMsg = decoded['detail'].toString();
+          }
+        } catch (_) {}
+        throw Exception(errorMsg);
       }
     } catch (e) {
       debugPrint('ProjectService.removeProjectMember error: $e');

@@ -45,10 +45,17 @@ class HindiFontConverter:
     def decode_glyph_text(cls, text: str) -> str:
         """
         Converts non-Unicode font glyph text into proper readable Devanagari Hindi Unicode.
-        Handles Devanagari chhoti-i matra ordering (where matra appears before the consonant in font).
+        Preserves ASCII text, English dates, numbers, and standard alphanumeric tokens.
         """
         if not text:
             return ""
+
+        # Protection: If the text is standard clean English/digits/dates (e.g. "LMA-25082026-d9bd3" or "05 Sep 2026")
+        # do not corrupt ASCII characters like 'f', 'k', 'j', 'g'
+        has_extended_glyphs = any(ord(c) >= 128 or c in ['\\', '`', '[', ']', '^'] for c in text)
+        if not has_extended_glyphs:
+            # Pure standard ASCII string: keep exactly as-is
+            return text
 
         res = []
         i = 0
@@ -61,7 +68,11 @@ class HindiFontConverter:
                 i += 2
                 continue
             c = text[i]
-            res.append(MANGAL_GLYPH_MAP.get(c, c))
+            # Protect standard ASCII alphanumeric unless explicitly an extended glyph
+            if ord(c) < 128 and c not in ['\\', '`', '[', ']', '^']:
+                res.append(c)
+            else:
+                res.append(MANGAL_GLYPH_MAP.get(c, c))
             i += 1
 
         decoded = "".join(res)

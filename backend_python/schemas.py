@@ -2,7 +2,7 @@ import re
 # pyrefly: ignore [missing-import]
 from pydantic import BaseModel, EmailStr, Field, model_validator, field_validator
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, date
 
 class UserBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
@@ -11,6 +11,12 @@ class UserBase(BaseModel):
 class AdminProfileUpdate(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     phone: Optional[str] = None
+    about: Optional[str] = None
+    dob: Optional[str] = None
+    skills: Optional[str] = None
+    social_linkedin: Optional[str] = None
+    social_github: Optional[str] = None
+    social_instagram: Optional[str] = None
 
     @field_validator('name')
     @classmethod
@@ -117,6 +123,10 @@ class UserResponse(UserBase):
     password_status: Optional[str] = "SET"
     password_updated_at: Optional[datetime] = None
     is_active: bool
+    is_clocked_in: Optional[bool] = False
+    attendance_percentage: Optional[float] = None
+    present_days: Optional[float] = 0.0
+    total_working_days: Optional[int] = 0
     avatar_id: Optional[str] = None
     profile_image_url: Optional[str] = None
     max_concurrent_sessions: Optional[int] = 2
@@ -135,6 +145,8 @@ class UserResponse(UserBase):
     social_linkedin: Optional[str] = None
     social_github: Optional[str] = None
     social_instagram: Optional[str] = None
+    shift_type: Optional[str] = "FULL_TIME"
+    target_hours: Optional[float] = 8.0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -217,6 +229,7 @@ class EmployeeCreateRequest(BaseModel):
     phone: Optional[str] = None
     salary: Optional[float] = 0.0
     status: Optional[str] = "Active"
+    target_hours: Optional[float] = 8.0
 
 class EmployeeUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -229,6 +242,7 @@ class EmployeeUpdateRequest(BaseModel):
     status: Optional[str] = None
     is_active: Optional[bool] = None
     avatar_id: Optional[str] = None
+    target_hours: Optional[float] = None
 
 class AdminResetEmployeePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6)
@@ -255,6 +269,13 @@ class OfficeSettingResponse(BaseModel):
     office_address: Optional[str] = None
     gstin_tax_id: Optional[str] = None
     default_currency: Optional[str] = "INR ₹"
+
+    # Office Network & Wi-Fi Geofence
+    office_wifi_ssid: Optional[str] = None
+    office_wifi_bssid: Optional[str] = None
+    office_ip_range: Optional[str] = None
+    allow_wfh: bool = True
+    require_wfh_approval: bool = False
 
     updated_by: Optional[str] = None
     updated_at: Optional[datetime] = None
@@ -284,6 +305,13 @@ class OfficeSettingUpdateRequest(BaseModel):
     gstin_tax_id: Optional[str] = None
     default_currency: Optional[str] = None
 
+    # Office Network & Wi-Fi Geofence
+    office_wifi_ssid: Optional[str] = None
+    office_wifi_bssid: Optional[str] = None
+    office_ip_range: Optional[str] = None
+    allow_wfh: Optional[bool] = None
+    require_wfh_approval: Optional[bool] = None
+
 class AttendanceRecord(BaseModel):
     id: int
     employee_id: str
@@ -302,6 +330,11 @@ class AttendanceRecord(BaseModel):
     was_holiday: Optional[bool] = False
     status: Optional[str] = None
     source: str
+    work_mode: Optional[str] = "OFFICE"
+    work_summary: Optional[str] = None
+    wfh_status: Optional[str] = "APPROVED"
+    target_hours: Optional[float] = 8.0
+    is_auto_clocked_out: Optional[bool] = False
     
     model_config = {
         "from_attributes": True
@@ -312,6 +345,12 @@ class EmployeeAttendanceResponse(BaseModel):
     employee_id: str
     employee_name: str
     records: list[AttendanceRecord]
+
+class AttendancePunchInRequest(BaseModel):
+    work_mode: Optional[str] = "OFFICE"
+
+class AttendancePunchOutRequest(BaseModel):
+    work_summary: Optional[str] = None
 
 class AttendancePunchResponse(BaseModel):
     success: bool = True
@@ -324,6 +363,11 @@ class AttendancePunchResponse(BaseModel):
     late_minutes: Optional[int] = 0
     overtime_minutes: Optional[int] = 0
     status: str
+    work_mode: Optional[str] = "OFFICE"
+    work_summary: Optional[str] = None
+    wfh_status: Optional[str] = "APPROVED"
+    target_hours: Optional[float] = 8.0
+    remaining_minutes: Optional[int] = 0
     message: Optional[str] = None
 
 # Central Attendance Dashboard Schemas
@@ -345,6 +389,20 @@ class TodayAttendanceState(BaseModel):
     is_weekoff: bool = False
     is_holiday: bool = False
     holiday_name: Optional[str] = None
+    target_hours: float = 8.0
+    target_seconds: int = 28800
+    remaining_seconds: int = 0
+    work_mode: str = "OFFICE"
+    work_summary: Optional[str] = None
+    wfh_status: str = "APPROVED"
+    can_resume_day: bool = False
+    current_break_id: Optional[int] = None
+    current_break_type: Optional[str] = None
+    break_duration_seconds: int = 0
+    total_break_minutes: int = 0
+    sessions_count: int = 0
+    estimated_finish_time: Optional[str] = None
+    is_auto_clocked_out: bool = False
 
 class MonthlySummaryStats(BaseModel):
     selected_month: str
@@ -465,6 +523,54 @@ class EmployeeAttendanceAnalyticsResponse(BaseModel):
     monthly_summary: MonthlySummary
     weekly_summary: list[WeeklySummaryItem]
     daily_graph: list[DailyGraphItem]
+class MonthlyDayAttendanceItem(BaseModel):
+    status: str  # 'P', 'A', 'HD', 'L', 'LT', 'H', 'O', '--'
+    clock_in: Optional[str] = None
+    clock_out: Optional[str] = None
+    working_hours: Optional[str] = None
+    working_minutes: Optional[int] = 0
+    late_minutes: Optional[int] = 0
+    overtime_minutes: Optional[int] = 0
+    is_wfh: Optional[bool] = False
+    is_regularized: Optional[bool] = False
+    note: Optional[str] = None
+
+class MonthlySheetEmployee(BaseModel):
+    employee_id: str
+    user_id: int
+    name: str
+    department: str
+    joining_date: Optional[str] = None
+    days: Dict[str, MonthlyDayAttendanceItem] = {}
+    total_present: float = 0.0
+    total_absent: int = 0
+    total_late: int = 0
+    total_leave: int = 0
+    total_half_day: int = 0
+    total_overtime: int = 0
+    total_working_days: int = 0
+    attendance_percentage: int = 0
+
+class MonthlySheetSummary(BaseModel):
+    total_present: float = 0.0
+    total_absent: int = 0
+    total_leave: int = 0
+    total_late: int = 0
+    total_half_day: int = 0
+    total_overtime: int = 0
+
+class MonthlySheetResponse(BaseModel):
+    success: bool = True
+    month: str
+    days_in_month: int
+    today_day: Optional[int] = None
+    shift_start: str = "09:00"
+    shift_end: str = "18:00"
+    grace_minutes: int = 15
+    weekly_offs: List[str] = []
+    holiday_days: List[int] = []
+    summary: MonthlySheetSummary
+    employees: List[MonthlySheetEmployee]
 
 # ---------------------------------------------------------
 # NEW SCHEMAS FOR SQLITE MIGRATION & REPORTS
@@ -482,15 +588,20 @@ class DepartmentResponse(DepartmentBase):
     created_at: datetime
     model_config = {"from_attributes": True}
 
+class AttendanceBreakStartRequest(BaseModel):
+    break_type: Optional[str] = "GENERAL"
+
 class AttendanceBreakBase(BaseModel):
     attendance_log_id: int
     start_time: datetime
     end_time: Optional[datetime] = None
     duration_minutes: Optional[int] = None
+    break_type: Optional[str] = "GENERAL"
 
 class AttendanceBreakCreate(BaseModel):
     attendance_log_id: int
     start_time: datetime
+    break_type: Optional[str] = "GENERAL"
 
 class AttendanceBreakResponse(AttendanceBreakBase):
     id: int
@@ -503,8 +614,15 @@ class AttendanceCorrectionBase(BaseModel):
     requested_punch_out: Optional[datetime] = None
     reason: str
 
-class AttendanceCorrectionCreate(AttendanceCorrectionBase):
-    pass
+class AttendanceCorrectionCreate(BaseModel):
+    attendance_date: Any
+    requested_punch_in: Optional[Any] = None
+    requested_punch_out: Optional[Any] = None
+    reason: str
+
+class AttendanceCorrectionReviewRequest(BaseModel):
+    action: str  # APPROVE or REJECT
+    comment: Optional[str] = None
 
 class AttendanceCorrectionResponse(AttendanceCorrectionBase):
     id: int
@@ -512,6 +630,33 @@ class AttendanceCorrectionResponse(AttendanceCorrectionBase):
     reviewed_by: Optional[str] = None
     created_at: datetime
     model_config = {"from_attributes": True}
+
+class AttendanceCorrectionListResponse(BaseModel):
+    success: bool = True
+    corrections: list[AttendanceCorrectionResponse]
+
+class WfhRequestResponse(BaseModel):
+    id: int
+    employee_id: str
+    employee_name: Optional[str] = None
+    department: Optional[str] = None
+    attendance_date: str
+    punch_in: Optional[str] = None
+    punch_out: Optional[str] = None
+    working_hours: Optional[str] = None
+    working_minutes: Optional[int] = 0
+    work_summary: Optional[str] = None
+    wfh_status: str  # PENDING, APPROVED, REJECTED
+    status: str
+    created_at: Optional[datetime] = None
+
+class WfhRequestListResponse(BaseModel):
+    success: bool = True
+    requests: list[WfhRequestResponse]
+
+class WfhReviewRequest(BaseModel):
+    action: str  # APPROVE or REJECT
+    review_note: Optional[str] = None
 
 class ProjectBase(BaseModel):
     name: str
@@ -577,6 +722,8 @@ class TaskBase(BaseModel):
     assigned_to: Optional[str] = None
     assigned_employee_name: Optional[str] = None
     due_date: Optional[datetime] = None
+    task_date: Optional[date] = None
+    created_by: Optional[str] = None
 
 class TaskCreate(TaskBase):
     pass
@@ -589,11 +736,15 @@ class TaskUpdateRequest(BaseModel):
     assigned_to: Optional[str] = None
     assigned_employee_name: Optional[str] = None
     due_date: Optional[datetime] = None
+    task_date: Optional[date] = None
 
 class TaskResponse(TaskBase):
     id: int
     created_at: datetime
     updated_at: Optional[datetime] = None
+    assigned_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    is_deleted: bool = False
     model_config = {"from_attributes": True}
 
 class ProjectResponse(ProjectBase):
@@ -603,11 +754,11 @@ class ProjectResponse(ProjectBase):
     member_count: Optional[int] = 0
     total_tasks: Optional[int] = 0
     completed_tasks: Optional[int] = 0
+    members: List[ProjectMemberResponse] = []
     model_config = {"from_attributes": True}
 
 class ProjectDetailResponse(ProjectResponse):
     tasks: List[TaskResponse] = []
-    members: List[ProjectMemberResponse] = []
     activity_logs: List[ProjectActivityLogResponse] = []
 
 
@@ -658,6 +809,19 @@ class InquiryBase(BaseModel):
     is_visible_to_employee: Optional[bool] = True
     created_by: Optional[str] = None
     archived_at: Optional[datetime] = None
+    conversion_status: Optional[str] = None
+    conversion_notes: Optional[str] = None
+    conversion_requested_by: Optional[str] = None
+    conversion_requested_at: Optional[datetime] = None
+    conversion_rejection_reason: Optional[str] = None
+    quoted_budget: Optional[float] = 0.0
+
+class InquiryConversionRequest(BaseModel):
+    notes: Optional[str] = None
+    quoted_budget: Optional[float] = 0.0
+
+class InquiryConversionRejectRequest(BaseModel):
+    reason: str
 
 class InquiryCreate(InquiryBase):
     extra_phones: Optional[List[str]] = None
@@ -756,6 +920,13 @@ class EmployeeInquiryResponse(BaseModel):
     assigned_employee_name: Optional[str] = None
     assignment_note: Optional[str] = None
     avatar_id: Optional[str] = None
+    project_id: Optional[int] = None
+    conversion_status: Optional[str] = None
+    conversion_notes: Optional[str] = None
+    conversion_requested_by: Optional[str] = None
+    conversion_requested_at: Optional[datetime] = None
+    conversion_rejection_reason: Optional[str] = None
+    quoted_budget: Optional[float] = 0.0
     created_at: datetime
     updated_at: Optional[datetime] = None
     model_config = {"from_attributes": True}
@@ -902,6 +1073,24 @@ class LeaveRequestResponse(BaseModel):
 class LeaveRejectRequest(BaseModel):
     rejection_reason: Optional[str] = None
 
+class LeaveTypeItem(BaseModel):
+    name: str
+    code: str
+    is_default: bool = False
+    is_active: bool = True
+    description: Optional[str] = None
+
+class LeaveTypeCreate(BaseModel):
+    name: str
+    code: Optional[str] = None
+    description: Optional[str] = None
+
+class LeaveTypeUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
 class NotificationResponse(BaseModel):
     id: int
     user_id: Optional[int] = None
@@ -955,6 +1144,14 @@ class EmployeeSecurityDetailResponse(BaseModel):
     password_changed_by: Optional[str] = None
     last_login_at: Optional[datetime] = None
     created_at: datetime
+    dob: Optional[str] = None
+    about: Optional[str] = None
+    joining_date: Optional[str] = None
+    profile_image_url: Optional[str] = None
+    skills: Optional[str] = None
+    social_linkedin: Optional[str] = None
+    social_github: Optional[str] = None
+    social_instagram: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -1018,11 +1215,25 @@ class ProjectMessageResponse(BaseModel):
     reply_to_sender: Optional[str] = None
     is_edited: bool = False
     is_deleted: bool = False
+    is_pinned: bool = False
+    pinned_at: Optional[datetime] = None
+    pinned_by_id: Optional[int] = None
+    pinned_by_name: Optional[str] = None
+    reactions: Dict[str, List[str]] = {}
+    user_reactions: List[str] = []
     is_read: Optional[bool] = False
     created_at: datetime
     updated_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
+
+
+class ProjectMessageReactionRequest(BaseModel):
+    reaction: str  # 👍, ❤️, 😂, 😮, 😢, 🎉
+
+
+class ProjectMessagePinRequest(BaseModel):
+    is_pinned: bool
 
 
 class ProjectChatReadRequest(BaseModel):
@@ -1077,6 +1288,10 @@ class LedgerTransactionBase(BaseModel):
     description: Optional[str] = None
     attachment_url: Optional[str] = None
     transaction_date: datetime
+    project_id: Optional[int] = None
+    invoice_reference: Optional[str] = None
+    payment_mode: Optional[str] = None
+    reference_no: Optional[str] = None
 
 class LedgerTransactionCreate(LedgerTransactionBase):
     pass
@@ -1087,10 +1302,18 @@ class LedgerTransactionUpdate(BaseModel):
     description: Optional[str] = None
     attachment_url: Optional[str] = None
     transaction_date: Optional[datetime] = None
+    project_id: Optional[int] = None
+    invoice_reference: Optional[str] = None
+    payment_mode: Optional[str] = None
+    reference_no: Optional[str] = None
 
 class LedgerTransactionResponse(LedgerTransactionBase):
     id: int
     party_id: int
+    created_by_id: Optional[int] = None
+    created_by_name: Optional[str] = None
+    project_name: Optional[str] = None
+    party_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     model_config = {"from_attributes": True}
@@ -1098,6 +1321,10 @@ class LedgerTransactionResponse(LedgerTransactionBase):
 class PartyBase(BaseModel):
     name: str
     phone: Optional[str] = None
+    company_name: Optional[str] = None
+    email: Optional[str] = None
+    party_type: Optional[str] = "CUSTOMER"
+    project_id: Optional[int] = None
 
 class PartyCreate(PartyBase):
     pass
@@ -1105,11 +1332,24 @@ class PartyCreate(PartyBase):
 class PartyUpdate(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
+    company_name: Optional[str] = None
+    email: Optional[str] = None
+    party_type: Optional[str] = None
+    project_id: Optional[int] = None
 
 class PartyResponse(PartyBase):
     id: int
     created_at: datetime
     updated_at: datetime
-    balance: float = 0.0  # Computed as (total GAVE - total GOT)
+    total_billed: float = 0.0
+    total_received: float = 0.0
+    balance: float = 0.0  # Computed as (total GAVE - total GOT) for CUSTOMER
+    project_name: Optional[str] = None
     model_config = {"from_attributes": True}
+
+class FinanceSummaryResponse(BaseModel):
+    total_receivable: float = 0.0
+    received_this_month: float = 0.0
+    outstanding: float = 0.0
+    total_transactions: int = 0
 

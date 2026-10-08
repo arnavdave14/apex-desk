@@ -3,9 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 # pyrefly: ignore [missing-import]
 from sqlalchemy.orm import Session
 # pyrefly: ignore [missing-import]
-from sqlalchemy import func
+from sqlalchemy import func, or_, and_, String
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, date as datetime_date, timedelta, timezone
+import zoneinfo
 import os
 import shutil
 
@@ -13,7 +14,7 @@ import shutil
 from database import get_db
 import models
 import schemas
-from security import get_current_user, is_user_authorized_for_project
+from security import get_current_user, is_user_authorized_for_project, is_user_authorized_for_project_chat, is_user_project_manager_or_admin
 from ws_manager import project_ws_manager
 
 router = APIRouter(
@@ -32,8 +33,68 @@ def _log_project_activity(db: Session, project_id: int, action: str, performed_b
     db.add(log)
     db.commit()
 
+def _create_notification(
+    db: Session,
+    employee_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+    title: str = "",
+    message: str = "",
+    notif_type: str = "SYSTEM",
+    entity_type: Optional[str] = None,
+    entity_id: Optional[str] = None,
+) -> Optional[models.Notification]:
+    """
+    Centralized, deduplicated notification helper.
+    Prevents repeated notification spam for the same event/entity/recipient within 10 minutes or if unread.
+    """
+    if not employee_id and not user_id:
+        return None
+
+    try:
+        ten_mins_ago = datetime.now(timezone.utc) - timedelta(minutes=10)
+        query = db.query(models.Notification).filter(
+            models.Notification.title == title,
+            models.Notification.entity_type == entity_type,
+            models.Notification.entity_id == (str(entity_id) if entity_id is not None else None)
+        )
+        if employee_id:
+            query = query.filter(models.Notification.employee_id == employee_id)
+        if user_id:
+            query = query.filter(models.Notification.user_id == user_id)
+
+        duplicate = query.filter(
+            or_(
+                models.Notification.is_read == False,
+                models.Notification.created_at >= ten_mins_ago
+            )
+        ).first()
+
+        if duplicate:
+            return duplicate
+
+        notif = models.Notification(
+            user_id=user_id,
+            employee_id=employee_id,
+            title=title,
+            message=message,
+            type=notif_type,
+            entity_type=entity_type,
+            entity_id=str(entity_id) if entity_id is not None else None,
+            is_read=False
+        )
+        db.add(notif)
+        db.commit()
+        db.refresh(notif)
+        return notif
+    except Exception as e:
+        print(f"Warning: Could not create notification: {e}")
+        return None
+
 def _recompute_project_progress(db: Session, project_id: int):
-    tasks = db.query(models.Task).filter(models.Task.project_id == project_id).all()
+    tasks = db.query(models.Task).filter(
+        models.Task.project_id == project_id,
+        models.Task.is_deleted == False
+    ).all()
     if not tasks:
         db.query(models.Project).filter(models.Project.id == project_id).update({"progress": 0.0})
         db.commit()
@@ -102,6 +163,9 @@ def get_projects(
         p_dict["member_count"] = member_count
         p_dict["total_tasks"] = total_tasks
         p_dict["completed_tasks"] = completed_tasks
+        # Role-based budget visibility: only Admins and the Project Manager may see the exact budget
+        if not is_admin and (p.manager_id != (current_user.employee_id or "")):
+            p_dict["budget"] = 0.0
         result.append(schemas.ProjectResponse(**p_dict))
     return result
 
@@ -135,6 +199,10 @@ def get_project_detail(
     p_dict["member_count"] = len(members)
     p_dict["total_tasks"] = total_tasks
     p_dict["completed_tasks"] = completed_tasks
+    # Role-based budget visibility: only Admins and the Project Manager may see the exact budget
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin and (p.manager_id != (current_user.employee_id or "")):
+        p_dict["budget"] = 0.0
     p_dict["tasks"] = [schemas.TaskResponse.model_validate(t) for t in tasks]
     p_dict["members"] = [schemas.ProjectMemberResponse.model_validate(m) for m in members]
     p_dict["activity_logs"] = [schemas.ProjectActivityLogResponse.model_validate(a) for a in activity_logs]
@@ -154,6 +222,38 @@ def create_project(
     db.add(new_project)
     db.commit()
     db.refresh(new_project)
+
+    if new_project.lead_id:
+        inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == new_project.lead_id).first()
+        if inquiry:
+            inquiry.status = "Converted"
+            inquiry.conversion_status = "APPROVED"
+            inquiry.project_id = new_project.id
+            lead_docs = db.query(models.Document).filter(models.Document.lead_id == inquiry.id).all()
+            for doc in lead_docs:
+                doc.project_id = new_project.id
+            db.commit()
+            _log_lead_activity(
+                db,
+                inquiry.id,
+                "CONVERTED",
+                current_user.name,
+                f"Lead converted to Project '{new_project.name}' (ID: {new_project.id}) by {current_user.name}."
+            )
+            if inquiry.assigned_employee_id:
+                try:
+                    _create_notification(
+                        db,
+                        employee_id=inquiry.assigned_employee_id,
+                        title="Conversion Approved & Project Created",
+                        message=f"Lead '{inquiry.customer_name}' was approved and converted into Project '{new_project.name}'.",
+                        notif_type="PROJECT",
+                        entity_type="project",
+                        entity_id=str(new_project.id)
+                    )
+                except Exception:
+                    pass
+
     _log_project_activity(db, new_project.id, f"Project '{new_project.name}' created with status '{new_project.status}'", performed_by=current_user.name)
     return new_project
 
@@ -164,12 +264,12 @@ def update_project(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin privilege required to edit project metadata")
-
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    if not is_user_project_manager_or_admin(db, project, current_user):
+        raise HTTPException(status_code=403, detail="Admin or Project Manager privilege required to edit project metadata")
 
     update_data = data.model_dump(exclude_unset=True)
     changes = []
@@ -276,12 +376,12 @@ def add_project_member(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin privilege required to add project members")
-
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    if not is_user_project_manager_or_admin(db, project, current_user):
+        raise HTTPException(status_code=403, detail="Admin or Project Manager privilege required to add project members")
 
     existing = db.query(models.ProjectMember).filter(
         models.ProjectMember.project_id == id,
@@ -303,18 +403,18 @@ def add_project_member(
     return member
 
 @router.delete("/projects/{id}/members/{employee_id}")
-def remove_project_member(
+async def remove_project_member(
     id: int,
     employee_id: str,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin privilege required to remove project members")
-
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    if not is_user_project_manager_or_admin(db, project, current_user):
+        raise HTTPException(status_code=403, detail="Admin or Project Manager privilege required to remove project members")
 
     member = db.query(models.ProjectMember).filter(
         models.ProjectMember.project_id == id,
@@ -326,6 +426,18 @@ def remove_project_member(
     emp_name = member.employee_name or member.employee_id
     db.delete(member)
     db.commit()
+
+    # Disconnect active project chat WebSocket connection immediately
+    try:
+        user_rec = db.query(models.User).filter(models.User.employee_id == employee_id).first()
+        await project_ws_manager.disconnect_member(
+            project_id=id,
+            employee_id=employee_id,
+            user_id=user_rec.id if user_rec else None
+        )
+    except Exception as e:
+        print(f"Warning: Failed to disconnect member WebSocket: {e}")
+
     _log_project_activity(db, id, f"Removed team member '{emp_name}'", performed_by=current_user.name)
     return {"success": True, "message": "Member removed successfully"}
 
@@ -334,8 +446,78 @@ def remove_project_member(
 # TASKS & PROJECT TASKS
 # ---------------------------------------------------------
 @router.get("/tasks", response_model=List[schemas.TaskResponse])
-def get_tasks(db: Session = Depends(get_db)):
-    return db.query(models.Task).all()
+def get_tasks(
+    date: Optional[datetime_date] = None,
+    employee_id: Optional[str] = None,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Task).filter(models.Task.is_deleted == False)
+
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+
+    # 1. Identity & Scope Authorization
+    if not is_admin:
+        # Regular employee: MUST only see tasks assigned to them or created by them
+        query = query.filter(
+            or_(
+                models.Task.assigned_to == emp_id,
+                models.Task.created_by == emp_id
+            )
+        )
+    else:
+        # Admin:
+        if employee_id:
+            # When admin inspects a specific employee, show tasks delegated to that employee.
+            # Private personal tasks created by the employee for themselves remain private.
+            query = query.filter(
+                and_(
+                    models.Task.assigned_to == employee_id,
+                    or_(
+                        models.Task.assigned_at != None,
+                        models.Task.created_by != employee_id,
+                        models.Task.created_by == emp_id
+                    )
+                )
+            )
+        else:
+            # Admin workspace / today view:
+            # Show admin's own tasks AND tasks assigned/delegated to employees.
+            # Exclude private personal tasks created by other employees for themselves.
+            query = query.filter(
+                or_(
+                    models.Task.created_by == emp_id,
+                    models.Task.assigned_to == emp_id,
+                    models.Task.created_by == None,
+                    models.Task.assigned_at != None,
+                    and_(
+                        models.Task.assigned_to != None,
+                        models.Task.assigned_to != models.Task.created_by
+                    )
+                )
+            )
+
+    # 2. Date Semantics (Application timezone: Asia/Kolkata)
+    # Selected date strictly matches canonical task work date (task_date).
+    # Yesterday's tasks never appear on today's view merely because of due date or carry-over.
+    if date:
+        kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+        start_dt = datetime(date.year, date.month, date.day, 0, 0, 0, tzinfo=kolkata_tz)
+        end_dt = start_dt + timedelta(days=1)
+
+        query = query.filter(
+            or_(
+                models.Task.task_date == date,
+                and_(
+                    models.Task.task_date == None,
+                    models.Task.created_at >= start_dt,
+                    models.Task.created_at < end_dt
+                )
+            )
+        )
+
+    return query.order_by(models.Task.created_at.desc()).all()
 
 @router.get("/projects/{id}/tasks", response_model=List[schemas.TaskResponse])
 def get_project_tasks(
@@ -349,7 +531,10 @@ def get_project_tasks(
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    return db.query(models.Task).filter(models.Task.project_id == id).order_by(models.Task.created_at.desc()).all()
+    return db.query(models.Task).filter(
+        models.Task.project_id == id,
+        models.Task.is_deleted == False
+    ).order_by(models.Task.created_at.desc()).all()
 
 @router.post("/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
 def create_task(
@@ -357,14 +542,65 @@ def create_task(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    today = datetime.now(kolkata_tz).date()
+    now_dt = datetime.now(kolkata_tz)
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+
+    # Authorization checks
+    if not is_admin:
+        # Regular employee:
+        # 1. Cannot assign task to another employee
+        if task.assigned_to and task.assigned_to != emp_id:
+            raise HTTPException(status_code=403, detail="Employees can only create personal tasks for themselves")
+        # 2. Cannot create tasks in unauthorized projects
         if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
             raise HTTPException(status_code=403, detail="Admin privilege or Project access required to create task")
 
-    new_task = models.Task(**task.model_dump())
+    data = task.model_dump()
+    data["created_by"] = emp_id
+
+    # If employee, force self-assignment
+    if not is_admin:
+        data["assigned_to"] = emp_id
+        data["assigned_employee_name"] = current_user.name
+
+    # Only stamp assigned_at when delegated/assigned to someone other than the creator
+    # (Personal tasks for employee or admin have assigned_at = NULL)
+    assigned_target = data.get("assigned_to")
+    if assigned_target and assigned_target != emp_id:
+        data["assigned_at"] = now_dt
+    else:
+        data["assigned_at"] = None
+
+    # Default task_date to today if omitted
+    if not data.get("task_date"):
+        data["task_date"] = today
+
+    # If status is already Done/Completed on creation, stamp completed_at
+    if data.get("status") in ["Done", "Completed"]:
+        data["completed_at"] = now_dt
+
+    data["created_at"] = now_dt
+
+    new_task = models.Task(**data)
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
+
+    # 1. Notification when Admin/manager assigns task to employee
+    if new_task.assigned_to and new_task.assigned_to != emp_id:
+        _create_notification(
+            db=db,
+            employee_id=new_task.assigned_to,
+            title="New task assigned to you",
+            message=f"Task '{new_task.title}' assigned by {current_user.name}.",
+            notif_type="TASK",
+            entity_type="task",
+            entity_id=new_task.id
+        )
+
     if new_task.project_id:
         _recompute_project_progress(db, new_task.project_id)
         _log_project_activity(db, new_task.project_id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'", performed_by=current_user.name)
@@ -384,12 +620,43 @@ def create_project_task(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    today = datetime.now(kolkata_tz).date()
+    now_dt = datetime.now(kolkata_tz)
+    emp_id = current_user.employee_id or str(current_user.id)
+
     data = task.model_dump()
     data["project_id"] = id
+    data["created_by"] = emp_id
+
+    assigned_target = data.get("assigned_to")
+    if assigned_target and assigned_target != emp_id:
+        data["assigned_at"] = now_dt
+    else:
+        data["assigned_at"] = None
+
+    if not data.get("task_date"):
+        data["task_date"] = today
+    if data.get("status") in ["Done", "Completed"]:
+        data["completed_at"] = now_dt
+
     new_task = models.Task(**data)
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
+
+    # Notification for project task assignment
+    if new_task.assigned_to and new_task.assigned_to != emp_id:
+        _create_notification(
+            db=db,
+            employee_id=new_task.assigned_to,
+            title="New task assigned to you",
+            message=f"Task '{new_task.title}' assigned by {current_user.name}.",
+            notif_type="TASK",
+            entity_type="task",
+            entity_id=new_task.id
+        )
+
     _recompute_project_progress(db, id)
     _log_project_activity(db, id, f"Created task '{new_task.title}' assigned to '{new_task.assigned_employee_name or new_task.assigned_to or 'Unassigned'}'", performed_by=current_user.name)
     return new_task
@@ -401,20 +668,101 @@ def update_task(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    task = db.query(models.Task).filter(models.Task.id == id).first()
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    now_dt = datetime.now(kolkata_tz)
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+
+    task = db.query(models.Task).filter(models.Task.id == id, models.Task.is_deleted == False).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied to update this task")
+    # Authorization: Admin or task owner/assignee
+    if not is_admin:
+        if task.assigned_to != emp_id and task.created_by != emp_id:
+            raise HTTPException(status_code=403, detail="Access denied to update this task")
+        # Employee CANNOT edit Admin-assigned task fields (only status change allowed)
+        if (task.created_by and task.created_by != emp_id) or task.assigned_at is not None:
+            non_status_fields = [k for k in data.model_dump(exclude_unset=True).keys() if k != "status"]
+            if non_status_fields:
+                raise HTTPException(status_code=403, detail="Employees can only mark Admin-assigned tasks as Completed or Incomplete")
+        if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
+            raise HTTPException(status_code=403, detail="Access denied to update this task")
 
     update_data = data.model_dump(exclude_unset=True)
+    old_assigned_to = task.assigned_to
+    old_status = task.status
+    old_title = task.title
+
+    # 1. Handle Status Change (Completed / Reopened)
     status_changed = "status" in update_data and update_data["status"] != task.status
+    if status_changed:
+        new_status = update_data["status"]
+        if new_status in ["Done", "Completed"]:
+            task.completed_at = now_dt
+        elif new_status in ["Pending", "In Progress", "Running"]:
+            task.completed_at = None
+
+    # 2. Handle Assignment Change
+    assignment_changed = "assigned_to" in update_data and update_data["assigned_to"] != task.assigned_to
+    if assignment_changed:
+        if not is_admin and update_data["assigned_to"] != emp_id:
+            raise HTTPException(status_code=403, detail="Employees cannot reassign tasks to other employees")
+        new_assignee = update_data["assigned_to"]
+        if is_admin:
+            if new_assignee and new_assignee != emp_id:
+                task.assigned_at = now_dt
+            else:
+                task.assigned_at = None
+        else:
+            task.assigned_at = None
+
     for field, value in update_data.items():
         setattr(task, field, value)
 
+    task.updated_at = now_dt
     db.commit()
     db.refresh(task)
+
+    # ── Notification Triggers ────────────────────────────────────────────────
+    # A. Employee completes task created by Admin
+    if status_changed and task.status in ["Done", "Completed"]:
+        if task.created_by and task.created_by != emp_id:
+            _create_notification(
+                db=db,
+                employee_id=task.created_by,
+                title="Task Completed",
+                message=f"{current_user.name} completed: {task.title}",
+                notif_type="TASK",
+                entity_type="task",
+                entity_id=task.id
+            )
+
+    # B. Admin reassigns task to a new employee
+    if assignment_changed and task.assigned_to and task.assigned_to != emp_id:
+        _create_notification(
+            db=db,
+            employee_id=task.assigned_to,
+            title="New task assigned to you",
+            message=f"Task '{task.title}' has been assigned to you by {current_user.name}.",
+            notif_type="TASK",
+            entity_type="task",
+            entity_id=task.id
+        )
+
+    # C. Admin materially edits an assigned task (title, description, deadline, priority)
+    elif is_admin and task.assigned_to and task.assigned_to != emp_id and not assignment_changed:
+        material_changes = [k for k in ["title", "description", "due_date", "priority"] if k in update_data]
+        if material_changes:
+            _create_notification(
+                db=db,
+                employee_id=task.assigned_to,
+                title="Task Updated",
+                message=f"Task '{task.title}' details updated by {current_user.name}.",
+                notif_type="TASK",
+                entity_type="task",
+                entity_id=task.id
+            )
 
     if task.project_id:
         _recompute_project_progress(db, task.project_id)
@@ -429,20 +777,66 @@ def delete_task(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin privilege required to delete tasks")
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    now_dt = datetime.now(kolkata_tz)
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+
+    task = db.query(models.Task).filter(models.Task.id == id, models.Task.is_deleted == False).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    # Authorization:
+    # Admin can delete any task.
+    # Employee can ONLY delete tasks they personally created (created_by == emp_id).
+    # Employee CANNOT delete tasks assigned by Admin (where created_by != emp_id).
+    if not is_admin:
+        if task.created_by != emp_id:
+            raise HTTPException(status_code=403, detail="Employees can only delete tasks personally created by them")
+
+    # Immediate Server-Side Soft Delete
+    task.is_deleted = True
+    task.updated_at = now_dt
+    db.commit()
+
+    if task.project_id:
+        _recompute_project_progress(db, task.project_id)
+        _log_project_activity(db, task.project_id, f"Deleted task '{task.title}'", performed_by=current_user.name)
+
+    return {"success": True, "message": "Task deleted successfully", "id": id}
+
+@router.post("/tasks/{id}/restore", response_model=schemas.TaskResponse)
+def restore_task(
+    id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    now_dt = datetime.now(kolkata_tz)
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
 
     task = db.query(models.Task).filter(models.Task.id == id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    project_id = task.project_id
-    task_title = task.title
-    db.delete(task)
+
+    if not task.is_deleted:
+        return task
+
+    # Authorization: Must be Admin or the author
+    if not is_admin and task.created_by != emp_id:
+        raise HTTPException(status_code=403, detail="Access denied to restore this task")
+
+    task.is_deleted = False
+    task.updated_at = now_dt
     db.commit()
-    if project_id:
-        _recompute_project_progress(db, project_id)
-        _log_project_activity(db, project_id, f"Deleted task '{task_title}'", performed_by=current_user.name)
-    return {"success": True, "message": "Task deleted successfully"}
+    db.refresh(task)
+
+    if task.project_id:
+        _recompute_project_progress(db, task.project_id)
+        _log_project_activity(db, task.project_id, f"Restored task '{task.title}'", performed_by=current_user.name)
+
+    return task
 
 @router.get("/projects/{id}/activity", response_model=List[schemas.ProjectActivityLogResponse])
 def get_project_activity(
@@ -787,13 +1181,102 @@ def update_inquiry_visibility(
     )
     return {"success": True, "is_visible_to_employee": inquiry.is_visible_to_employee}
 
+@router.post("/inquiries/{id}/request-conversion", response_model=schemas.InquiryResponse)
+def request_lead_conversion(
+    id: int,
+    data: schemas.InquiryConversionRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
+    
+    if inquiry.project_id or (inquiry.status or "").lower() == "converted":
+        raise HTTPException(status_code=400, detail="This lead is already converted to a project.")
+        
+    inquiry.conversion_status = "PENDING"
+    inquiry.conversion_notes = data.notes
+    inquiry.conversion_requested_by = current_user.name
+    inquiry.conversion_requested_at = datetime.now(timezone.utc)
+    inquiry.conversion_rejection_reason = None
+    if data.quoted_budget is not None and data.quoted_budget > 0:
+        inquiry.quoted_budget = data.quoted_budget
+    db.commit()
+    db.refresh(inquiry)
+
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "CONVERSION_REQUESTED",
+        current_user.name,
+        f"Project conversion requested by {current_user.name}." + (f" Note: {data.notes}" if data.notes else "")
+    )
+
+    # Notify Admins
+    try:
+        admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
+        for admin in admins:
+            _create_notification(
+                db,
+                user_id=admin.id,
+                title="Project Conversion Request",
+                message=f"{current_user.name} requested project conversion for lead '{inquiry.customer_name}'.",
+                notif_type="LEAD",
+                entity_type="lead",
+                entity_id=str(inquiry.id)
+            )
+    except Exception:
+        pass
+
+    inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inquiry.id).all()
+    return inquiry
+
+@router.post("/inquiries/{id}/reject-conversion", response_model=schemas.InquiryResponse)
+def reject_lead_conversion(
+    id: int,
+    data: schemas.InquiryConversionRejectRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
+    
+    inquiry.conversion_status = "REJECTED"
+    inquiry.conversion_rejection_reason = data.reason
+    db.commit()
+    db.refresh(inquiry)
+
+    _log_lead_activity(
+        db,
+        inquiry.id,
+        "CONVERSION_REJECTED",
+        current_user.name,
+        f"Project conversion rejected by {current_user.name}. Reason: {data.reason}"
+    )
+
+    # Notify assigned employee
+    if inquiry.assigned_employee_id:
+        try:
+            _create_notification(
+                db,
+                employee_id=inquiry.assigned_employee_id,
+                title="Conversion Request Rejected",
+                message=f"Conversion request for lead '{inquiry.customer_name}' was rejected: {data.reason}",
+                notif_type="LEAD",
+                entity_type="lead",
+                entity_id=str(inquiry.id)
+            )
+        except Exception:
+            pass
+
+    inquiry.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inquiry.id).all()
+    return inquiry
+
 @router.post("/inquiries/{id}/convert", response_model=schemas.ProjectResponse)
 def convert_lead_to_project(
     id: int,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    inquiry = _verify_lead_access(id, current_user, db, admin_only=True)
+    inquiry = _verify_lead_access(id, current_user, db, admin_only=False)
     
     if inquiry.project_id or (inquiry.status or "").lower() == "converted":
         existing_proj = db.query(models.Project).filter(models.Project.id == inquiry.project_id).first() if inquiry.project_id else None
@@ -817,6 +1300,7 @@ def convert_lead_to_project(
     db.refresh(new_project)
 
     inquiry.status = "Converted"
+    inquiry.conversion_status = "APPROVED"
     inquiry.project_id = new_project.id
     db.commit()
 
@@ -976,6 +1460,48 @@ def add_followup(
     )
     return followup
 
+@router.put("/inquiries/{id}/followups/{followup_id}", response_model=schemas.LeadFollowupResponse)
+def update_followup(
+    id: int,
+    followup_id: int,
+    data: schemas.LeadFollowupCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=False)
+    followup = db.query(models.LeadFollowup).filter(
+        models.LeadFollowup.id == followup_id,
+        models.LeadFollowup.inquiry_id == id
+    ).first()
+    if not followup:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    followup.note = data.note
+    if data.followup_date is not None:
+        followup.followup_date = data.followup_date
+    if data.followup_type:
+        followup.followup_type = data.followup_type
+    db.commit()
+    db.refresh(followup)
+    return followup
+
+@router.delete("/inquiries/{id}/followups/{followup_id}")
+def delete_followup(
+    id: int,
+    followup_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    _verify_lead_access(id, current_user, db, admin_only=False)
+    followup = db.query(models.LeadFollowup).filter(
+        models.LeadFollowup.id == followup_id,
+        models.LeadFollowup.inquiry_id == id
+    ).first()
+    if not followup:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    db.delete(followup)
+    db.commit()
+    return {"message": "Follow-up deleted successfully"}
+
 # ---------------------------------------------------------
 # LEAD DOCUMENTS (ADMIN & ASSIGNED EMPLOYEE)
 # ---------------------------------------------------------
@@ -1106,12 +1632,130 @@ def get_lead_activity_logs(
 @router.get("/notifications", response_model=List[schemas.NotificationResponse])
 def get_notifications(
     employee_id: Optional[str] = None,
+    current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(models.Notification)
-    if employee_id:
-        query = query.filter(models.Notification.employee_id == employee_id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+
+    if not is_admin:
+        # Strictly scope Employee notifications to their own employee_id or user_id
+        emp_id = current_user.employee_id or str(current_user.id)
+        query = query.filter(
+            or_(
+                models.Notification.employee_id == emp_id,
+                models.Notification.user_id == current_user.id
+            )
+        )
+    else:
+        # Admin can optionally filter by employee_id or view admin notifications
+        if employee_id:
+            query = query.filter(models.Notification.employee_id == employee_id)
+
     return query.order_by(models.Notification.created_at.desc()).limit(100).all()
+
+@router.patch("/notifications/{id}/read")
+@router.put("/notifications/{id}/read")
+def mark_notification_read(
+    id: str,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    try:
+        notif_id = int(id)
+    except (ValueError, TypeError):
+        return {"success": True, "message": "In-memory notification marked as read"}
+    notif = db.query(models.Notification).filter(models.Notification.id == notif_id).first()
+    if not notif:
+        return {"success": True, "message": "Notification not found or already deleted"}
+    notif.is_read = True
+    db.commit()
+    return {"success": True, "message": "Notification marked as read"}
+
+@router.patch("/notifications/{id}/unread")
+@router.put("/notifications/{id}/unread")
+def mark_notification_unread(
+    id: str,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    try:
+        notif_id = int(id)
+    except (ValueError, TypeError):
+        return {"success": True, "message": "In-memory notification marked as unread"}
+    notif = db.query(models.Notification).filter(models.Notification.id == notif_id).first()
+    if not notif:
+        return {"success": True, "message": "Notification not found"}
+    notif.is_read = False
+    db.commit()
+    return {"success": True, "message": "Notification marked as unread"}
+
+@router.post("/notifications/read-all")
+@router.patch("/notifications/read-all")
+@router.put("/notifications/read-all")
+def mark_all_notifications_read(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    query = db.query(models.Notification).filter(models.Notification.is_read == False)
+    if not is_admin:
+        emp_id = current_user.employee_id or str(current_user.id)
+        query = query.filter(
+            or_(
+                models.Notification.employee_id == emp_id,
+                models.Notification.user_id == current_user.id
+            )
+        )
+    query.update({models.Notification.is_read: True}, synchronize_session=False)
+    db.commit()
+    return {"success": True, "message": "All notifications marked as read"}
+
+@router.delete("/notifications/{id}")
+def delete_notification(
+    id: str,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    try:
+        notif_id = int(id)
+    except (ValueError, TypeError):
+        return {"success": True, "message": "In-memory notification deleted"}
+    query = db.query(models.Notification).filter(models.Notification.id == notif_id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin:
+        emp_id = current_user.employee_id or str(current_user.id)
+        query = query.filter(
+            or_(
+                models.Notification.employee_id == emp_id,
+                models.Notification.user_id == current_user.id
+            )
+        )
+    notif = query.first()
+    if not notif:
+        return {"success": True, "message": "Notification not found or already deleted"}
+    db.delete(notif)
+    db.commit()
+    return {"success": True, "message": "Notification deleted successfully"}
+
+@router.delete("/notifications")
+def clear_all_notifications(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    query = db.query(models.Notification)
+    if not is_admin:
+        emp_id = current_user.employee_id or str(current_user.id)
+        query = query.filter(
+            or_(
+                models.Notification.employee_id == emp_id,
+                models.Notification.user_id == current_user.id
+            )
+        )
+    query.delete(synchronize_session=False)
+    db.commit()
+    return {"success": True, "message": "All notifications cleared"}
 
 @router.get("/documents", response_model=List[schemas.DocumentResponse])
 def get_documents(db: Session = Depends(get_db)):
@@ -1135,8 +1779,32 @@ def delete_document(id: int, db: Session = Depends(get_db)):
     return {"success": True, "message": "Document deleted successfully"}
 
 # ---------------------------------------------------------
+# =============================================================
 # PROJECT CHAT & COMMUNICATION
-# ---------------------------------------------------------
+# =============================================================
+def _gather_message_reactions(db: Session, message_ids: List[int], current_user_id: int):
+    """Helper to batch fetch and format reactions for a list of message IDs."""
+    if not message_ids:
+        return {}, {}
+    all_rxns = db.query(models.ProjectMessageReaction).filter(
+        models.ProjectMessageReaction.message_id.in_(message_ids)
+    ).all()
+    reactions_by_msg = {}
+    user_reactions_by_msg = {}
+    for rxn in all_rxns:
+        if rxn.message_id not in reactions_by_msg:
+            reactions_by_msg[rxn.message_id] = {}
+        if rxn.reaction not in reactions_by_msg[rxn.message_id]:
+            reactions_by_msg[rxn.message_id][rxn.reaction] = []
+        reactions_by_msg[rxn.message_id][rxn.reaction].append(rxn.user_name)
+
+        if rxn.user_id == current_user_id:
+            if rxn.message_id not in user_reactions_by_msg:
+                user_reactions_by_msg[rxn.message_id] = []
+            user_reactions_by_msg[rxn.message_id].append(rxn.reaction)
+    return reactions_by_msg, user_reactions_by_msg
+
+
 @router.get("/projects/{project_id}/messages", response_model=List[schemas.ProjectMessageResponse])
 def get_project_messages(
     project_id: int,
@@ -1149,8 +1817,8 @@ def get_project_messages(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied. You are not assigned to this project.")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not a member of this project.")
 
     query = db.query(models.ProjectMessage).filter(models.ProjectMessage.project_id == project_id)
     if before_id:
@@ -1165,10 +1833,15 @@ def get_project_messages(
         models.ProjectChatRead.user_id != current_user.id
     ).scalar() or 0
 
+    message_ids = [m.id for m in messages]
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, message_ids, current_user.id)
+
     res = []
     for m in messages:
         m_dict = schemas.ProjectMessageResponse.model_validate(m).model_dump()
         m_dict["is_read"] = bool(max_other_read and m.id <= max_other_read)
+        m_dict["reactions"] = reactions_by_msg.get(m.id, {})
+        m_dict["user_reactions"] = user_reactions_by_msg.get(m.id, [])
         res.append(schemas.ProjectMessageResponse(**m_dict))
     return res
 
@@ -1184,8 +1857,8 @@ async def send_project_message(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied. You are not assigned to this project.")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied. You are not a member of this project.")
 
     if project.archived_at is not None:
         raise HTTPException(status_code=400, detail="This project is archived. New messages cannot be sent.")
@@ -1219,6 +1892,7 @@ async def send_project_message(
         reply_to_id=data.reply_to_id,
         reply_to_text=reply_to_text,
         reply_to_sender=reply_to_sender,
+        is_pinned=False,
     )
     db.add(new_msg)
     db.commit()
@@ -1244,14 +1918,42 @@ async def send_project_message(
     except Exception as e:
         print(f"Warning: Failed to update sender read record: {e}")
 
+    # Mentions Notification Trigger: check for @member mentions
+    try:
+        if "@" in msg_text:
+            members = db.query(models.ProjectMember).filter(
+                models.ProjectMember.project_id == project_id
+            ).all()
+            for mem in members:
+                # Do not notify sender
+                if mem.employee_id == current_user.employee_id:
+                    continue
+                name_match = mem.employee_name and f"@{mem.employee_name.lower()}" in msg_text.lower()
+                emp_match = mem.employee_id and f"@{mem.employee_id.lower()}" in msg_text.lower()
+                if name_match or emp_match:
+                    _create_notification(
+                        db=db,
+                        employee_id=mem.employee_id,
+                        title=f"Mentioned in {project.projectName or project.name}",
+                        message=f"{current_user.name} mentioned you: {msg_text[:120]}",
+                        notif_type="MENTION",
+                        entity_type="project_chat",
+                        entity_id=str(project_id)
+                    )
+    except Exception as e:
+        print(f"Warning: Failed to trigger mention notifications: {e}")
+
     msg_dict = schemas.ProjectMessageResponse.model_validate(new_msg).model_dump(mode="json")
+    msg_dict["reactions"] = {}
+    msg_dict["user_reactions"] = []
+
     await project_ws_manager.broadcast_to_project(project_id, {
         "type": "new_message",
         "project_id": project_id,
         "message": msg_dict
     })
 
-    return new_msg
+    return schemas.ProjectMessageResponse(**msg_dict)
 
 @router.patch("/projects/{project_id}/messages/{message_id}", response_model=schemas.ProjectMessageResponse)
 async def edit_project_message(
@@ -1261,8 +1963,8 @@ async def edit_project_message(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied to this project")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
 
     msg = db.query(models.ProjectMessage).filter(
         models.ProjectMessage.id == message_id,
@@ -1284,14 +1986,18 @@ async def edit_project_message(
     db.commit()
     db.refresh(msg)
 
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, [message_id], current_user.id)
     msg_dict = schemas.ProjectMessageResponse.model_validate(msg).model_dump(mode="json")
+    msg_dict["reactions"] = reactions_by_msg.get(message_id, {})
+    msg_dict["user_reactions"] = user_reactions_by_msg.get(message_id, [])
+
     await project_ws_manager.broadcast_to_project(project_id, {
         "type": "edit_message",
         "project_id": project_id,
         "message": msg_dict
     })
 
-    return msg
+    return schemas.ProjectMessageResponse(**msg_dict)
 
 @router.delete("/projects/{project_id}/messages/{message_id}")
 async def delete_project_message(
@@ -1300,8 +2006,8 @@ async def delete_project_message(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied to this project")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
 
     msg = db.query(models.ProjectMessage).filter(
         models.ProjectMessage.id == message_id,
@@ -1323,7 +2029,16 @@ async def delete_project_message(
     db.commit()
     db.refresh(msg)
 
+    # Delete any reactions associated with deleted message
+    db.query(models.ProjectMessageReaction).filter(
+        models.ProjectMessageReaction.message_id == message_id
+    ).delete()
+    db.commit()
+
     msg_dict = schemas.ProjectMessageResponse.model_validate(msg).model_dump(mode="json")
+    msg_dict["reactions"] = {}
+    msg_dict["user_reactions"] = []
+
     await project_ws_manager.broadcast_to_project(project_id, {
         "type": "delete_message",
         "project_id": project_id,
@@ -1339,8 +2054,8 @@ async def mark_project_messages_as_read(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied to this project")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
 
     read_record = db.query(models.ProjectChatRead).filter(
         models.ProjectChatRead.project_id == project_id,
@@ -1385,7 +2100,7 @@ def get_project_unread_count(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_user_authorized_for_project(db, project_id, current_user):
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
         return schemas.ProjectUnreadCountResponse(project_id=project_id, unread_count=0)
 
     read_record = db.query(models.ProjectChatRead).filter(
@@ -1414,8 +2129,8 @@ def upload_project_chat_file(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if not is_user_authorized_for_project(db, project_id, current_user):
-        raise HTTPException(status_code=403, detail="Access denied to this project")
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
 
     project = db.query(models.Project).filter(models.Project.id == project_id).first()
     if not project or project.archived_at is not None:
@@ -1448,6 +2163,178 @@ def upload_project_chat_file(
     )
 
 
+# ─── Reactions Endpoint ───
+@router.post("/projects/{project_id}/messages/{message_id}/reactions")
+async def toggle_project_message_reaction(
+    project_id: int,
+    message_id: int,
+    data: schemas.ProjectMessageReactionRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
+
+    msg = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.id == message_id,
+        models.ProjectMessage.project_id == project_id
+    ).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    reaction = data.reaction.strip()
+    if not reaction:
+        raise HTTPException(status_code=400, detail="Reaction cannot be empty")
+
+    allowed_reactions = {"👍", "❤️", "😂", "😮", "😢", "🎉"}
+    if reaction not in allowed_reactions:
+        raise HTTPException(status_code=400, detail=f"Reaction must be one of: {', '.join(allowed_reactions)}")
+
+    existing = db.query(models.ProjectMessageReaction).filter(
+        models.ProjectMessageReaction.message_id == message_id,
+        models.ProjectMessageReaction.user_id == current_user.id,
+        models.ProjectMessageReaction.reaction == reaction
+    ).first()
+
+    if existing:
+        db.delete(existing)
+        db.commit()
+    else:
+        new_rxn = models.ProjectMessageReaction(
+            message_id=message_id,
+            project_id=project_id,
+            user_id=current_user.id,
+            user_name=current_user.name,
+            employee_id=current_user.employee_id,
+            reaction=reaction
+        )
+        db.add(new_rxn)
+        db.commit()
+
+    # Recalculate message reactions
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, [message_id], current_user.id)
+    msg_reactions = reactions_by_msg.get(message_id, {})
+    user_rxns = user_reactions_by_msg.get(message_id, [])
+
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "reaction_update",
+        "project_id": project_id,
+        "message_id": message_id,
+        "reactions": msg_reactions,
+        "user_id": current_user.id
+    })
+
+    return {
+        "success": True,
+        "message_id": message_id,
+        "reactions": msg_reactions,
+        "user_reactions": user_rxns
+    }
+
+
+# ─── Pin Message Endpoint ───
+@router.post("/projects/{project_id}/messages/{message_id}/pin", response_model=schemas.ProjectMessageResponse)
+async def toggle_project_message_pin(
+    project_id: int,
+    message_id: int,
+    data: schemas.ProjectMessagePinRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
+
+    msg = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.id == message_id,
+        models.ProjectMessage.project_id == project_id
+    ).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    msg.is_pinned = data.is_pinned
+    msg.pinned_at = datetime.now(timezone.utc) if data.is_pinned else None
+    msg.pinned_by_id = current_user.id if data.is_pinned else None
+    msg.pinned_by_name = current_user.name if data.is_pinned else None
+    db.commit()
+    db.refresh(msg)
+
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, [message_id], current_user.id)
+    msg_dict = schemas.ProjectMessageResponse.model_validate(msg).model_dump(mode="json")
+    msg_dict["reactions"] = reactions_by_msg.get(message_id, {})
+    msg_dict["user_reactions"] = user_reactions_by_msg.get(message_id, [])
+
+    await project_ws_manager.broadcast_to_project(project_id, {
+        "type": "pin_message",
+        "project_id": project_id,
+        "message_id": message_id,
+        "is_pinned": msg.is_pinned,
+        "message": msg_dict
+    })
+
+    return schemas.ProjectMessageResponse(**msg_dict)
+
+
+# ─── Pinned Messages Endpoint ───
+@router.get("/projects/{project_id}/messages/pinned", response_model=List[schemas.ProjectMessageResponse])
+def get_pinned_project_messages(
+    project_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
+
+    messages = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.project_id == project_id,
+        models.ProjectMessage.is_pinned == True,
+        models.ProjectMessage.is_deleted == False
+    ).order_by(models.ProjectMessage.pinned_at.desc(), models.ProjectMessage.id.desc()).all()
+
+    message_ids = [m.id for m in messages]
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, message_ids, current_user.id)
+
+    res = []
+    for m in messages:
+        m_dict = schemas.ProjectMessageResponse.model_validate(m).model_dump()
+        m_dict["reactions"] = reactions_by_msg.get(m.id, {})
+        m_dict["user_reactions"] = user_reactions_by_msg.get(m.id, [])
+        res.append(schemas.ProjectMessageResponse(**m_dict))
+    return res
+
+
+# ─── Search Messages Endpoint ───
+@router.get("/projects/{project_id}/messages/search", response_model=List[schemas.ProjectMessageResponse])
+def search_project_messages(
+    project_id: int,
+    q: str = Query(..., min_length=1),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if not is_user_authorized_for_project_chat(db, project_id, current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this project chat")
+
+    clean_q = q.strip()
+    if not clean_q:
+        return []
+
+    messages = db.query(models.ProjectMessage).filter(
+        models.ProjectMessage.project_id == project_id,
+        models.ProjectMessage.message.ilike(f"%{clean_q}%"),
+        models.ProjectMessage.is_deleted == False
+    ).order_by(models.ProjectMessage.id.desc()).limit(50).all()
+
+    message_ids = [m.id for m in messages]
+    reactions_by_msg, user_reactions_by_msg = _gather_message_reactions(db, message_ids, current_user.id)
+
+    res = []
+    for m in messages:
+        m_dict = schemas.ProjectMessageResponse.model_validate(m).model_dump()
+        m_dict["reactions"] = reactions_by_msg.get(m.id, {})
+        m_dict["user_reactions"] = user_reactions_by_msg.get(m.id, [])
+        res.append(schemas.ProjectMessageResponse(**m_dict))
+    return res
+
+
 # ---------------------------------------------------------
 # ANNOUNCEMENTS
 # ---------------------------------------------------------
@@ -1461,12 +2348,49 @@ def create_announcement(data: schemas.AnnouncementCreate, db: Session = Depends(
         title=data.title,
         description=data.description,
         priority=data.priority or "NORMAL",
-        published_date=data.published_date or datetime.now(timezone.utc)
+        published_date=data.published_date or datetime.now(timezone.utc),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=365)
     )
     db.add(new_ann)
     db.commit()
     db.refresh(new_ann)
+
+    # Broadcast notification to all users
+    try:
+        users = db.query(models.User).all()
+        for u in users:
+            emp_id = u.employee_id or str(u.id)
+            notif = models.Notification(
+                user_id=u.id,
+                employee_id=emp_id,
+                title=f"New Announcement: {new_ann.title}",
+                message=new_ann.description or "",
+                type="SYSTEM",
+                entity_type="system",
+                entity_id=str(new_ann.id),
+                is_read=False,
+            )
+            db.add(notif)
+        db.commit()
+    except Exception as e:
+        logger.error(f"Error creating announcement notifications: {e}")
+
     return new_ann
+
+@router.put("/announcements/{id}", response_model=schemas.AnnouncementResponse)
+def update_announcement(id: int, data: schemas.AnnouncementCreate, db: Session = Depends(get_db)):
+    ann = db.query(models.Announcement).filter(models.Announcement.id == id).first()
+    if not ann:
+        raise HTTPException(status_code=404, detail="Announcement not found")
+    ann.title = data.title
+    ann.description = data.description
+    if data.priority:
+        ann.priority = data.priority
+    if data.published_date:
+        ann.published_date = data.published_date
+    db.commit()
+    db.refresh(ann)
+    return ann
 
 @router.delete("/announcements/{id}")
 def delete_announcement(id: int, db: Session = Depends(get_db)):
@@ -1496,7 +2420,44 @@ def create_holiday(data: schemas.HolidayCreate, db: Session = Depends(get_db)):
     db.add(new_h)
     db.commit()
     db.refresh(new_h)
+
+    # Broadcast notification to all users
+    try:
+        users = db.query(models.User).all()
+        date_str = new_h.date.strftime("%d %b %Y") if hasattr(new_h.date, 'strftime') else str(new_h.date)
+        for u in users:
+            emp_id = u.employee_id or str(u.id)
+            notif = models.Notification(
+                user_id=u.id,
+                employee_id=emp_id,
+                title=f"New Holiday: {new_h.name}",
+                message=f"Scheduled on {date_str} ({new_h.holiday_type})",
+                type="ATTENDANCE",
+                entity_type="attendance",
+                entity_id=str(new_h.id),
+                is_read=False,
+            )
+            db.add(notif)
+        db.commit()
+    except Exception as e:
+        logger.error(f"Error creating holiday notifications: {e}")
+
     return new_h
+
+@router.put("/holidays/{id}", response_model=schemas.HolidayResponse)
+def update_holiday(id: int, data: schemas.HolidayCreate, db: Session = Depends(get_db)):
+    h = db.query(models.Holiday).filter(models.Holiday.id == id).first()
+    if not h:
+        raise HTTPException(status_code=404, detail="Holiday not found")
+    h.name = data.name
+    h.date = data.date
+    if data.holiday_type:
+        h.holiday_type = data.holiday_type
+    if data.description is not None:
+        h.description = data.description
+    db.commit()
+    db.refresh(h)
+    return h
 
 @router.delete("/holidays/{id}")
 def delete_holiday(id: int, db: Session = Depends(get_db)):
@@ -1506,4 +2467,360 @@ def delete_holiday(id: int, db: Session = Depends(get_db)):
     db.delete(h)
     db.commit()
     return {"success": True, "message": "Holiday deleted successfully"}
+
+
+# ---------------------------------------------------------
+# SYSTEM / CANONICAL ACTIVITY LOGS
+# ---------------------------------------------------------
+@router.get("/activity-logs")
+def get_activity_logs(
+    limit: int = Query(50, ge=1, le=200),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Exposes canonical ActivityLog records.
+    - Admins see system-wide activity.
+    - Employees see activity where employee_id matches their employee ID / user ID or is null (global).
+    """
+    user_role = (current_user.role or "").lower()
+    query = db.query(models.ActivityLog)
+
+    if user_role != "admin":
+        user_emp_id = current_user.employee_id or str(current_user.id)
+        user_id_str = str(current_user.id)
+        query = query.filter(
+            or_(
+                models.ActivityLog.employee_id == user_emp_id,
+                models.ActivityLog.employee_id == user_id_str,
+                models.ActivityLog.employee_id == None,
+                models.ActivityLog.employee_id == ""
+            )
+        )
+
+    logs = query.order_by(models.ActivityLog.created_at.desc()).limit(limit).all()
+
+    items = []
+    for l in logs:
+        perf = l.employee_id or "System"
+        if l.employee_id:
+            user_match = db.query(models.User).filter(
+                models.User.employee_id == l.employee_id
+            ).first()
+            if user_match and user_match.name:
+                perf = user_match.name
+
+        created_str = (
+            l.created_at.isoformat()
+            if l.created_at
+            else datetime.now(timezone.utc).isoformat()
+        )
+
+        items.append({
+            "id": str(l.id),
+            "module": l.action or "General",
+            "description": l.details or l.action or "Activity recorded",
+            "performedBy": perf,
+            "performed_by": perf,
+            "timestamp": created_str,
+            "created_at": created_str,
+        })
+
+    return items
+
+
+@router.post("/activity-logs", status_code=status.HTTP_201_CREATED)
+def create_activity_log(
+    payload: dict,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Persists a new activity log record to models.ActivityLog.
+    Uses authenticated user identity for employee_id / authorization.
+    """
+    module = payload.get("module") or payload.get("action") or "General"
+    description = payload.get("description") or payload.get("details") or module
+    emp_id = current_user.employee_id or str(current_user.id)
+    perf_by = current_user.name or payload.get("performed_by") or payload.get("performedBy") or "User"
+
+    new_log = models.ActivityLog(
+        action=module,
+        employee_id=emp_id,
+        details=description,
+    )
+    db.add(new_log)
+    db.commit()
+    db.refresh(new_log)
+
+    created_str = (
+        new_log.created_at.isoformat()
+        if new_log.created_at
+        else datetime.now(timezone.utc).isoformat()
+    )
+
+    return {
+        "id": str(new_log.id),
+        "module": module,
+        "description": description,
+        "performedBy": perf_by,
+        "performed_by": perf_by,
+        "timestamp": created_str,
+        "created_at": created_str,
+    }
+
+
+# ---------------------------------------------------------
+# UNIFIED GLOBAL SEARCH (ADMIN & EMPLOYEE)
+# ---------------------------------------------------------
+@router.get("/search")
+def global_search(
+    q: str = Query("", min_length=1),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Unified, role-aware, debounced global search across:
+    - Employees (real DB users)
+    - Tasks (filtered by user assignment if employee)
+    - Projects (title, code, client, description)
+    - Documents & Files (reusing existing raw_ocr_text, filename, title, extracted_data)
+    - Leaves (filtered by employee identity if employee)
+    - Leads (admin only)
+    - Notifications (user scoped)
+    """
+    query_str = q.strip()
+    if not query_str:
+        return {
+            "employees": [],
+            "tasks": [],
+            "projects": [],
+            "documents": [],
+            "leaves": [],
+            "leads": [],
+            "notifications": []
+        }
+
+    term = f"%{query_str}%"
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    emp_id = current_user.employee_id or str(current_user.id)
+
+    # 1. Employees (Real Users)
+    emp_query = db.query(models.User).filter(
+        models.User.is_active == True,
+        or_(
+            models.User.name.ilike(term),
+            models.User.employee_id.ilike(term),
+            models.User.email.ilike(term),
+            models.User.designation.ilike(term),
+            models.User.department.ilike(term)
+        )
+    ).limit(8).all()
+    employees_res = [
+        {
+            "id": str(u.id),
+            "employee_id": u.employee_id or "",
+            "name": u.name,
+            "email": u.email,
+            "role": u.role,
+            "department": u.department or "",
+            "designation": u.designation or "",
+            "avatar_id": u.avatar_id,
+        }
+        for u in emp_query
+    ]
+
+    # 2. Tasks
+    task_q = db.query(models.Task).filter(
+        models.Task.is_deleted == False,
+        or_(
+            models.Task.title.ilike(term),
+            models.Task.description.ilike(term)
+        )
+    )
+    if not is_admin:
+        task_q = task_q.filter(
+            or_(
+                models.Task.assigned_to == emp_id,
+                models.Task.created_by == emp_id
+            )
+        )
+    tasks_res = [
+        {
+            "id": str(t.id),
+            "title": t.title,
+            "description": t.description or "",
+            "status": t.status or "Pending",
+            "priority": t.priority or "Medium",
+            "assigned_to": t.assigned_to or "",
+            "assigned_employee_name": t.assigned_employee_name or "",
+        }
+        for t in task_q.limit(8).all()
+    ]
+
+    # 3. Projects
+    proj_q = db.query(models.Project).filter(
+        or_(
+            models.Project.title.ilike(term),
+            models.Project.description.ilike(term),
+            models.Project.project_code.ilike(term),
+            models.Project.client_name.ilike(term)
+        )
+    ).limit(8).all()
+    projects_res = [
+        {
+            "id": str(p.id),
+            "title": p.title,
+            "description": p.description or "",
+            "project_code": p.project_code or "",
+            "status": p.status or "In Progress",
+            "client_name": p.client_name or "",
+        }
+        for p in proj_q
+    ]
+
+    # 4. Documents & Files (Reusing existing searchable document data: title, filename, OCR text, extracted data)
+    doc_q = db.query(models.ProjectDocument).filter(
+        or_(
+            models.ProjectDocument.title.ilike(term),
+            models.ProjectDocument.original_filename.ilike(term),
+            models.ProjectDocument.doc_unique_id.ilike(term),
+            models.ProjectDocument.uploaded_by_name.ilike(term),
+            models.ProjectDocument.raw_ocr_text.ilike(term),
+            func.cast(models.ProjectDocument.extracted_data, String).ilike(term)
+        )
+    ).limit(8).all()
+
+    docs_res = []
+    for d in doc_q:
+        snippet = ""
+        if d.raw_ocr_text and query_str.lower() in d.raw_ocr_text.lower():
+            idx = d.raw_ocr_text.lower().find(query_str.lower())
+            start = max(0, idx - 20)
+            end = min(len(d.raw_ocr_text), idx + len(query_str) + 30)
+            snippet = d.raw_ocr_text[start:end].replace("\n", " ").strip()
+            if start > 0:
+                snippet = f"...{snippet}"
+            if end < len(d.raw_ocr_text):
+                snippet = f"{snippet}..."
+
+        docs_res.append({
+            "id": str(d.id),
+            "doc_unique_id": d.doc_unique_id,
+            "project_id": str(d.project_id) if d.project_id else None,
+            "title": d.title,
+            "original_filename": d.original_filename,
+            "mime_type": d.mime_type or "application/pdf",
+            "status": d.status or "Completed",
+            "uploaded_by_name": d.uploaded_by_name,
+            "snippet": snippet,
+        })
+
+    # 5. Leaves
+    leave_q = db.query(models.LeaveRequest).filter(
+        or_(
+            models.LeaveRequest.leave_type.ilike(term),
+            models.LeaveRequest.reason.ilike(term),
+            models.LeaveRequest.employee_name.ilike(term)
+        )
+    )
+    if not is_admin:
+        leave_q = leave_q.filter(models.LeaveRequest.employee_id == emp_id)
+    leaves_res = [
+        {
+            "id": str(l.id),
+            "employee_name": l.employee_name or "",
+            "leave_type": l.leave_type,
+            "status": l.status,
+            "total_days": l.total_days,
+            "reason": l.reason,
+        }
+        for l in leave_q.limit(6).all()
+    ]
+
+    # 6. Leads (Admin sees all; Employee sees assigned leads)
+    leads_res = []
+    leads_q = db.query(models.Inquiry).filter(
+        or_(
+            models.Inquiry.customer_name.ilike(term),
+            models.Inquiry.company_name.ilike(term),
+            models.Inquiry.subject.ilike(term),
+            models.Inquiry.phone.ilike(term),
+            models.Inquiry.email.ilike(term)
+        )
+    )
+    if not is_admin:
+        leads_q = leads_q.filter(
+            or_(
+                models.Inquiry.assigned_employee_id == emp_id,
+                models.Inquiry.created_by == emp_id
+            )
+        )
+    leads_res = [
+        {
+            "id": str(lead.id),
+            "customer_name": lead.customer_name,
+            "company_name": lead.company_name or "",
+            "subject": lead.subject,
+            "status": lead.status or "New",
+            "phone": lead.phone or "",
+        }
+        for lead in leads_q.limit(6).all()
+    ]
+
+    # 7. Payments & Parties (Admin only)
+    payments_res = []
+    if is_admin:
+        party_q = db.query(models.Party).filter(
+            or_(
+                models.Party.name.ilike(term),
+                models.Party.company_name.ilike(term),
+                models.Party.phone.ilike(term),
+                models.Party.email.ilike(term)
+            )
+        ).limit(6).all()
+        payments_res = [
+            {
+                "id": str(p.id),
+                "name": p.name,
+                "company_name": p.company_name or "",
+                "phone": p.phone or "",
+                "party_type": p.party_type or "CUSTOMER",
+            }
+            for p in party_q
+        ]
+
+    # 8. Notifications
+    notif_q = db.query(models.Notification).filter(
+        or_(
+            models.Notification.employee_id == emp_id,
+            models.Notification.user_id == current_user.id
+        ),
+        or_(
+            models.Notification.title.ilike(term),
+            models.Notification.message.ilike(term)
+        )
+    ).limit(5).all()
+    notifs_res = [
+        {
+            "id": str(n.id),
+            "title": n.title,
+            "message": n.message,
+            "type": n.type or "SYSTEM",
+        }
+        for n in notif_q
+    ]
+
+    return {
+        "employees": employees_res,
+        "tasks": tasks_res,
+        "projects": projects_res,
+        "documents": docs_res,
+        "leaves": leaves_res,
+        "leads": leads_res,
+        "payments": payments_res,
+        "notifications": notifs_res,
+    }
+
+
 

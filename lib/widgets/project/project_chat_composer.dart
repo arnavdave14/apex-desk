@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/project_message_model.dart';
+import '../../models/project_model.dart';
 import '../../theme/app_colors.dart';
 
 class ProjectChatComposer extends StatefulWidget {
@@ -10,6 +11,7 @@ class ProjectChatComposer extends StatefulWidget {
   final bool isArchived;
   final bool isSending;
   final ProjectMessageModel? replyingTo;
+  final List<ProjectMemberModel> projectMembers;
   final VoidCallback onCancelReply;
   final Function({
     required String text,
@@ -24,6 +26,7 @@ class ProjectChatComposer extends StatefulWidget {
     this.isArchived = false,
     this.isSending = false,
     this.replyingTo,
+    this.projectMembers = const [],
     required this.onCancelReply,
     required this.onSend,
     this.onTyping,
@@ -40,10 +43,20 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
   String? _selectedFileName;
   bool _wasTyping = false;
 
+  // Mention state
+  bool _showMentionList = false;
+  int _mentionStartIdx = -1;
+  List<ProjectMemberModel> _filteredMembers = [];
+
   @override
   void initState() {
     super.initState();
+    _focusNode.addListener(_onFocusChanged);
     _textCtrl.addListener(_onTextChanged);
+  }
+
+  void _onFocusChanged() {
+    setState(() {});
   }
 
   void _onTextChanged() {
@@ -52,11 +65,67 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
       _wasTyping = hasText;
       widget.onTyping?.call(hasText);
     }
+    _checkMentionTrigger();
+  }
+
+  void _checkMentionTrigger() {
+    final text = _textCtrl.text;
+    final selection = _textCtrl.selection;
+    if (selection.baseOffset <= 0 || widget.projectMembers.isEmpty) {
+      if (_showMentionList) setState(() => _showMentionList = false);
+      return;
+    }
+
+    final textUpToCursor = text.substring(0, selection.baseOffset);
+    final lastAt = textUpToCursor.lastIndexOf('@');
+    if (lastAt >= 0) {
+      final query = textUpToCursor.substring(lastAt + 1);
+      // Valid mention query if no newline and max 25 chars
+      if (!query.contains('\n') && !query.contains(' ') && query.length < 25) {
+        final q = query.toLowerCase();
+        final matches = widget.projectMembers.where((m) {
+          final name = m.employeeName.toLowerCase();
+          final id = m.employeeId.toLowerCase();
+          return name.contains(q) || id.contains(q);
+        }).toList();
+
+        setState(() {
+          _showMentionList = matches.isNotEmpty;
+          _mentionStartIdx = lastAt;
+          _filteredMembers = matches;
+        });
+        return;
+      }
+    }
+
+    if (_showMentionList) {
+      setState(() => _showMentionList = false);
+    }
+  }
+
+  void _selectMember(ProjectMemberModel member) {
+    final text = _textCtrl.text;
+    final prefix = text.substring(0, _mentionStartIdx);
+    final suffix = _textCtrl.selection.baseOffset <= text.length
+        ? text.substring(_textCtrl.selection.baseOffset)
+        : '';
+    final newText = '$prefix@${member.employeeName} $suffix';
+    _textCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(
+        offset: _mentionStartIdx + member.employeeName.length + 2,
+      ),
+    );
+    setState(() {
+      _showMentionList = false;
+    });
+    _focusNode.requestFocus();
   }
 
   @override
   void dispose() {
     _textCtrl.removeListener(_onTextChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _textCtrl.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -79,10 +148,10 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
     setState(() {
       _selectedFilePath = null;
       _selectedFileName = null;
+      _showMentionList = false;
     });
     _focusNode.requestFocus();
   }
-
 
   Future<void> _pickAttachment() async {
     try {
@@ -102,8 +171,8 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
         ],
       );
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.first;
+      if (result.isNotEmpty) {
+        final file = result.first;
         if (file.path != null) {
           setState(() {
             _selectedFilePath = file.path;
@@ -122,7 +191,7 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
 
     if (widget.isArchived) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
           border: Border(
@@ -134,12 +203,12 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(LucideIcons.archive, size: 16, color: Colors.grey),
+            const Icon(LucideIcons.archive, size: 15, color: Colors.grey),
             const SizedBox(width: 8),
             Text(
               'This project is archived. Chat is read-only.',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 color: isDark ? Colors.white54 : Colors.grey.shade600,
               ),
@@ -150,7 +219,7 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border(
@@ -162,21 +231,101 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // ── Mention Suggestions Popup ──
+          if (_showMentionList && _filteredMembers.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              constraints: const BoxConstraints(maxHeight: 140),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
+                    blurRadius: 8,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: _filteredMembers.length,
+                  separatorBuilder: (_, __) => Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  ),
+                  itemBuilder: (context, index) {
+                    final member = _filteredMembers[index];
+                    final initial = member.employeeName.isNotEmpty
+                        ? member.employeeName[0].toUpperCase()
+                        : '?';
+                    return InkWell(
+                      onTap: () => _selectMember(member),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 12,
+                              backgroundColor: AppColors.primary.withValues(alpha: 0.15),
+                              child: Text(
+                                initial,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                member.employeeName,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              member.role,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? Colors.white38 : Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
           // ── Reply Banner ──
           if (widget.replyingTo != null)
             Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
+                color: AppColors.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: AppColors.primary.withValues(alpha: 0.25),
+                  color: AppColors.primary.withValues(alpha: 0.2),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(LucideIcons.reply, size: 16, color: AppColors.primary),
+                  const Icon(LucideIcons.reply, size: 14, color: AppColors.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
@@ -185,7 +334,7 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
                         Text(
                           'Replying to ${widget.replyingTo!.senderName}',
                           style: const TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                             color: AppColors.primary,
                           ),
@@ -195,18 +344,24 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             color: isDark ? Colors.white70 : Colors.black54,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x, size: 16),
-                    onPressed: widget.onCancelReply,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                  InkWell(
+                    onTap: widget.onCancelReply,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(
+                        LucideIcons.x,
+                        size: 14,
+                        color: isDark ? Colors.white60 : Colors.black45,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -215,8 +370,8 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
           // ── Attachment Preview Banner ──
           if (_selectedFileName != null)
             Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(8),
@@ -226,115 +381,216 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
               ),
               child: Row(
                 children: [
-                  const Icon(LucideIcons.paperclip, size: 16, color: AppColors.primary),
+                  const Icon(LucideIcons.paperclip, size: 14, color: AppColors.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _selectedFileName!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(LucideIcons.x, size: 15, color: Colors.grey),
-                    onPressed: () {
+                  InkWell(
+                    onTap: () {
                       setState(() {
                         _selectedFilePath = null;
                         _selectedFileName = null;
                       });
                     },
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: const Icon(LucideIcons.x, size: 14, color: Colors.grey),
+                    ),
                   ),
                 ],
               ),
             ),
 
-          // ── Input Bar ──
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              IconButton(
-                icon: const Icon(LucideIcons.paperclip, size: 20),
-                tooltip: 'Attach File or Image',
-                color: isDark ? Colors.white60 : Colors.grey.shade600,
-                onPressed: _pickAttachment,
+          // ── Input Bar ─ wrapped in local Theme to kill hover grey ──
+          Theme(
+            data: Theme.of(context).copyWith(
+              hoverColor: Colors.transparent,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              inputDecorationTheme: const InputDecorationTheme(
+                fillColor: Colors.transparent,
+                filled: true,
+                border: InputBorder.none,
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(maxHeight: 120),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                    ),
-                  ),
-                  child: KeyboardListener(
-                    focusNode: FocusNode(),
-                    onKeyEvent: (event) {
-                      if (event is KeyDownEvent &&
-                          event.logicalKey == LogicalKeyboardKey.enter &&
-                          !HardwareKeyboard.instance.isShiftPressed) {
-                        _handleSend();
-                      }
-                    },
-                    child: TextField(
-                      controller: _textCtrl,
-                      focusNode: _focusNode,
-                      maxLines: null,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _handleSend(),
-                      style: const TextStyle(fontSize: 13.5),
-                      decoration: InputDecoration(
-                        hintText: 'Type a message... (Enter to send)',
-                        hintStyle: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? Colors.white38 : Colors.grey.shade500,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        border: InputBorder.none,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // ── Unified pill: attachment + text field ──
+                Expanded(
+                  child: Container(
+                    constraints: const BoxConstraints(maxHeight: 120),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE5E7EB),
+                        width: 1,
                       ),
-                      onChanged: (_) => setState(() {}),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        // Attachment icon – no hover overlay
+                        SizedBox(
+                          width: 40,
+                          height: 44,
+                          child: IconButton(
+                            icon: Icon(
+                              LucideIcons.paperclip,
+                              size: 18,
+                              color: isDark
+                                  ? Colors.white38
+                                  : const Color(0xFFB0B7C3),
+                            ),
+                            tooltip: 'Attach File or Image',
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              hoverColor: Colors.transparent,
+                              splashFactory: NoSplash.splashFactory,
+                              highlightColor: Colors.transparent,
+                            ),
+                            onPressed: _pickAttachment,
+                          ),
+                        ),
+
+                        // Thin vertical divider
+                        Container(
+                          width: 1,
+                          height: 20,
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE5E7EB),
+                        ),
+
+                        // Text field – transparent fill, no hover grey
+                        Expanded(
+                          child: Focus(
+                            onKeyEvent: (node, event) {
+                              if (event is KeyDownEvent &&
+                                  event.logicalKey ==
+                                      LogicalKeyboardKey.enter &&
+                                  !HardwareKeyboard.instance.isShiftPressed) {
+                                if (_showMentionList &&
+                                    _filteredMembers.isNotEmpty) {
+                                  _selectMember(_filteredMembers.first);
+                                  return KeyEventResult.handled;
+                                }
+                                _handleSend();
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: TextField(
+                              controller: _textCtrl,
+                              focusNode: _focusNode,
+                              maxLines: null,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) => _handleSend(),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF111827),
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Type a message...',
+                                hintStyle: TextStyle(
+                                  fontSize: 14,
+                                  color: isDark
+                                      ? Colors.white30
+                                      : const Color(0xFFB0B7C3),
+                                ),
+                                contentPadding:
+                                    const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
+                                border: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                disabledBorder: InputBorder.none,
+                                errorBorder: InputBorder.none,
+                                focusedErrorBorder: InputBorder.none,
+                                fillColor: Colors.transparent,
+                                filled: true,
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _textCtrl,
-                builder: (context, value, _) {
-                  final canSend =
-                      value.text.trim().isNotEmpty || _selectedFilePath != null;
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    decoration: BoxDecoration(
-                      color: canSend ? AppColors.primary : Colors.grey.withValues(alpha: 0.3),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: widget.isSending
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+
+                const SizedBox(width: 8),
+
+                // Send button – no hover overlay
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _textCtrl,
+                  builder: (context, value, _) {
+                    final canSend = value.text.trim().isNotEmpty ||
+                        _selectedFilePath != null;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: canSend
+                            ? const Color(0xFF4F46E5)
+                            : (isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFF1F5F9)),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          hoverColor: Colors.transparent,
+                          splashFactory: NoSplash.splashFactory,
+                          highlightColor: Colors.transparent,
+                        ),
+                        icon: widget.isSending
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                LucideIcons.send,
+                                size: 17,
+                                color: canSend
+                                    ? Colors.white
+                                    : (isDark
+                                        ? Colors.white38
+                                        : const Color(0xFFB0B7C3)),
                               ),
-                            )
-                          : const Icon(LucideIcons.send, size: 17, color: Colors.white),
-                      onPressed: canSend && !widget.isSending ? _handleSend : null,
-                    ),
-                  );
-                },
-              ),
-            ],
+                        onPressed:
+                            canSend && !widget.isSending ? _handleSend : null,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
+
+
         ],
       ),
     );

@@ -53,13 +53,19 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
   }
 
   void _onEnter() {
-    setState(() => _isHovered = true);
-    _hoverCtrl.forward();
+    // Defer the layout-affecting setState to avoid re-entrant hits on
+    // MouseTracker when this fires during a route-transition device-update.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _isHovered = true);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _hoverCtrl.forward(); });
   }
 
   void _onExit() {
-    setState(() => _isHovered = false);
-    _hoverCtrl.reverse();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _isHovered = false);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _hoverCtrl.reverse(); });
   }
 
   @override
@@ -145,8 +151,9 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
                   onTap: widget.onTap,
                   hoverColor: Colors.transparent,
                   focusColor: Colors.transparent,
-                  splashColor: widget.accent.withValues(alpha: 0.15),
-                  highlightColor: widget.accent.withValues(alpha: 0.05),
+                  splashFactory: NoSplash.splashFactory,
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Row(

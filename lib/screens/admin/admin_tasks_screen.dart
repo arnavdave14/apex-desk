@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../providers/today_tasks_provider.dart';
+import '../../providers/employees_provider.dart';
 import '../../models/today_task_model.dart';
 import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Filter Enum
@@ -15,9 +17,7 @@ enum _Filter {
   all,
   personal,
   assigned,
-  high,
-  overdue,
-  inProgress,
+  incomplete,
   completed;
 
   String get label {
@@ -28,14 +28,10 @@ enum _Filter {
         return '👤 Personal';
       case _Filter.assigned:
         return '👥 Assigned';
-      case _Filter.high:
-        return '🔴 High';
-      case _Filter.overdue:
-        return '⏰ Overdue';
-      case _Filter.inProgress:
-        return '🔄 In Progress';
+      case _Filter.incomplete:
+        return 'Incomplete';
       case _Filter.completed:
-        return '✓ Completed';
+        return 'Completed';
     }
   }
 }
@@ -56,6 +52,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   String _query = '';
+  String? _selectedEmployeeName;
 
   @override
   void dispose() {
@@ -75,14 +72,8 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
       case _Filter.assigned:
         result = all.where((t) => t.isEmployee).toList();
         break;
-      case _Filter.high:
-        result = all.where((t) => t.priority == 'High').toList();
-        break;
-      case _Filter.overdue:
-        result = all.where((t) => t.isOverdue).toList();
-        break;
-      case _Filter.inProgress:
-        result = all.where((t) => t.isInProgress).toList();
+      case _Filter.incomplete:
+        result = all.where((t) => !t.isCompleted).toList();
         break;
       case _Filter.completed:
         result = all.where((t) => t.isCompleted).toList();
@@ -91,14 +82,21 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
         result = all;
         break;
     }
+    if (_selectedEmployeeName != null) {
+      result = result.where((t) {
+        final matchesName = t.assignedEmployeeName.isNotEmpty &&
+            t.assignedEmployeeName.toLowerCase() == _selectedEmployeeName!.toLowerCase();
+        final matchesId = t.assignedTo == _selectedEmployeeName;
+        return matchesName || matchesId;
+      }).toList();
+    }
     if (_query.isNotEmpty) {
       result = result
           .where(
             (t) =>
                 t.title.toLowerCase().contains(_query) ||
                 t.description.toLowerCase().contains(_query) ||
-                t.assignedEmployeeName.toLowerCase().contains(_query) ||
-                t.category.toLowerCase().contains(_query),
+                t.assignedEmployeeName.toLowerCase().contains(_query),
           )
           .toList();
     }
@@ -113,12 +111,8 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
         return all.where((t) => t.isPersonal).length;
       case _Filter.assigned:
         return all.where((t) => t.isEmployee).length;
-      case _Filter.high:
-        return all.where((t) => t.priority == 'High').length;
-      case _Filter.overdue:
-        return stats.overdueCount;
-      case _Filter.inProgress:
-        return stats.inProgressCount;
+      case _Filter.incomplete:
+        return all.where((t) => !t.isCompleted).length;
       case _Filter.completed:
         return stats.completedCount;
     }
@@ -146,6 +140,10 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
 
           // Stats row
           _buildStatsRow(isDark, stats),
+          const SizedBox(height: 18),
+
+          // Employee Workload Overview (Workload visibility only)
+          _buildEmployeeWorkloadOverview(all, isDark),
           const SizedBox(height: 18),
 
           // Search + Add
@@ -236,7 +234,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
       ('Total', stats.totalCount, const Color(0xFF6366F1)),
       ('👤 Personal', stats.personalPending, const Color(0xFF6366F1)),
       ('👥 Assigned', stats.assignedPending, const Color(0xFF8B5CF6)),
-      ('🔄 In Progress', stats.inProgressCount, const Color(0xFF6366F1)),
+      ('Incomplete', stats.totalCount - stats.completedCount, const Color(0xFF64748B)),
       ('Completed', stats.completedCount, const Color(0xFF10B981)),
       ('⏰ Overdue', stats.overdueCount, const Color(0xFFEF4444)),
     ];
@@ -256,6 +254,152 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           );
         }).toList(),
       ),
+    );
+  }
+
+  // ── Employee Workload Overview ────────────────────────────────────────────
+
+  Widget _buildEmployeeWorkloadOverview(List<TodayTask> all, bool isDark) {
+    final employees = ref.watch(employeesProvider);
+    if (employees.isEmpty) return const SizedBox.shrink();
+
+    // Map workload for each employee
+    final workloads = employees.map((emp) {
+      final empTasks = all.where((t) {
+        final matchesName = t.assignedEmployeeName.isNotEmpty &&
+            t.assignedEmployeeName.toLowerCase() == emp.name.toLowerCase();
+        final matchesId = t.assignedTo == emp.employeeId || t.assignedTo == emp.id;
+        return matchesName || matchesId;
+      }).toList();
+
+      final total = empTasks.length;
+      final completed = empTasks.where((t) => t.isCompleted).length;
+      final incomplete = total - completed;
+
+      return (
+        name: emp.name,
+        total: total,
+        completed: completed,
+        incomplete: incomplete,
+      );
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Employee Task Overview',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white70 : const Color(0xFF475569),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '· Workload visibility',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            ),
+            if (_selectedEmployeeName != null) ...[
+              const Spacer(),
+              InkWell(
+                onTap: () => setState(() => _selectedEmployeeName = null),
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.x, size: 12, color: isDark ? Colors.white60 : Colors.black54),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Show All',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: workloads.map((w) {
+              final isSelected = _selectedEmployeeName?.toLowerCase() == w.name.toLowerCase();
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: InkWell(
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedEmployeeName = null;
+                      } else {
+                        _selectedEmployeeName = w.name;
+                      }
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? const Color(0xFF6366F1).withValues(alpha: isDark ? 0.12 : 0.04)
+                          : (isDark ? const Color(0xFF1E293B) : Colors.white),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFF6366F1).withValues(alpha: isDark ? 0.55 : 0.38)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.black.withValues(alpha: 0.06)),
+                        width: 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          w.name,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: isSelected
+                                ? const Color(0xFF6366F1)
+                                : (isDark ? Colors.white : const Color(0xFF1E293B)),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${w.total} Tasks · ${w.completed} Completed · ${w.incomplete} Incomplete',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ],
     );
   }
 
@@ -280,7 +424,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           color: isDark ? Colors.white : const Color(0xFF1E293B),
         ),
         decoration: InputDecoration(
-          hintText: 'Search by title, description, employee, category…',
+          hintText: 'Search by title, description, employee…',
           hintStyle: TextStyle(
             fontSize: 12,
             color: isDark ? Colors.white38 : Colors.black38,
@@ -351,7 +495,18 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
             color: isDark ? Colors.white60 : Colors.black54,
           ),
         ),
-        if (_filter != _Filter.all || _query.isNotEmpty) ...[
+        if (_selectedEmployeeName != null) ...[
+          const SizedBox(width: 8),
+          Text(
+            '· for $_selectedEmployeeName',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF6366F1),
+            ),
+          ),
+        ],
+        if (_filter != _Filter.all || _query.isNotEmpty || _selectedEmployeeName != null) ...[
           const SizedBox(width: 8),
           Text(
             '· filtered from ${all.length} total',
@@ -469,8 +624,10 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
   void _confirmDelete() async {
     final confirmed = await showDeleteConfirmationDialog(
       context,
-      title: 'Delete Task',
+      title: 'Delete Task?',
       message: 'Are you sure you want to delete "${widget.task.title}"?',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
     );
 
     if (confirmed == true && mounted) {
@@ -483,13 +640,12 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
     final task = widget.task;
     final isDark = widget.isDark;
     final isCompleted = task.isCompleted;
-    final isInProgress = task.isInProgress;
     final isOverdue = task.isOverdue;
     final notifier = ref.read(todayTasksProvider.notifier);
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -503,7 +659,7 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
         ),
         child: Row(
           children: [
-            // Checkbox
+            // Checkbox (Binary Incomplete / Completed)
             InkWell(
               onTap: () => notifier.toggleTaskStatus(task.id),
               borderRadius: BorderRadius.circular(5),
@@ -514,15 +670,11 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
                 decoration: BoxDecoration(
                   color: isCompleted
                       ? const Color(0xFF10B981)
-                      : isInProgress
-                      ? const Color(0xFF6366F1).withValues(alpha: 0.15)
                       : (isDark ? Colors.white10 : Colors.black12),
                   borderRadius: BorderRadius.circular(5),
                   border: Border.all(
                     color: isCompleted
                         ? const Color(0xFF10B981)
-                        : isInProgress
-                        ? const Color(0xFF6366F1)
                         : (isDark ? Colors.white30 : Colors.black26),
                   ),
                 ),
@@ -532,31 +684,13 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
                         size: 13,
                         color: Colors.white,
                       )
-                    : isInProgress
-                    ? const Icon(
-                        LucideIcons.minus,
-                        size: 13,
-                        color: Color(0xFF6366F1),
-                      )
                     : null,
               ),
             ),
             const SizedBox(width: 12),
 
             // Priority accent bar
-            Container(
-              width: 3,
-              height: 36,
-              decoration: BoxDecoration(
-                color: isCompleted
-                    ? Colors.transparent
-                    : task.priorityColor.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Title + description + category
+            // Title + description
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -567,7 +701,7 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: isCompleted
-                          ? (isDark ? Colors.white38 : Colors.black38)
+                          ? (isDark ? Colors.white60 : const Color(0xFF64748B))
                           : isOverdue
                           ? const Color(0xFFEF4444)
                           : (isDark ? Colors.white : const Color(0xFF1E293B)),
@@ -596,27 +730,23 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
             ),
             const SizedBox(width: 10),
 
-            // Category badge
-            _Chip(text: task.category, color: const Color(0xFF64748B)),
-            const SizedBox(width: 6),
-
             // Assignment
             _Chip(
               text: task.isPersonal
                   ? '👤 Personal'
-                  : '👥 ${task.assignedEmployeeName}',
+                  : '👥 ${task.assignedEmployeeName.isNotEmpty ? task.assignedEmployeeName : task.assignedTo ?? 'Assigned'}',
               color: task.isPersonal
                   ? const Color(0xFF6366F1)
                   : const Color(0xFF8B5CF6),
             ),
             const SizedBox(width: 6),
 
-            // Priority
-            _Chip(text: task.priority, color: task.priorityColor),
-            const SizedBox(width: 6),
-
-            // Status
-            _Chip(text: task.status, color: task.statusColor, filled: true),
+            // Status (Simple Incomplete / Completed)
+            _Chip(
+              text: isCompleted ? 'Completed' : 'Incomplete',
+              color: isCompleted ? const Color(0xFF10B981) : const Color(0xFF64748B),
+              filled: isCompleted,
+            ),
             const SizedBox(width: 6),
 
             // Due date
@@ -676,95 +806,77 @@ class _WorkspaceMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(todayTasksProvider.notifier);
 
-    return PopupMenuButton<String>(
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        LucideIcons.moreVertical,
-        size: 15,
-        color: isDark ? Colors.white60 : Colors.black54,
+    final List<ApexMenuItem<String>> items = [
+      ApexMenuItem(
+        value: 'edit',
+        icon: LucideIcons.edit2,
+        label: 'Edit Task',
+        iconColor: isDark ? Colors.white70 : Colors.black87,
       ),
-      tooltip: 'Task options',
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      itemBuilder: (_) => [
-        // Edit
-        _item(
-          'edit',
-          LucideIcons.edit2,
-          'Edit Task',
-          isDark ? Colors.white70 : Colors.black87,
+      if (task.isCompleted)
+        ApexMenuItem(
+          value: 'incomplete',
+          icon: LucideIcons.rotateCcw,
+          label: 'Mark Incomplete',
+          iconColor: isDark ? Colors.white70 : Colors.black87,
+        )
+      else
+        const ApexMenuItem(
+          value: 'complete',
+          icon: LucideIcons.checkCircle,
+          label: 'Mark Completed',
+          iconColor: Color(0xFF10B981),
+          textColor: Color(0xFF10B981),
         ),
-        // Status submenu items
-        if (!task.isInProgress)
-          _item(
-            'in_progress',
-            LucideIcons.timerReset,
-            'Mark In Progress',
-            const Color(0xFF6366F1),
-          ),
-        if (!task.isCompleted)
-          _item(
-            'complete',
-            LucideIcons.checkCircle,
-            'Mark Completed',
-            const Color(0xFF10B981),
-          ),
-        if (!task.isPending)
-          _item(
-            'pending',
-            LucideIcons.circle,
-            'Mark Pending',
-            const Color(0xFFF59E0B),
-          ),
-        // Duplicate
-        _item(
-          'duplicate',
-          LucideIcons.copy,
-          'Duplicate Task',
-          isDark ? Colors.white70 : Colors.black87,
-        ),
-        const PopupMenuDivider(),
-        // Delete
-        _item('delete', LucideIcons.trash2, 'Delete', const Color(0xFFEF4444)),
-      ],
+      const ApexMenuItem(
+        value: 'delete',
+        icon: LucideIcons.trash2,
+        label: 'Delete Task',
+        isDestructive: true,
+      ),
+    ];
+
+    return ApexActionMenu<String>(
+      items: items,
       onSelected: (v) {
         switch (v) {
           case 'edit':
             showAddTodayTaskDialog(context, editTask: task);
             break;
-          case 'in_progress':
-            notifier.setStatus(task.id, 'In Progress');
-            break;
           case 'complete':
             notifier.setStatus(task.id, 'Completed');
             break;
-          case 'pending':
+          case 'incomplete':
             notifier.setStatus(task.id, 'Pending');
-            break;
-          case 'duplicate':
-            notifier.duplicateTask(task.id);
             break;
           case 'delete':
             onDelete();
             break;
         }
       },
-    );
-  }
-
-  PopupMenuItem<String> _item(
-    String value,
-    IconData icon,
-    String label,
-    Color color,
-  ) {
-    return PopupMenuItem(
-      value: value,
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 10),
-          Text(label, style: TextStyle(fontSize: 13, color: color)),
-        ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: 44,
+          minHeight: 44,
+        ),
+        child: Center(
+          child: Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Icon(
+              LucideIcons.moreVertical,
+              size: 14,
+              color: isDark ? Colors.white60 : Colors.black54,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -854,15 +966,16 @@ class _FilterChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: isActive
-              ? primary
+              ? primary.withValues(alpha: isDark ? 0.12 : 0.04)
               : (isDark ? const Color(0xFF1E293B) : Colors.white),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isActive
-                ? primary
+                ? primary.withValues(alpha: isDark ? 0.55 : 0.38)
                 : (isDark
                       ? Colors.white.withValues(alpha: 0.1)
                       : Colors.black.withValues(alpha: 0.08)),
+            width: 1.0,
           ),
         ),
         child: Row(
@@ -872,9 +985,9 @@ class _FilterChip extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                 color: isActive
-                    ? Colors.white
+                    ? (isDark ? Colors.white : primary)
                     : (isDark ? Colors.white70 : Colors.black54),
               ),
             ),
@@ -883,7 +996,7 @@ class _FilterChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: isActive
-                    ? Colors.white.withValues(alpha: 0.25)
+                    ? primary.withValues(alpha: isDark ? 0.25 : 0.12)
                     : (isDark
                           ? Colors.white.withValues(alpha: 0.1)
                           : Colors.black.withValues(alpha: 0.07)),
@@ -895,7 +1008,7 @@ class _FilterChip extends StatelessWidget {
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                   color: isActive
-                      ? Colors.white
+                      ? primary
                       : (isDark ? Colors.white70 : Colors.black54),
                 ),
               ),

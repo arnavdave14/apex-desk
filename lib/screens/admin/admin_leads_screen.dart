@@ -22,13 +22,19 @@ import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/app_compact_dropdown.dart';
+import '../../widgets/dialogs/add_edit_lead_dialog.dart';
+import '../../widgets/dialogs/add_edit_project_dialog.dart';
+import '../../widgets/dialogs/conversion_request_dialogs.dart';
+import '../../widgets/dialogs/lead_pdf_preview_dialog.dart';
+import '../../widgets/leads/sales_stage_stepper.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 // ─── Avatar palette  ───────────────────────────
 const _avatarGradients = [
-  [Color(0xFF6366F1), Color(0xFF8B5CF6)], 
+  [Color(0xFF6366F1), Color(0xFF8B5CF6)],
   [Color(0xFF3B82F6), Color(0xFF06B6D4)],
-  [Color(0xFF10B981), Color(0xFF34D399)], 
-  [Color(0xFFF59E0B), Color(0xFFF97316)], 
+  [Color(0xFF10B981), Color(0xFF34D399)],
+  [Color(0xFFF59E0B), Color(0xFFF97316)],
   [Color(0xFFEF4444), Color(0xFFF97316)], // Red-Orange
   [Color(0xFF8B5CF6), Color(0xFFEC4899)], // Purple-Pink
   [Color(0xFF14B8A6), Color(0xFF22D3EE)], // Teal-Sky
@@ -53,7 +59,6 @@ List<Color> _gradientForId(String? avatarId, String fallbackName) {
 
 // ─── Status config ────────────────────────────────────────────
 const _allStatuses = ['New', 'Contacted', 'Follow Up', 'Confirmed', 'Lost'];
-const _allPriorities = ['High', 'Medium', 'Low'];
 const _statusColors = {
   'Total': Color(0xFF6366F1),
   'New': Color(0xFF3B82F6),
@@ -65,8 +70,6 @@ const _statusColors = {
 
 Color _statusColor(String s) => _statusColors[s] ?? AppColors.info;
 
-// ─── Sources ──────────────────────────────────────────────────
-const _sources = ['Website', 'Referral', 'Cold Call', 'Social Media', 'Exhibition', 'Other'];
 
 // =============================================================
 // Main Screen
@@ -106,7 +109,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
 
   void _checkTargetId() {
     final targetId = widget.targetId;
-    if (targetId != null && targetId.isNotEmpty && targetId != _processedTargetId) {
+    if (targetId != null &&
+        targetId.isNotEmpty &&
+        targetId != _processedTargetId) {
       _processedTargetId = targetId;
       _searchController.clear();
       _searchQuery = '';
@@ -162,11 +167,12 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
 
   void _confirmDeleteSelected(BuildContext context) async {
     if (_selectedLeadIds.isEmpty) return;
-    
+
     final confirmed = await showDeleteConfirmationDialog(
       context,
       title: 'Delete Selected Leads',
-      message: 'You are about to delete ${_selectedLeadIds.length} leads. This action cannot be undone.',
+      message:
+          'You are about to delete ${_selectedLeadIds.length} leads. This action cannot be undone.',
     );
 
     if (confirmed == true && mounted) {
@@ -194,9 +200,13 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   List<InquiryModel> _filtered(List<InquiryModel> all) {
     var list = List<InquiryModel>.from(all);
 
-    // Filter by status
+    // Filter by status or conversion requests
     if (_filterStatus != 'All') {
-      list = list.where((l) => l.status == _filterStatus).toList();
+      if (_filterStatus == 'Requests') {
+        list = list.where((l) => l.conversionStatus == 'PENDING').toList();
+      } else {
+        list = list.where((l) => l.status == _filterStatus).toList();
+      }
     }
 
     // Filter by search query
@@ -204,11 +214,18 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     if (q.isNotEmpty) {
       list = list.where((l) {
         final nameMatch = l.clientName.toLowerCase().contains(q);
-        final phoneMatch = l.clientPhone.contains(q) || l.contacts.any((c) => c.phoneNumber.contains(q));
+        final phoneMatch = l.clientPhone.contains(q) ||
+            l.contacts.any((c) => c.phoneNumber.contains(q));
         final emailMatch = l.clientEmail.toLowerCase().contains(q);
-        final projectMatch = l.projectName.toLowerCase().contains(q) || l.details.toLowerCase().contains(q);
-        final assignedMatch = l.assignedEmployeeName?.toLowerCase().contains(q) ?? false;
-        return nameMatch || phoneMatch || emailMatch || projectMatch || assignedMatch;
+        final projectMatch = l.projectName.toLowerCase().contains(q) ||
+            l.details.toLowerCase().contains(q);
+        final assignedMatch =
+            l.assignedEmployeeName?.toLowerCase().contains(q) ?? false;
+        return nameMatch ||
+            phoneMatch ||
+            emailMatch ||
+            projectMatch ||
+            assignedMatch;
       }).toList();
     }
 
@@ -228,7 +245,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
         });
         break;
       case 'Client Name A–Z':
-        list.sort((a, b) => a.clientName.toLowerCase().compareTo(b.clientName.toLowerCase()));
+        list.sort((a, b) =>
+            a.clientName.toLowerCase().compareTo(b.clientName.toLowerCase()));
         break;
     }
 
@@ -241,9 +259,12 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     final leadsState = ref.watch(leadsProvider);
     final allLeads = leadsState.leads;
     final filtered = _filtered(allLeads);
-  
+
     final total = allLeads.length;
-    final byStatus = <String, int>{for (final s in _allStatuses) s: allLeads.where((l) => l.status == s).length};
+    final byStatus = <String, int>{
+      for (final s in _allStatuses)
+        s: allLeads.where((l) => l.status == s).length
+    };
 
     return MouseRegion(
       cursor: _isDraggingAnyLead ? SystemMouseCursors.click : MouseCursor.defer,
@@ -257,247 +278,333 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
         child: RefreshIndicator(
           onRefresh: () => ref.read(leadsProvider.notifier).refresh(),
           child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ─── Header / Selection Toolbar ───
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              child: _selectedLeadIds.isNotEmpty
-                  ? Container(
-                      key: const ValueKey('selection_toolbar'),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 32.0, vertical: 24.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ─── Header / Selection Toolbar ───
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: _selectedLeadIds.isNotEmpty
+                      ? Container(
+                          key: const ValueKey('selection_toolbar'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value:
+                                    _selectedLeadIds.length == filtered.length
+                                        ? true
+                                        : null,
+                                tristate: true,
+                                onChanged: (val) => _selectAll(val, filtered),
+                                activeColor: AppColors.primary,
+                                mouseCursor: SystemMouseCursors.click,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${_selectedLeadIds.length} selected',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: AppColors.primary),
+                              ),
+                              const Spacer(),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _confirmDeleteSelected(context),
+                                icon: const Icon(LucideIcons.trash2,
+                                    size: 18, color: AppColors.error),
+                                label: const Text('Delete',
+                                    style: TextStyle(color: AppColors.error)),
+                                style: TextButton.styleFrom(
+                                  backgroundColor:
+                                      AppColors.error.withValues(alpha: 0.1),
+                                  foregroundColor: AppColors.error,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Row(
+                          key: const ValueKey('normal_header'),
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Lead Management',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Manage inquiries, follow-ups, payments, and task assignments.',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge
+                                        ?.copyWith(
+                                          color: isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.textSecondaryLight,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            if (allLeads.any(
+                                (l) => l.conversionStatus == 'PENDING')) ...[
+                              _PendingRequestsHeaderButton(
+                                count: allLeads
+                                    .where(
+                                        (l) => l.conversionStatus == 'PENDING')
+                                    .length,
+                                isDark: isDark,
+                                isSelected: _filterStatus == 'Requests',
+                                onTap: () {
+                                  setState(() {
+                                    _filterStatus = _filterStatus == 'Requests'
+                                        ? 'All'
+                                        : 'Requests';
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            _PrimaryNewLeadButton(
+                              onPressed: () => _showAddLeadDialog(context),
+                            ),
+                          ],
+                        ),
+                ),
+                const SizedBox(height: 24),
+
+                // ─── Counters ───
+                _buildCounterRow(context, isDark, total, byStatus, allLeads),
+                const SizedBox(height: 24),
+
+                // ─── Search + Sort Toolbar ───
+                _buildSearchAndSort(context, isDark, filtered.length, total),
+                const SizedBox(height: 24),
+
+                // ─── Lead list ───
+                if (leadsState.isLoading && allLeads.isEmpty)
+                  const Center(
+                      child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 60),
+                          child: CircularProgressIndicator()))
+                else if (leadsState.error != null && allLeads.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 60),
+                      child: Column(
                         children: [
-                          Checkbox(
-                            value: _selectedLeadIds.length == filtered.length ? true : null,
-                            tristate: true,
-                            onChanged: (val) => _selectAll(val, filtered),
-                            activeColor: AppColors.primary,
-                            mouseCursor: SystemMouseCursors.click,
-                          ),
-                          const SizedBox(width: 8),
+                          Icon(LucideIcons.alertCircle,
+                              size: 48,
+                              color: AppColors.error.withValues(alpha: 0.7)),
+                          const SizedBox(height: 12),
+                          Text('Could not load leads',
+                              style: TextStyle(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 8),
+                          TextButton(
+                              onPressed: () =>
+                                  ref.read(leadsProvider.notifier).refresh(),
+                              child: const Text('Retry')),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (filtered.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 60),
+                      child: Column(
+                        children: [
+                          Icon(LucideIcons.inbox,
+                              size: 56, color: Colors.grey.shade400),
+                          const SizedBox(height: 16),
                           Text(
-                            '${_selectedLeadIds.length} selected',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.primary),
+                            _filterStatus != 'All'
+                                ? 'No $_filterStatus Leads'
+                                : (_searchQuery.isNotEmpty
+                                    ? 'No leads match your search'
+                                    : 'No leads found'),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white70
+                                  : Colors.grey.shade700,
+                            ),
                           ),
-                          const Spacer(),
-                          TextButton.icon(
-                            onPressed: () => _confirmDeleteSelected(context),
-                            icon: const Icon(LucideIcons.trash2, size: 18, color: AppColors.error),
-                            label: const Text('Delete', style: TextStyle(color: AppColors.error)),
-                            style: TextButton.styleFrom(
-                              backgroundColor: AppColors.error.withValues(alpha: 0.1),
-                              foregroundColor: AppColors.error,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          const SizedBox(height: 8),
+                          Text(
+                            _filterStatus != 'All'
+                                ? 'There are currently no leads in $_filterStatus status.'
+                                : 'Add a new lead to get started.',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
                             ),
                           ),
                         ],
                       ),
-                    )
-                  : Row(
-                      key: const ValueKey('normal_header'),
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Lead Management',
-                                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Manage inquiries, follow-ups, payments, and task assignments.',
-                                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                      color: isDark
-                                          ? AppColors.textSecondaryDark
-                                          : AppColors.textSecondaryLight,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        _PrimaryNewLeadButton(
-                          onPressed: () => _showAddLeadDialog(context),
-                        ),
-                      ],
                     ),
-            ),
-            const SizedBox(height: 24),
-
-            // ─── Counters ───
-            _buildCounterRow(context, isDark, total, byStatus),
-            const SizedBox(height: 24),
-
-            // ─── Search + Sort Toolbar ───
-            _buildSearchAndSort(context, isDark, filtered.length, total),
-            const SizedBox(height: 24),
-
-            // ─── Lead list ───
-            if (leadsState.isLoading && allLeads.isEmpty)
-              const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 60), child: CircularProgressIndicator()))
-            else if (leadsState.error != null && allLeads.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 60),
-                  child: Column(
-                    children: [
-                      Icon(LucideIcons.alertCircle, size: 48, color: AppColors.error.withValues(alpha: 0.7)),
-                      const SizedBox(height: 12),
-                      Text('Could not load leads', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      TextButton(onPressed: () => ref.read(leadsProvider.notifier).refresh(), child: const Text('Retry')),
-                    ],
-                  ),
-                ),
-              )
-            else if (filtered.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 60),
-                  child: Column(
-                    children: [
-                      Icon(LucideIcons.inbox, size: 56, color: Colors.grey.shade400),
-                      const SizedBox(height: 16),
-                      Text(
-                        _filterStatus != 'All'
-                            ? 'No $_filterStatus Leads'
-                            : (_searchQuery.isNotEmpty
-                                ? 'No leads match your search'
-                                : 'No leads found'),
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white70 : Colors.grey.shade700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _filterStatus != 'All'
-                            ? 'There are currently no leads in $_filterStatus status.'
-                            : 'Add a new lead to get started.',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              ReorderableListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                onReorder: (oldIndex, newIndex) {
-                  if (_isDraggingAnyLead) {
-                    setState(() {
-                      _isDraggingAnyLead = false;
-                      _sortOption = 'Custom';
-                    });
-                  } else {
-                    setState(() => _sortOption = 'Custom');
-                  }
-                  final oldLead = filtered[oldIndex];
-                  final targetIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
-                  final newLead = filtered[targetIndex];
-                  final trueOldIndex = allLeads.indexOf(oldLead);
-                  final trueNewIndex = allLeads.indexOf(newLead);
-                  if (trueOldIndex != -1 && trueNewIndex != -1) {
-                    ref.read(leadsProvider.notifier).reorderLocal(trueOldIndex, trueNewIndex);
-                  }
-                },
-                proxyDecorator: (child, index, animation) {
-                  if (!_isDraggingAnyLead) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && !_isDraggingAnyLead) {
-                        setState(() => _isDraggingAnyLead = true);
+                  )
+                else
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    onReorder: (oldIndex, newIndex) {
+                      if (_isDraggingAnyLead) {
+                        setState(() {
+                          _isDraggingAnyLead = false;
+                          _sortOption = 'Custom';
+                        });
+                      } else {
+                        setState(() => _sortOption = 'Custom');
                       }
-                    });
-                  }
-                  return AnimatedBuilder(
-                    animation: animation,
-                    builder: (context, child) {
-                      final animValue = Curves.easeInOut.transform(animation.value);
-                      final scale = 1.0 + (0.02 * animValue);
-                      return Transform.scale(
-                        scale: scale,
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Material(
-                            elevation: 8 * animValue,
-                            color: Colors.transparent,
-                            shadowColor: Colors.black.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(16),
-                            child: child,
-                          ),
+                      final oldLead = filtered[oldIndex];
+                      final targetIndex =
+                          newIndex > oldIndex ? newIndex - 1 : newIndex;
+                      final newLead = filtered[targetIndex];
+                      final trueOldIndex = allLeads.indexOf(oldLead);
+                      final trueNewIndex = allLeads.indexOf(newLead);
+                      if (trueOldIndex != -1 && trueNewIndex != -1) {
+                        ref
+                            .read(leadsProvider.notifier)
+                            .reorderLocal(trueOldIndex, trueNewIndex);
+                      }
+                    },
+                    proxyDecorator: (child, index, animation) {
+                      if (!_isDraggingAnyLead) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && !_isDraggingAnyLead) {
+                            setState(() => _isDraggingAnyLead = true);
+                          }
+                        });
+                      }
+                      return AnimatedBuilder(
+                        animation: animation,
+                        builder: (context, child) {
+                          final animValue =
+                              Curves.easeInOut.transform(animation.value);
+                          final scale = 1.0 + (0.02 * animValue);
+                          return Transform.scale(
+                            scale: scale,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Material(
+                                elevation: 8 * animValue,
+                                color: Colors.transparent,
+                                shadowColor:
+                                    Colors.black.withValues(alpha: 0.5),
+                                borderRadius: BorderRadius.circular(16),
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                        child: child,
+                      );
+                    },
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final lead = filtered[index];
+                      final isDeleting = _deletingIds.contains(lead.id);
+                      return AnimatedOpacity(
+                        key: ValueKey(lead.id),
+                        duration: const Duration(milliseconds: 300),
+                        opacity: isDeleting ? 0.0 : 1.0,
+                        child: _AnimatedLeadCard(
+                          key:
+                              _leadKeys.putIfAbsent(lead.id, () => GlobalKey()),
+                          lead: lead,
+                          index: index,
+                          initialExpanded: _autoExpandedIds.contains(lead.id),
+                          isSelected: _selectedLeadIds.contains(lead.id),
+                          onSelect: () => _toggleSelection(lead.id),
+                          onDelete: (id) async {
+                            setState(() => _deletingIds.add(id));
+                            await Future.delayed(
+                                const Duration(milliseconds: 320));
+                            ref.read(leadsProvider.notifier).deleteLead(id);
+                            setState(() => _deletingIds.remove(id));
+                          },
+                          onDragStart: () {
+                            if (mounted)
+                              setState(() => _isDraggingAnyLead = true);
+                          },
+                          onDragEnd: () {
+                            if (mounted)
+                              setState(() => _isDraggingAnyLead = false);
+                          },
                         ),
                       );
                     },
-                    child: child,
-                  );
-                },
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final lead = filtered[index];
-                  final isDeleting = _deletingIds.contains(lead.id);
-                  return AnimatedOpacity(
-                    key: ValueKey(lead.id),
-                    duration: const Duration(milliseconds: 300),
-                    opacity: isDeleting ? 0.0 : 1.0,
-                    child: _AnimatedLeadCard(
-                      key: _leadKeys.putIfAbsent(lead.id, () => GlobalKey()),
-                      lead: lead,
-                      index: index,
-                      initialExpanded: _autoExpandedIds.contains(lead.id),
-                      isSelected: _selectedLeadIds.contains(lead.id),
-                      onSelect: () => _toggleSelection(lead.id),
-                      onDelete: (id) async {
-                        setState(() => _deletingIds.add(id));
-                        await Future.delayed(const Duration(milliseconds: 320));
-                        ref.read(leadsProvider.notifier).deleteLead(id);
-                        setState(() => _deletingIds.remove(id));
-                      },
-                      onDragStart: () {
-                        if (mounted) setState(() => _isDraggingAnyLead = true);
-                      },
-                      onDragEnd: () {
-                        if (mounted) setState(() => _isDraggingAnyLead = false);
-                      },
-                    ),
-                  );
-                },
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
-  Widget _buildCounterRow(BuildContext context, bool isDark, int total, Map<String, int> byStatus) {
+  Widget _buildCounterRow(BuildContext context, bool isDark, int total,
+      Map<String, int> byStatus, List<InquiryModel> allLeads) {
+    final pendingCount =
+        allLeads.where((l) => l.conversionStatus == 'PENDING').length;
     final chips = [
       ('Total', total, const Color(0xFF6366F1), 'All'),
+      if (pendingCount > 0 || _filterStatus == 'Requests')
+        ('Requests', pendingCount, const Color(0xFFF59E0B), 'Requests'),
       ('New', byStatus['New'] ?? 0, const Color(0xFF3B82F6), 'New'),
-      ('Contacted', byStatus['Contacted'] ?? 0, const Color(0xFF0EA5E9), 'Contacted'),
-      ('Follow Up', byStatus['Follow Up'] ?? 0, const Color(0xFFF59E0B), 'Follow Up'),
-      ('Confirmed', byStatus['Confirmed'] ?? 0, const Color(0xFF10B981), 'Confirmed'),
+      (
+        'Contacted',
+        byStatus['Contacted'] ?? 0,
+        const Color(0xFF0EA5E9),
+        'Contacted'
+      ),
+      (
+        'Follow Up',
+        byStatus['Follow Up'] ?? 0,
+        const Color(0xFFF59E0B),
+        'Follow Up'
+      ),
+      (
+        'Confirmed',
+        byStatus['Confirmed'] ?? 0,
+        const Color(0xFF10B981),
+        'Confirmed'
+      ),
       ('Lost', byStatus['Lost'] ?? 0, const Color(0xFFEF4444), 'Lost'),
     ];
 
@@ -511,7 +618,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
               final isSelected = _filterStatus == filterVal;
               return Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(right: entry.key == chips.length - 1 ? 0 : 12.0),
+                  padding: EdgeInsets.only(
+                      right: entry.key == chips.length - 1 ? 0 : 8.0),
                   child: _SummaryCard(
                     label: label,
                     count: count,
@@ -527,12 +635,12 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
           );
         } else {
           return Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: 8,
+            runSpacing: 8,
             children: chips.map((chip) {
               final (label, count, color, filterVal) = chip;
               final isSelected = _filterStatus == filterVal;
-              final itemWidth = (constraints.maxWidth - 12) / 2;
+              final itemWidth = (constraints.maxWidth - 8) / 2;
               return SizedBox(
                 width: itemWidth,
                 child: _SummaryCard(
@@ -552,7 +660,8 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     );
   }
 
-  Widget _buildSearchAndSort(BuildContext context, bool isDark, int filteredCount, int totalCount) {
+  Widget _buildSearchAndSort(
+      BuildContext context, bool isDark, int filteredCount, int totalCount) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -581,24 +690,32 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                           )
                         : null,
                     filled: true,
-                    fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.white,
+                    fillColor: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.white,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(999),
                       borderSide: BorderSide(
-                        color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade200,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Colors.grey.shade200,
                       ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(999),
                       borderSide: BorderSide(
-                        color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade200,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Colors.grey.shade200,
                       ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(999),
-                      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                      borderSide: const BorderSide(
+                          color: AppColors.primary, width: 1.5),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
                   ),
                 ),
               ),
@@ -608,10 +725,14 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
               height: 44,
               width: 185,
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.white,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : Colors.white,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
-                  color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade200,
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.grey.shade200,
                 ),
               ),
               child: Material(
@@ -622,35 +743,32 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                   initialValue: _sortOption,
                   tooltip: 'Sort Leads',
                   color: isDark ? AppColors.surfaceDark : Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: apexPopupMenuShape(isDark),
                   elevation: 8,
                   position: PopupMenuPosition.under,
-                  offset: const Offset(0, 8),
+                  offset: const Offset(0, 6),
                   onSelected: (v) => setState(() => _sortOption = v),
                   itemBuilder: (context) {
-                    return ['Newest', 'Oldest', 'Recently Updated', 'Client Name A–Z'].map((opt) {
+                    return [
+                      'Newest',
+                      'Oldest',
+                      'Recently Updated',
+                      'Client Name A–Z'
+                    ].map((opt) {
                       final isSel = _sortOption == opt;
                       return PopupMenuItem<String>(
                         value: opt,
-                        height: 40,
+                        height: 38,
+                        padding: EdgeInsets.zero,
                         mouseCursor: SystemMouseCursors.click,
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.check,
-                              size: 16,
-                              color: isSel ? AppColors.primary : Colors.transparent,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              opt,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: isSel ? FontWeight.w600 : FontWeight.normal,
-                                color: isSel ? AppColors.primary : (isDark ? Colors.white : Colors.black87),
-                              ),
-                            ),
-                          ],
+                        child: ApexMenuHoverTile(
+                          label: opt,
+                          isDark: isDark,
+                          isSelected: isSel,
+                          trailing: isSel
+                              ? const Icon(LucideIcons.check,
+                                  size: 15, color: AppColors.primary)
+                              : null,
                         ),
                       );
                     }).toList();
@@ -697,7 +815,9 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w500,
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            color: isDark
+                ? AppColors.textSecondaryDark
+                : AppColors.textSecondaryLight,
           ),
         ),
       ],
@@ -705,14 +825,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   }
 
   void _showAddLeadDialog(BuildContext context) {
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => _AddLeadDialog(
-        onCreated: (lead, extraPhones) async {
-          await ref.read(leadsProvider.notifier).addLead(lead, extraPhones: extraPhones);
-        },
-      ),
-    );
+    showAddEditLeadDialog(context);
   }
 }
 
@@ -738,8 +851,16 @@ class _PrimaryNewLeadButtonState extends State<_PrimaryNewLeadButton> {
     const primaryColor = AppColors.primary;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _isHovered = true);
+        });
+      },
+      onExit: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _isHovered = false);
+        });
+      },
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTapDown: (_) => setState(() => _isPressed = true),
@@ -758,8 +879,8 @@ class _PrimaryNewLeadButtonState extends State<_PrimaryNewLeadButton> {
             color: primaryColor.withValues(alpha: _isHovered ? 0.18 : 0.10),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: primaryColor.withValues(alpha: _isHovered ? 0.5 : 0.3),
-              width: 1.2,
+              color: primaryColor.withValues(alpha: _isHovered ? 0.45 : 0.28),
+              width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
@@ -827,41 +948,61 @@ class _SummaryCardState extends State<_SummaryCard> {
     final isDark = widget.isDark;
     final isActive = isSelected || _isHovered;
 
+    final textStyle = TextStyle(
+      fontSize: 12.0,
+      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+      letterSpacing: 0.3,
+    );
+
+    final tp = TextPainter(
+      text: TextSpan(text: widget.label, style: textStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final textLineWidth = tp.width;
+
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        if (mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted) setState(() => _isHovered = false);
+      },
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, _isHovered ? -2 : 0, 0),
-          height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: isActive
-                ? color.withValues(alpha: isDark ? 0.20 : 0.10)
-                : (isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white),
-            borderRadius: BorderRadius.circular(12),
+            color: isSelected
+                ? color.withValues(alpha: isDark ? 0.12 : 0.04)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.03)
+                    : Colors.white),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: isActive
-                  ? color
-                  : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200),
-              width: isActive ? 1.5 : 1.0,
+              color: isSelected
+                  ? color.withValues(alpha: isDark ? 0.55 : 0.38)
+                  : (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.grey.shade200),
+              width: 1.0,
             ),
             boxShadow: [
-              if (isActive)
+              if (isSelected)
                 BoxShadow(
-                  color: color.withValues(alpha: _isHovered ? 0.22 : 0.12),
-                  blurRadius: _isHovered ? 10 : 6,
-                  offset: Offset(0, _isHovered ? 4 : 2),
+                  color: color.withValues(alpha: 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
                 )
               else if (!isDark)
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.02),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
                 ),
             ],
           ),
@@ -869,18 +1010,50 @@ class _SummaryCardState extends State<_SummaryCard> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: isActive
-                      ? (isDark ? Colors.white : color)
-                      : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                ),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 12.0,
+                      color: isActive
+                          ? (isDark ? Colors.white : color)
+                          : (isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight),
+                      fontWeight:
+                          isActive ? FontWeight.w700 : FontWeight.w600,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    curve: Curves.easeOutCubic,
+                    height: 2.0,
+                    width: isActive ? textLineWidth : 0.0,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(1),
+                      boxShadow: [
+                        BoxShadow(
+                          color: isActive
+                              ? color.withValues(alpha: 0.35)
+                              : Colors.transparent,
+                          blurRadius: 2,
+                          offset: const Offset(0, 0.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(width: 8),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
+                duration: const Duration(milliseconds: 160),
                 transitionBuilder: (child, animation) {
                   return ScaleTransition(scale: animation, child: child);
                 },
@@ -889,8 +1062,121 @@ class _SummaryCardState extends State<_SummaryCard> {
                   key: ValueKey('${widget.label}_${widget.count}'),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    fontSize: 15,
+                    fontSize: 13.0,
                     color: isActive ? color : color.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PendingRequestsHeaderButton extends StatefulWidget {
+  final int count;
+  final bool isDark;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _PendingRequestsHeaderButton({
+    required this.count,
+    required this.isDark,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  State<_PendingRequestsHeaderButton> createState() =>
+      _PendingRequestsHeaderButtonState();
+}
+
+class _PendingRequestsHeaderButtonState
+    extends State<_PendingRequestsHeaderButton> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const amberColor = Color(0xFFD97706);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: widget.isSelected
+                ? amberColor.withValues(alpha: widget.isDark ? 0.15 : 0.05)
+                : (_isHovered
+                    ? amberColor.withValues(alpha: widget.isDark ? 0.12 : 0.04)
+                    : amberColor.withValues(
+                        alpha: widget.isDark ? 0.08 : 0.03)),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: widget.isSelected
+                  ? amberColor.withValues(alpha: widget.isDark ? 0.55 : 0.38)
+                  : amberColor.withValues(alpha: _isHovered ? 0.35 : 0.18),
+              width: 1.0,
+            ),
+            boxShadow: [
+              if (widget.isSelected)
+                BoxShadow(
+                  color: amberColor.withValues(alpha: 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                LucideIcons.bellRing,
+                size: 15,
+                color: widget.isSelected
+                    ? amberColor
+                    : (widget.isDark ? const Color(0xFFFBBF24) : amberColor),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Conversion Requests',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: widget.isSelected
+                      ? (widget.isDark ? const Color(0xFFFBBF24) : const Color(0xFF92400E))
+                      : (widget.isDark
+                          ? Colors.white
+                          : const Color(0xFF92400E)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: widget.isSelected
+                      ? amberColor.withValues(alpha: widget.isDark ? 0.25 : 0.12)
+                      : (widget.isDark
+                          ? const Color(0xFFFBBF24).withValues(alpha: 0.2)
+                          : amberColor.withValues(alpha: 0.18)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${widget.count}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: widget.isSelected
+                        ? amberColor
+                        : (widget.isDark
+                            ? const Color(0xFFFBBF24)
+                            : amberColor),
                   ),
                 ),
               ),
@@ -934,7 +1220,9 @@ class _LeadDragHandleState extends State<_LeadDragHandle> {
       onExit: (_) {
         if (mounted) setState(() => _isHovered = false);
       },
-      cursor: (_isHovered || _isDragging) ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      cursor: (_isHovered || _isDragging)
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
       child: ReorderableDragStartListener(
         index: widget.index,
         child: Listener(
@@ -961,7 +1249,9 @@ class _LeadDragHandleState extends State<_LeadDragHandle> {
             child: Icon(
               LucideIcons.gripVertical,
               size: 20,
-              color: (_isHovered || _isDragging) ? AppColors.primary : Colors.grey.shade400,
+              color: (_isHovered || _isDragging)
+                  ? AppColors.primary
+                  : Colors.grey.shade400,
             ),
           ),
         ),
@@ -1004,9 +1294,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     with TickerProviderStateMixin {
   bool _isExpanded = false;
   bool _isHovered = false;
-  bool _isConfirming = false;
-  bool _isDeleting = false;
   bool _isGeneratingPdf = false;
+  bool _isPreviewingPdf = false;
+  bool _isDeleting = false;
   bool _isEditingRequirement = false;
   bool _isSavingRequirement = false;
   bool _isFollowUpAccordionOpen = false;
@@ -1020,12 +1310,22 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   bool _detailsLoaded = false;
 
   String _getLeadRequirement(InquiryModel lead) {
-    final d = lead.details.trim();
     final r = (lead.requirements ?? '').trim();
+    final d = lead.details.trim();
     final p = lead.projectName.trim();
-    if (d.isNotEmpty && d != p && d != 'Project Inquiry' && !d.toLowerCase().startsWith('cloud erp')) return d;
-    if (r.isNotEmpty && r != p && r != 'Project Inquiry' && !r.toLowerCase().startsWith('cloud erp')) return r;
-    return '';
+    if (r.isNotEmpty &&
+        r != p &&
+        r != 'Project Inquiry' &&
+        !r.toLowerCase().startsWith('cloud erp')) {
+      return r;
+    }
+    if (d.isNotEmpty &&
+        d != p &&
+        d != 'Project Inquiry' &&
+        !d.toLowerCase().startsWith('cloud erp')) {
+      return d;
+    }
+    return r.isNotEmpty ? r : (d.isNotEmpty ? d : '');
   }
 
   @override
@@ -1040,9 +1340,12 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
       vsync: this,
       duration: const Duration(milliseconds: 400),
     );
-    _entranceFade = CurvedAnimation(parent: _entranceController, curve: Curves.easeOut);
-    _entranceSlide = Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero)
-        .animate(CurvedAnimation(parent: _entranceController, curve: Curves.easeOutCubic));
+    _entranceFade =
+        CurvedAnimation(parent: _entranceController, curve: Curves.easeOut);
+    _entranceSlide =
+        Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(
+            CurvedAnimation(
+                parent: _entranceController, curve: Curves.easeOutCubic));
 
     Future.delayed(Duration(milliseconds: 50 * math.min(widget.index, 8)), () {
       if (mounted) _entranceController.forward();
@@ -1087,7 +1390,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   Widget build(BuildContext context) {
     // Watch for updates
     final leads = ref.watch(leadsProvider).leads;
-    final lead = leads.firstWhere((l) => l.id == widget.lead.id, orElse: () => widget.lead);
+    final lead = leads.firstWhere((l) => l.id == widget.lead.id,
+        orElse: () => widget.lead);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return FadeTransition(
@@ -1095,12 +1399,21 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
       child: SlideTransition(
         position: _entranceSlide,
         child: MouseRegion(
-          onEnter: (_) => setState(() => _isHovered = true),
-          onExit: (_) => setState(() => _isHovered = false),
+          onEnter: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => _isHovered = true);
+            });
+          },
+          onExit: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => _isHovered = false);
+            });
+          },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             margin: const EdgeInsets.only(bottom: 10),
-            transform: Matrix4.translationValues(0, _isHovered && !_isExpanded ? -3 : 0, 0),
+            transform: Matrix4.translationValues(
+                0, _isHovered && !_isExpanded ? -3 : 0, 0),
             decoration: BoxDecoration(
               color: widget.isSelected
                   ? AppColors.primary.withValues(alpha: 0.05)
@@ -1113,17 +1426,31 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                         ? AppColors.primary.withValues(alpha: 0.45)
                         : _isHovered
                             ? AppColors.primary.withValues(alpha: 0.35)
-                            : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200),
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.grey.shade200),
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(
                     alpha: isDark
-                        ? (_isExpanded ? 0.35 : _isHovered ? 0.28 : 0.18)
-                        : (_isExpanded ? 0.10 : _isHovered ? 0.08 : 0.04),
+                        ? (_isExpanded
+                            ? 0.35
+                            : _isHovered
+                                ? 0.28
+                                : 0.18)
+                        : (_isExpanded
+                            ? 0.10
+                            : _isHovered
+                                ? 0.08
+                                : 0.04),
                   ),
-                  blurRadius: _isExpanded ? 18 : _isHovered ? 12 : 8,
+                  blurRadius: _isExpanded
+                      ? 18
+                      : _isHovered
+                          ? 12
+                          : 8,
                   offset: const Offset(0, 3),
                 ),
               ],
@@ -1136,9 +1463,14 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                   borderRadius: BorderRadius.circular(16),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
+                    splashColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    hoverColor: Colors.transparent,
+                    focusColor: Colors.transparent,
                     onTap: _toggleExpanded,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       child: Row(
                         children: [
                           // ─── Drag Handle ───
@@ -1152,7 +1484,11 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                             value: widget.isSelected,
                             onChanged: (_) => widget.onSelect(),
                             activeColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                            splashRadius: 0,
+                            overlayColor: const WidgetStatePropertyAll(
+                                Colors.transparent),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4)),
                           ),
                           const SizedBox(width: 8),
                           _buildAvatar(lead, isDark),
@@ -1166,7 +1502,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                     Flexible(
                                       child: Text(
                                         lead.clientName,
-                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 16),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -1178,7 +1516,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                           style: TextStyle(
                                             fontWeight: FontWeight.w500,
                                             fontSize: 13.5,
-                                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                            color: isDark
+                                                ? AppColors.textSecondaryDark
+                                                : AppColors.textSecondaryLight,
                                           ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -1190,40 +1530,92 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                 Text(
                                   lead.projectName.isNotEmpty
                                       ? lead.projectName
-                                      : (lead.details.isNotEmpty ? lead.details : 'New Lead'),
+                                      : (lead.details.isNotEmpty
+                                          ? lead.details
+                                          : 'New Lead'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 13,
-                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.textSecondaryLight,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(width: 8),
-                          _PriorityBadge(priority: lead.priority),
-                          const SizedBox(width: 8),
                           _StatusBadge(status: lead.status),
+                          if (lead.projectId != null &&
+                              lead.projectId!.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => context
+                                  .go('/admin/projects/${lead.projectId}'),
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3.5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: const Color(0xFF10B981)
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(LucideIcons.folderCheck,
+                                        size: 12, color: Color(0xFF10B981)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Project #${lead.projectId}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF059669),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    const Icon(LucideIcons.arrowUpRight,
+                                        size: 10, color: Color(0xFF059669)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(width: 8),
                           Tooltip(
                             message: 'Edit Full Lead',
                             child: InkWell(
                               borderRadius: BorderRadius.circular(8),
+                              splashColor: Colors.transparent,
+                              highlightColor: Colors.transparent,
+                              hoverColor: Colors.transparent,
                               onTap: () => _showEditModal(context, lead),
                               child: Container(
                                 padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
-                                  color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100,
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.05)
+                                      : Colors.grey.shade100,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.grey.shade200,
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : Colors.grey.shade200,
                                   ),
                                 ),
                                 child: Icon(
                                   LucideIcons.edit2,
                                   size: 13,
-                                  color: isDark ? Colors.white70 : Colors.grey.shade700,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : Colors.grey.shade700,
                                 ),
                               ),
                             ),
@@ -1234,7 +1626,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                             duration: const Duration(milliseconds: 300),
                             child: Icon(
                               LucideIcons.chevronDown,
-                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
                             ),
                           ),
                         ],
@@ -1296,8 +1690,10 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     );
   }
 
-  Widget _buildExpandedBody(BuildContext context, InquiryModel lead, bool isDark) {
-    final currencyFormatter = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+  Widget _buildExpandedBody(
+      BuildContext context, InquiryModel lead, bool isDark) {
+    final currencyFormatter =
+        NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -1306,6 +1702,50 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
         children: [
           const Divider(),
           const SizedBox(height: 10),
+
+          // ─── Pending Project Conversion Request Banner ─────────────────
+          if (lead.conversionStatus == 'PENDING') ...[
+            _buildConversionRequestBanner(context, lead, isDark),
+            const SizedBox(height: 14),
+          ],
+          if (lead.conversionStatus == 'REJECTED' &&
+              (lead.conversionRejectionReason ?? '').isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.circleSlash,
+                      size: 14, color: Color(0xFFEF4444)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Conversion Rejected: ${lead.conversionRejectionReason}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFEF4444),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // ─── Visual Sales Stage Progress Stepper ─────────────────────────
+          SalesStageStepper(
+            lead: lead,
+            isAdmin: true,
+            onConvertToProject: () => _confirmLead(context, lead),
+          ),
 
           // ─── Phone numbers list with direct Call & WhatsApp buttons ───
           _sectionTitle('Contact Phone Numbers', isDark),
@@ -1321,42 +1761,68 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
             children: [
               if (lead.clientEmail.isNotEmpty)
                 _infoRow(LucideIcons.mail, lead.clientEmail, context, isDark),
-              if (lead.preferredContactMethod != null && lead.preferredContactMethod!.isNotEmpty)
-                _infoRow(LucideIcons.messageSquare, 'Prefers: ${lead.preferredContactMethod}', context, isDark),
+              if (lead.preferredContactMethod != null &&
+                  lead.preferredContactMethod!.isNotEmpty)
+                _infoRow(LucideIcons.messageSquare,
+                    'Prefers: ${lead.preferredContactMethod}', context, isDark),
               if (lead.source != null && lead.source!.isNotEmpty)
-                _infoRow(LucideIcons.globe, 'Source: ${lead.source}', context, isDark),
-              if (lead.requirementType != null && lead.requirementType!.isNotEmpty)
-                _infoRow(LucideIcons.layers, 'Type: ${lead.requirementType}', context, isDark),
+                _infoRow(LucideIcons.globe, 'Source: ${lead.source}', context,
+                    isDark),
+              if (lead.requirementType != null &&
+                  lead.requirementType!.isNotEmpty)
+                _infoRow(LucideIcons.layers, 'Type: ${lead.requirementType}',
+                    context, isDark),
               if (lead.budget > 0)
-                _infoRow(LucideIcons.indianRupee, 'Budget: ${currencyFormatter.format(lead.budget)}', context, isDark, isHighlight: true),
+                _infoRow(
+                    LucideIcons.indianRupee,
+                    'Budget: ${currencyFormatter.format(lead.budget)}',
+                    context,
+                    isDark,
+                    isHighlight: true),
               if (lead.nextFollowup != null)
-                _infoRow(LucideIcons.calendarClock, 'Next Follow-up: ${DateFormat('dd MMM yyyy, h:mm a').format(lead.nextFollowup!)}', context, isDark),
+                _infoRow(
+                    LucideIcons.calendarClock,
+                    'Next Follow-up: ${DateFormat('dd MMM yyyy, h:mm a').format(lead.nextFollowup!)}',
+                    context,
+                    isDark),
               if (lead.expectedDecisionDate != null)
-                _infoRow(LucideIcons.calendarCheck, 'Decision: ${DateFormat('dd MMM yyyy').format(lead.expectedDecisionDate!)}', context, isDark),
+                _infoRow(
+                    LucideIcons.calendarCheck,
+                    'Decision: ${DateFormat('dd MMM yyyy').format(lead.expectedDecisionDate!)}',
+                    context,
+                    isDark),
               if (lead.createdBy != null && lead.createdBy!.isNotEmpty)
-                _infoRow(LucideIcons.userPlus, 'Created By: ${lead.createdBy}', context, isDark),
+                _infoRow(LucideIcons.userPlus, 'Created By: ${lead.createdBy}',
+                    context, isDark),
             ],
           ),
           const SizedBox(height: 14),
 
           // Lost Reason alert box
-          if (lead.status == 'Lost' && lead.lostReason != null && lead.lostReason!.isNotEmpty) ...[
+          if (lead.status == 'Lost' &&
+              lead.lostReason != null &&
+              lead.lostReason!.isNotEmpty) ...[
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: AppColors.error.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                border:
+                    Border.all(color: AppColors.error.withValues(alpha: 0.3)),
               ),
               child: Row(
                 children: [
-                  const Icon(LucideIcons.alertTriangle, color: AppColors.error, size: 18),
+                  const Icon(LucideIcons.alertTriangle,
+                      color: AppColors.error, size: 18),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'Lost Reason: ${lead.lostReason}',
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.error),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          color: AppColors.error),
                     ),
                   ),
                 ],
@@ -1386,36 +1852,53 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 icon: LucideIcons.messageCircle,
                 label: 'Follow Up',
                 color: const Color(0xFF3B82F6),
+                isCircularPill: true,
                 onTap: () => _showFollowUpModal(context, lead),
               ),
               _ActionButton(
-                icon: LucideIcons.fileDown,
-                label: 'PDF',
-                color: const Color(0xFF8B5CF6),
-                isLoading: _isGeneratingPdf,
-                onTap: _isGeneratingPdf ? null : () => _downloadPdf(context, lead),
+                icon: LucideIcons.fileText,
+                label: 'View Document',
+                color: const Color(0xFF6366F1),
+                isLoading: _isPreviewingPdf,
+                onTap: _isPreviewingPdf
+                    ? null
+                    : () => _previewLeadPdf(context, lead),
               ),
-              if (lead.status == 'Confirmed' || lead.projectId != null)
+              if (lead.projectId != null && lead.projectId!.isNotEmpty)
                 _ActionButton(
                   icon: LucideIcons.folderOpen,
                   label: 'Open Project',
                   color: const Color(0xFF10B981),
                   onTap: () {
-                    if (lead.projectId != null && lead.projectId!.isNotEmpty) {
-                      context.go('/admin/projects/${lead.projectId}');
-                    } else {
-                      context.go('/admin/projects');
-                    }
+                    context.go('/admin/projects/${lead.projectId}');
                   },
+                )
+              else if (lead.conversionStatus == 'PENDING')
+                _ActionButton(
+                  icon: LucideIcons.bellRing,
+                  label: 'Review Request',
+                  color: const Color(0xFFD97706),
+                  onTap: () => _confirmLead(context, lead),
+                )
+              else if (lead.status == 'Confirmed')
+                _ActionButton(
+                  icon: LucideIcons.rocket,
+                  label: 'Convert to Project',
+                  color: const Color(0xFF059669),
+                  onTap: () => _confirmLead(context, lead),
                 ),
               _MoreActionButton(
                 isDark: isDark,
                 onSelected: (value) {
                   if (value == 'visibility') {
-                    ref.read(leadsProvider.notifier).toggleVisibility(lead.id, !lead.isVisibleToEmployee);
+                    ref
+                        .read(leadsProvider.notifier)
+                        .toggleVisibility(lead.id, !lead.isVisibleToEmployee);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text(lead.isVisibleToEmployee ? 'Lead hidden from employee.' : 'Lead is now visible to employee.'),
+                        content: Text(lead.isVisibleToEmployee
+                            ? 'Lead hidden from employee.'
+                            : 'Lead is now visible to employee.'),
                         behavior: SnackBarBehavior.floating,
                       ),
                     );
@@ -1426,17 +1909,26 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                   }
                 },
                 itemBuilder: (ctx) => [
-                  if (lead.assignedEmployeeId != null && lead.assignedEmployeeId!.isNotEmpty)
+                  if (lead.assignedEmployeeId != null &&
+                      lead.assignedEmployeeId!.isNotEmpty)
                     PopupMenuItem(
                       value: 'visibility',
                       height: 40,
                       child: Row(
                         children: [
-                          Icon(lead.isVisibleToEmployee ? LucideIcons.eyeOff : LucideIcons.eye, size: 16, color: AppColors.primary),
+                          Icon(
+                              lead.isVisibleToEmployee
+                                  ? LucideIcons.eyeOff
+                                  : LucideIcons.eye,
+                              size: 16,
+                              color: AppColors.primary),
                           const SizedBox(width: 10),
                           Text(
-                            lead.isVisibleToEmployee ? 'Hide from Employee' : 'Show to Employee',
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                            lead.isVisibleToEmployee
+                                ? 'Hide from Employee'
+                                : 'Show to Employee',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                         ],
                       ),
@@ -1447,11 +1939,13 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                       height: 40,
                       child: Row(
                         children: [
-                          Icon(LucideIcons.arrowRightCircle, size: 16, color: AppColors.success),
+                          Icon(LucideIcons.arrowRightCircle,
+                              size: 16, color: AppColors.success),
                           SizedBox(width: 10),
                           Text(
                             'Convert to Project',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w500),
                           ),
                         ],
                       ),
@@ -1461,11 +1955,15 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     height: 40,
                     child: Row(
                       children: [
-                        Icon(LucideIcons.trash2, size: 16, color: AppColors.error),
+                        Icon(LucideIcons.trash2,
+                            size: 16, color: AppColors.error),
                         SizedBox(width: 10),
                         Text(
                           'Delete Lead',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.error),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.error),
                         ),
                       ],
                     ),
@@ -1473,35 +1971,46 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 ],
               ),
               // Assigned employee & 1-Click Visibility Toggle (Inline)
-              if (lead.assignedEmployeeName != null && lead.assignedEmployeeName!.isNotEmpty) ...[
+              if (lead.assignedEmployeeName != null &&
+                  lead.assignedEmployeeName!.isNotEmpty) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
                   decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: isDark ? Colors.white12 : Colors.grey.shade200),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        lead.handlerType == 'ADMIN' ? LucideIcons.shieldCheck : LucideIcons.userCheck,
+                        lead.handlerType == 'ADMIN'
+                            ? LucideIcons.shieldCheck
+                            : LucideIcons.userCheck,
                         color: AppColors.primary,
-                        size: 14,
+                        size: 13,
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
-                        lead.handlerType == 'ADMIN' ? 'Handled by: ' : 'Assigned To: ',
+                        lead.handlerType == 'ADMIN'
+                            ? 'Handled by: '
+                            : 'Assigned To: ',
                         style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                          fontSize: 11.5,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
                         ),
                       ),
                       Text(
                         lead.assignedEmployeeName!,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
-                          fontSize: 12,
+                          fontSize: 11.5,
                           color: AppColors.primary,
                         ),
                       ),
@@ -1510,23 +2019,28 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 ),
                 if (lead.handlerType == 'EMPLOYEE')
                   InkWell(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: () {
-                      ref.read(leadsProvider.notifier).toggleVisibility(lead.id, !lead.isVisibleToEmployee);
+                      ref
+                          .read(leadsProvider.notifier)
+                          .toggleVisibility(lead.id, !lead.isVisibleToEmployee);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(lead.isVisibleToEmployee ? 'Lead hidden from employee portal.' : 'Lead is now visible to employee.'),
+                          content: Text(lead.isVisibleToEmployee
+                              ? 'Lead hidden from employee portal.'
+                              : 'Lead is now visible to employee.'),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5.5),
                       decoration: BoxDecoration(
                         color: lead.isVisibleToEmployee
                             ? AppColors.success.withValues(alpha: 0.08)
                             : AppColors.warning.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: lead.isVisibleToEmployee
                               ? AppColors.success.withValues(alpha: 0.3)
@@ -1537,17 +2051,25 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            lead.isVisibleToEmployee ? LucideIcons.eye : LucideIcons.eyeOff,
+                            lead.isVisibleToEmployee
+                                ? LucideIcons.eye
+                                : LucideIcons.eyeOff,
                             size: 13,
-                            color: lead.isVisibleToEmployee ? AppColors.success : AppColors.warning,
+                            color: lead.isVisibleToEmployee
+                                ? AppColors.success
+                                : AppColors.warning,
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            lead.isVisibleToEmployee ? 'Visible to Employee' : 'Hidden from Employee',
+                            lead.isVisibleToEmployee
+                                ? 'Visible to Employee'
+                                : 'Hidden from Employee',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
-                              color: lead.isVisibleToEmployee ? AppColors.success : AppColors.warning,
+                              color: lead.isVisibleToEmployee
+                                  ? AppColors.success
+                                  : AppColors.warning,
                             ),
                           ),
                         ],
@@ -1574,18 +2096,286 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     );
   }
 
+  Widget _buildConversionRequestBanner(
+      BuildContext context, InquiryModel lead, bool isDark) {
+    final requestedAtStr = lead.conversionRequestedAt != null
+        ? DateFormat('dd MMM yyyy, h:mm a')
+            .format(lead.conversionRequestedAt!.toLocal())
+        : null;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [
+                  const Color(0xFFD97706).withValues(alpha: 0.18),
+                  const Color(0xFFB45309).withValues(alpha: 0.08),
+                ]
+              : [
+                  const Color(0xFFFFFBEB),
+                  const Color(0xFFFEF3C7),
+                ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.35 : 0.25),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color:
+                const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.12 : 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFD97706).withValues(alpha: 0.35),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(LucideIcons.bellRing,
+                    size: 16, color: Colors.white),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'PROJECT CONVERSION REQUESTED',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: Color(0xFFD97706),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFFD97706).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Action Required',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFD97706),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Requested by ${lead.conversionRequestedBy ?? lead.assignedEmployeeName ?? 'Sales Employee'}'
+                      '${requestedAtStr != null ? ' • $requestedAtStr' : ''}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color:
+                            isDark ? Colors.white60 : const Color(0xFF78350F),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Employee Handoff Notes box
+          if ((lead.conversionNotes ?? '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.2)
+                    : Colors.white.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? Colors.white10 : const Color(0xFFFDE68A),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    LucideIcons.quote,
+                    size: 13,
+                    color: isDark ? Colors.white38 : const Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      lead.conversionNotes!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontStyle: FontStyle.italic,
+                        height: 1.4,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.9)
+                            : const Color(0xFF451A03),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 14),
+
+          // Action buttons: Reject & Approve (Zero grey splash)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              // Reject Button
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    showRejectConversionDialog(
+                      context,
+                      lead,
+                      onRejected: () {
+                        ref.read(leadsProvider.notifier).load();
+                      },
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  hoverColor: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.x, size: 14, color: Color(0xFFEF4444)),
+                        SizedBox(width: 6),
+                        Text(
+                          'Reject Request',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFEF4444),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Approve & Setup Project Button
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => _confirmLead(context, lead),
+                  borderRadius: BorderRadius.circular(8),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  hoverColor: Colors.white.withValues(alpha: 0.1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8.5),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF059669), Color(0xFF10B981)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: [
+                        BoxShadow(
+                          color:
+                              const Color(0xFF10B981).withValues(alpha: 0.35),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.rocket, size: 14, color: Colors.white),
+                        SizedBox(width: 7),
+                        Text(
+                          'Approve & Setup Project',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPhoneList(InquiryModel lead, bool isDark) {
     final List<Map<String, dynamic>> phones = [];
     if (lead.clientPhone.isNotEmpty) {
       phones.add({
+        'id': null,
         'number': lead.clientPhone,
         'label': 'Primary',
         'isPrimary': true,
       });
     }
     for (var c in lead.contacts) {
-      if (c.phoneNumber.isNotEmpty && !phones.any((p) => p['number'] == c.phoneNumber)) {
+      if (c.phoneNumber.isNotEmpty &&
+          !phones.any((p) => p['number'] == c.phoneNumber)) {
         phones.add({
+          'id': c.id,
           'number': c.phoneNumber,
           'label': c.contactType.isNotEmpty ? c.contactType : 'Secondary',
           'isPrimary': c.isPrimary,
@@ -1612,6 +2402,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           final phone = p['number'] as String;
           final label = p['label'] as String;
           final isPrimary = p['isPrimary'] as bool;
+          final contactId = p['id'] as int?;
 
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -1637,23 +2428,30 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 const SizedBox(width: 6),
                 Text(
                   phone,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(width: 5),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                   decoration: BoxDecoration(
                     color: isPrimary
                         ? AppColors.primary.withValues(alpha: 0.12)
-                        : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05)),
+                        : (isDark
+                            ? Colors.white10
+                            : Colors.black.withValues(alpha: 0.05)),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     label,
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
-                      color: isPrimary ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+                      fontWeight:
+                          isPrimary ? FontWeight.bold : FontWeight.normal,
+                      color: isPrimary
+                          ? AppColors.primary
+                          : (isDark ? Colors.white70 : Colors.grey.shade700),
                     ),
                   ),
                 ),
@@ -1662,13 +2460,17 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 InkWell(
                   onTap: () => _makePhoneCall(phone),
                   borderRadius: BorderRadius.circular(6),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  hoverColor: Colors.transparent,
                   child: Container(
                     padding: const EdgeInsets.all(5),
                     decoration: BoxDecoration(
                       color: Colors.blue.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Icon(LucideIcons.phoneOutgoing, size: 13, color: Colors.blue),
+                    child: const Icon(LucideIcons.phoneOutgoing,
+                        size: 13, color: Colors.blue),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1676,15 +2478,40 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 InkWell(
                   onTap: () => _openWhatsAppDirect(phone, lead.clientName),
                   borderRadius: BorderRadius.circular(6),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  hoverColor: Colors.transparent,
                   child: Container(
                     padding: const EdgeInsets.all(5),
                     decoration: BoxDecoration(
                       color: const Color(0xFF25D366).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const FaIcon(FontAwesomeIcons.whatsapp, size: 13, color: Color(0xFF25D366)),
+                    child: const FaIcon(FontAwesomeIcons.whatsapp,
+                        size: 13, color: Color(0xFF25D366)),
                   ),
                 ),
+                // Delete action for non-primary contacts
+                if (!isPrimary && contactId != null) ...[
+                  const SizedBox(width: 6),
+                  InkWell(
+                    onTap: () =>
+                        _confirmDeleteContact(context, lead, contactId, phone),
+                    borderRadius: BorderRadius.circular(6),
+                    splashColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    hoverColor: Colors.transparent,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(LucideIcons.trash2,
+                          size: 13, color: Colors.red),
+                    ),
+                  ),
+                ],
               ],
             ),
           );
@@ -1693,6 +2520,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
         InkWell(
           onTap: () => _showAddPhoneNumberDialog(context, lead),
           borderRadius: BorderRadius.circular(10),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
@@ -1705,7 +2535,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(LucideIcons.plus, size: 13, color: AppColors.primary),
+                const Icon(LucideIcons.plus,
+                    size: 13, color: AppColors.primary),
                 const SizedBox(width: 5),
                 Text(
                   'Add Number',
@@ -1723,6 +2554,76 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     );
   }
 
+  Future<void> _confirmDeleteContact(BuildContext context, InquiryModel lead,
+      int contactId, String phone) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child:
+                  const Icon(LucideIcons.trash2, color: Colors.red, size: 18),
+            ),
+            const SizedBox(width: 10),
+            const Text('Delete Contact',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text('Are you sure you want to delete phone number $phone?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && context.mounted) {
+      try {
+        await ref
+            .read(leadsProvider.notifier)
+            .deleteContact(lead.id, contactId);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Contact $phone deleted successfully!'),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to delete contact: $e'),
+              backgroundColor: Colors.red,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    }
+  }
+
   void _showAddPhoneNumberDialog(BuildContext context, InquiryModel lead) {
     final phoneCtrl = TextEditingController();
     String contactType = 'Secondary';
@@ -1734,7 +2635,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 Container(
@@ -1743,10 +2645,13 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(LucideIcons.phoneCall, color: AppColors.primary, size: 18),
+                  child: const Icon(LucideIcons.phoneCall,
+                      color: AppColors.primary, size: 18),
                 ),
                 const SizedBox(width: 10),
-                const Text('Add Phone Number', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Text('Add Phone Number',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
             content: SizedBox(
@@ -1759,20 +2664,32 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     controller: phoneCtrl,
                     keyboardType: TextInputType.phone,
                     autofocus: true,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(10),
+                    ],
                     decoration: InputDecoration(
                       labelText: 'Phone Number *',
-                      hintText: 'e.g. 9876543210',
+                      hintText: '10-digit mobile number',
                       prefixIcon: const Icon(LucideIcons.phone, size: 16),
                       errorText: errorText,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 12),
                     ),
                   ),
                   const SizedBox(height: 14),
                   CustomOverlayDropdown<String>(
                     label: 'Number Type',
                     value: contactType,
-                    items: const ['Secondary', 'WhatsApp', 'Office', 'Home', 'Alternate'],
+                    items: const [
+                      'Secondary',
+                      'WhatsApp',
+                      'Office',
+                      'Home',
+                      'Alternate'
+                    ],
                     itemLabel: (v) => v,
                     isDark: Theme.of(context).brightness == Brightness.dark,
                     onChanged: (v) {
@@ -1791,18 +2708,27 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 onPressed: isSaving
                     ? null
                     : () async {
-                        final raw = phoneCtrl.text.trim().replaceAll(RegExp(r'[^\d+]'), '');
-                        if (raw.length < 10) {
-                          setDialogState(() => errorText = 'Enter a valid 10-digit number');
+                        final raw = phoneCtrl.text
+                            .trim()
+                            .replaceAll(RegExp(r'[^\d]'), '');
+                        if (raw.length != 10) {
+                          setDialogState(() => errorText =
+                              'Please enter a valid 10-digit number');
                           return;
                         }
                         setDialogState(() => isSaving = true);
                         try {
-                          await ref.read(leadsProvider.notifier).addContact(lead.id, raw, contactType: contactType);
+                          await ref.read(leadsProvider.notifier).addContact(
+                              lead.id, raw,
+                              contactType: contactType);
                           if (ctx.mounted) Navigator.of(ctx).pop();
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Phone number added successfully!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
+                              const SnackBar(
+                                  content:
+                                      Text('Phone number added successfully!'),
+                                  backgroundColor: AppColors.success,
+                                  behavior: SnackBarBehavior.floating),
                             );
                           }
                         } catch (e) {
@@ -1815,10 +2741,15 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
                 ),
                 child: isSaving
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
                     : const Text('Save Number'),
               ),
             ],
@@ -1839,7 +2770,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   Future<void> _openWhatsAppDirect(String phone, String name) async {
     final cleaned = phone.replaceAll(RegExp(r'[^\d]'), '');
     final fullNumber = cleaned.length == 10 ? '91$cleaned' : cleaned;
-    final message = Uri.encodeComponent('Hi $name, regarding your inquiry with us...');
+    final message =
+        Uri.encodeComponent('Hi $name, regarding your inquiry with us...');
     final uri = Uri.parse('https://wa.me/$fullNumber?text=$message');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -1868,11 +2800,13 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     });
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(LucideIcons.pencil, size: 13, color: AppColors.primary),
+                        const Icon(LucideIcons.pencil,
+                            size: 13, color: AppColors.primary),
                         const SizedBox(width: 4),
                         const Text(
                           'Edit',
@@ -1894,7 +2828,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           decoration: BoxDecoration(
-            color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.03)
+                : const Color(0xFFF8FAFC),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
@@ -1926,10 +2862,12 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                         autofocus: true,
                         style: const TextStyle(fontSize: 13.5, height: 1.5),
                         decoration: InputDecoration(
-                          hintText: 'e.g. Cloud ERP with real-time tracking, custom workflow...',
+                          hintText:
+                              'e.g. Cloud ERP with real-time tracking, custom workflow...',
                           hintStyle: TextStyle(
                             fontSize: 13.5,
-                            color: isDark ? Colors.white38 : Colors.grey.shade400,
+                            color:
+                                isDark ? Colors.white38 : Colors.grey.shade400,
                           ),
                           filled: false,
                           fillColor: Colors.transparent,
@@ -1956,40 +2894,50 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                 },
                           style: TextButton.styleFrom(
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
                           ),
-                          child: const Text('Cancel', style: TextStyle(fontSize: 12.5)),
+                          child: const Text('Cancel',
+                              style: TextStyle(fontSize: 12.5)),
                         ),
                         const SizedBox(width: 8),
                         ElevatedButton.icon(
                           onPressed: _isSavingRequirement
                               ? null
                               : () async {
-                                  final newText = _reqEditController.text.trim();
+                                  final newText =
+                                      _reqEditController.text.trim();
                                   setState(() => _isSavingRequirement = true);
                                   try {
-                                    await ref.read(leadsProvider.notifier).updateLead(lead.id, {
+                                    await ref
+                                        .read(leadsProvider.notifier)
+                                        .updateLead(lead.id, {
                                       'requirements': newText,
-                                      'details': newText,
+                                      'message': newText,
                                     });
                                     if (mounted) {
                                       setState(() {
                                         _isEditingRequirement = false;
                                         _isSavingRequirement = false;
                                       });
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         const SnackBar(
-                                          content: Text('Requirements updated successfully.'),
+                                          content: Text(
+                                              'Requirements updated successfully.'),
                                           behavior: SnackBarBehavior.floating,
                                         ),
                                       );
                                     }
                                   } catch (e) {
                                     if (mounted) {
-                                      setState(() => _isSavingRequirement = false);
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      setState(
+                                          () => _isSavingRequirement = false);
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         SnackBar(
-                                          content: Text('Failed to update requirement: $e'),
+                                          content: Text(
+                                              'Failed to update requirement: $e'),
                                           backgroundColor: AppColors.error,
                                           behavior: SnackBarBehavior.floating,
                                         ),
@@ -2001,7 +2949,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                               ? const SizedBox(
                                   width: 12,
                                   height: 12,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
                                 )
                               : const Icon(LucideIcons.check, size: 13),
                           label: Text(
@@ -2012,8 +2961,10 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
                             visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
                           ),
                         ),
                       ],
@@ -2034,14 +2985,17 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                       child: currentReq.isNotEmpty
                           ? Text(
                               currentReq,
-                              style: const TextStyle(fontSize: 13.5, height: 1.5),
+                              style:
+                                  const TextStyle(fontSize: 13.5, height: 1.5),
                             )
                           : Text(
                               'No requirements added yet. Click ✏️ to add.',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontStyle: FontStyle.italic,
-                                color: isDark ? Colors.white38 : Colors.grey.shade400,
+                                color: isDark
+                                    ? Colors.white38
+                                    : Colors.grey.shade400,
                               ),
                             ),
                     ),
@@ -2060,11 +3014,14 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     }
 
     final latestFollowUp = followups.first;
-    final latestDateStr = DateFormat('dd MMM, h:mm a').format(latestFollowUp.createdAt.toLocal());
+    final latestDateStr =
+        DateFormat('dd MMM, h:mm a').format(latestFollowUp.createdAt.toLocal());
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.03)
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
@@ -2077,7 +3034,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
           InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () {
-              setState(() => _isFollowUpAccordionOpen = !_isFollowUpAccordionOpen);
+              setState(
+                  () => _isFollowUpAccordionOpen = !_isFollowUpAccordionOpen);
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -2089,7 +3047,8 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                       color: AppColors.primary.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Icon(LucideIcons.history, size: 14, color: AppColors.primary),
+                    child: const Icon(LucideIcons.history,
+                        size: 14, color: AppColors.primary),
                   ),
                   const SizedBox(width: 10),
                   Text(
@@ -2097,12 +3056,15 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
-                      color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                      color: isDark
+                          ? AppColors.textPrimaryDark
+                          : AppColors.textPrimaryLight,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
                       color: AppColors.primary.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
@@ -2150,7 +3112,11 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
             child: _isFollowUpAccordionOpen
                 ? Column(
                     children: [
-                      Divider(height: 1, color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+                      Divider(
+                          height: 1,
+                          color: isDark
+                              ? Colors.white10
+                              : const Color(0xFFE2E8F0)),
                       Padding(
                         padding: const EdgeInsets.all(14),
                         child: ConstrainedBox(
@@ -2160,8 +3126,11 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                             child: Column(
                               children: followups.asMap().entries.map((entry) {
                                 final f = entry.value;
-                                final isLast = entry.key == followups.length - 1;
-                                final dateStr = DateFormat('dd MMM yyyy, h:mm a').format(f.createdAt.toLocal());
+                                final isLast =
+                                    entry.key == followups.length - 1;
+                                final dateStr =
+                                    DateFormat('dd MMM yyyy, h:mm a')
+                                        .format(f.createdAt.toLocal());
 
                                 // Extract type tag if present like [Call] or [WhatsApp]
                                 String noteText = f.note;
@@ -2169,10 +3138,12 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                 Color typeColor = AppColors.primary;
                                 dynamic typeIcon = LucideIcons.messageSquare;
 
-                                if (noteText.startsWith('[') && noteText.contains(']')) {
+                                if (noteText.startsWith('[') &&
+                                    noteText.contains(']')) {
                                   final closingIdx = noteText.indexOf(']');
                                   typeTag = noteText.substring(1, closingIdx);
-                                  noteText = noteText.substring(closingIdx + 1).trim();
+                                  noteText =
+                                      noteText.substring(closingIdx + 1).trim();
 
                                   switch (typeTag.toLowerCase()) {
                                     case 'call':
@@ -2195,24 +3166,31 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                 }
 
                                 return Padding(
-                                  padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+                                  padding:
+                                      EdgeInsets.only(bottom: isLast ? 0 : 12),
                                   child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Container(
                                         padding: const EdgeInsets.all(5),
                                         decoration: BoxDecoration(
-                                          color: typeColor.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(6),
+                                          color:
+                                              typeColor.withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
                                         ),
                                         child: typeIcon is IconData
-                                            ? Icon(typeIcon as IconData, size: 12, color: typeColor)
-                                            : FaIcon(typeIcon, size: 12, color: typeColor),
+                                            ? Icon(typeIcon,
+                                                size: 12, color: typeColor)
+                                            : FaIcon(typeIcon,
+                                                size: 12, color: typeColor),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
                                             Row(
                                               children: [
@@ -2229,22 +3207,92 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                                   '· $dateStr',
                                                   style: TextStyle(
                                                     fontSize: 11,
-                                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                                    color: isDark
+                                                        ? AppColors
+                                                            .textSecondaryDark
+                                                        : AppColors
+                                                            .textSecondaryLight,
                                                   ),
                                                 ),
                                               ],
                                             ),
                                             const SizedBox(height: 3),
                                             Text(
-                                              noteText.isNotEmpty ? noteText : f.note,
+                                              noteText.isNotEmpty
+                                                  ? noteText
+                                                  : f.note,
                                               style: TextStyle(
                                                 fontSize: 13,
                                                 height: 1.4,
-                                                color: isDark ? Colors.white.withValues(alpha: 0.9) : Colors.black87,
+                                                color: isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.9)
+                                                    : Colors.black87,
                                               ),
                                             ),
                                           ],
                                         ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Tooltip(
+                                            message: 'Edit Follow-up',
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  _showEditFollowUpModal(
+                                                      context, lead, f),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(5),
+                                                decoration: BoxDecoration(
+                                                  color: isDark
+                                                      ? Colors.white10
+                                                      : Colors.black.withValues(
+                                                          alpha: 0.04),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Icon(
+                                                  LucideIcons.pencil,
+                                                  size: 11.5,
+                                                  color: isDark
+                                                      ? Colors.white70
+                                                      : Colors.grey.shade700,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Tooltip(
+                                            message: 'Delete Follow-up',
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  _confirmDeleteFollowUp(
+                                                      context, lead, f),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(5),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.red
+                                                      .withValues(alpha: 0.1),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: const Icon(
+                                                  LucideIcons.trash2,
+                                                  size: 11.5,
+                                                  color: Colors.red,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -2269,29 +3317,40 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          const Icon(LucideIcons.indianRupee, size: 16, color: AppColors.success),
+          const Icon(LucideIcons.indianRupee,
+              size: 16, color: AppColors.success),
           const SizedBox(width: 8),
           Text('₹${p.amount.toStringAsFixed(0)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
           const SizedBox(width: 8),
           Text('via ${p.method ?? 'N/A'}',
-              style: TextStyle(fontSize: 12,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight)),
           const Spacer(),
           Text(dateStr,
-              style: TextStyle(fontSize: 11,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
+              style: TextStyle(
+                  fontSize: 11,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight)),
         ],
       ),
     );
   }
 
-  Widget _infoRow(IconData icon, String text, BuildContext context, bool isDark, {bool isHighlight = false}) {
+  Widget _infoRow(IconData icon, String text, BuildContext context, bool isDark,
+      {bool isHighlight = false}) {
     return InkWell(
       onTap: () {
         Clipboard.setData(ClipboardData(text: text));
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Copied to clipboard'), behavior: SnackBarBehavior.floating),
+          const SnackBar(
+              content: Text('Copied to clipboard'),
+              behavior: SnackBarBehavior.floating),
         );
       },
       borderRadius: BorderRadius.circular(8),
@@ -2300,7 +3359,9 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: isHighlight ? AppColors.success : AppColors.primary),
+            Icon(icon,
+                size: 15,
+                color: isHighlight ? AppColors.success : AppColors.primary),
             const SizedBox(width: 8),
             Text(
               text,
@@ -2308,8 +3369,12 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                 fontSize: 13,
                 fontWeight: isHighlight ? FontWeight.w600 : FontWeight.normal,
                 color: isHighlight
-                    ? (isDark ? const Color(0xFF34D399) : const Color(0xFF059669))
-                    : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+                    ? (isDark
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFF059669))
+                    : (isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight),
               ),
             ),
           ],
@@ -2330,6 +3395,40 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   }
 
   // ─── Actions ──────────────────────────────────────────────────
+  Future<void> _previewLeadPdf(BuildContext context, InquiryModel lead) async {
+    if (_isPreviewingPdf) return;
+    setState(() => _isPreviewingPdf = true);
+    try {
+      await ref.read(companySettingsProvider.notifier).loadSettings();
+      final settings = ref.read(companySettingsProvider);
+      final bytes = await PdfGenerator.buildLeadPdfBytes(lead, settings);
+      if (context.mounted) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        LeadPdfPreviewDialog.show(
+          context: context,
+          title: 'Client Requirement Summary Preview',
+          subtitle: '${lead.clientName} • LD-${lead.id}',
+          pdfFileName: 'Lead_Summary_LD_${lead.id}.pdf',
+          pdfBytes: bytes,
+          isDark: isDark,
+          onDownload: () => _downloadPdf(context, lead),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error generating preview: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPreviewingPdf = false);
+    }
+  }
+
   void _downloadPdf(BuildContext context, InquiryModel lead) async {
     if (_isGeneratingPdf) return;
     setState(() => _isGeneratingPdf = true);
@@ -2376,17 +3475,24 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
 
   void _onWhatsApp(BuildContext context, InquiryModel lead) async {
     final service = InquiryService();
-    final msg = lead.whatsAppMessage ?? await service.getWhatsAppMessage(lead.id);
+    final msg =
+        lead.whatsAppMessage ?? await service.getWhatsAppMessage(lead.id);
 
     // Auto-fetch: Hello {ClientName}, ...
     String defaultText = msg?.messageTemplate ?? '';
     if (defaultText.isEmpty) {
       final name = lead.clientName.trim();
-      final project = lead.projectName.isNotEmpty ? lead.projectName : (lead.requirements ?? lead.details);
-      if (project.isNotEmpty && project != name && project != 'Project Inquiry') {
-        defaultText = 'Hello $name, thank you for reaching out to us regarding $project.';
+      final project = lead.projectName.isNotEmpty
+          ? lead.projectName
+          : (lead.requirements ?? lead.details);
+      if (project.isNotEmpty &&
+          project != name &&
+          project != 'Project Inquiry') {
+        defaultText =
+            'Hello $name, thank you for reaching out to us regarding $project.';
       } else {
-        defaultText = 'Hello $name, thank you for reaching out to us. How can we help you today?';
+        defaultText =
+            'Hello $name, thank you for reaching out to us. How can we help you today?';
       }
     } else {
       defaultText = service.resolveTemplate(defaultText, lead);
@@ -2402,14 +3508,17 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
         onSend: (selectedPhones, messageText) async {
           // 1. Save template for this lead
           try {
-            await ref.read(leadsProvider.notifier).saveWhatsAppMessage(lead.id, messageText);
+            await ref
+                .read(leadsProvider.notifier)
+                .saveWhatsAppMessage(lead.id, messageText);
           } catch (_) {}
 
           // 2. Launch WhatsApp for selected numbers
           for (var p in selectedPhones) {
             final clean = p.replaceAll(RegExp(r'[^\d]'), '');
             final fullNumber = clean.length == 10 ? '91$clean' : clean;
-            final uri = Uri.parse('https://wa.me/$fullNumber?text=${Uri.encodeComponent(messageText)}');
+            final uri = Uri.parse(
+                'https://wa.me/$fullNumber?text=${Uri.encodeComponent(messageText)}');
             if (await canLaunchUrl(uri)) {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             }
@@ -2419,103 +3528,132 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     );
   }
 
-  void _showFollowUpModal(BuildContext context, InquiryModel lead) {
+  void _showFollowUpModal(BuildContext context, InquiryModel lead,
+      [LeadFollowup? existingFollowup]) {
     showWorkspaceDialog(
       context: context,
       builder: (ctx) => _FollowUpDialog(
         lead: lead,
-        onSave: (note, date) async {
-          await ref.read(leadsProvider.notifier).addFollowUp(lead.id, note, followupDate: date);
+        existingFollowup: existingFollowup,
+        onSave: (note, date, type) async {
+          if (existingFollowup != null) {
+            await ref.read(leadsProvider.notifier).updateFollowUp(
+                  lead.id,
+                  existingFollowup.id,
+                  note,
+                  followupDate: date,
+                  followupType: type,
+                );
+          } else {
+            await ref.read(leadsProvider.notifier).addFollowUp(
+                  lead.id,
+                  note,
+                  followupDate: date,
+                  followupType: type,
+                );
+          }
         },
       ),
     );
   }
 
+  void _showEditFollowUpModal(
+      BuildContext context, InquiryModel lead, LeadFollowup followup) {
+    _showFollowUpModal(context, lead, followup);
+  }
+
+  Future<void> _confirmDeleteFollowUp(
+      BuildContext context, InquiryModel lead, LeadFollowup followup) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child:
+                  const Icon(LucideIcons.trash2, color: Colors.red, size: 18),
+            ),
+            const SizedBox(width: 10),
+            const Text('Delete Follow-up',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: const Text(
+            'Are you sure you want to delete this follow-up record? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && context.mounted) {
+      try {
+        await ref
+            .read(leadsProvider.notifier)
+            .deleteFollowUp(lead.id, followup.id);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Follow-up deleted successfully.'),
+              backgroundColor: AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to delete follow-up: $e'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    }
+  }
+
   void _confirmLead(BuildContext context, InquiryModel lead) {
     if (lead.projectId != null && lead.projectId!.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Project already created for this lead!'), backgroundColor: AppColors.info),
+        const SnackBar(
+            content: Text('Project already created for this lead!'),
+            backgroundColor: AppColors.info),
       );
       return;
     }
 
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(LucideIcons.arrowRightCircle, color: AppColors.primary),
-            SizedBox(width: 10),
-            Text('Convert Lead to Project'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Converting this lead will automatically transfer customer details, company info, requirements, and uploaded documents to create a new project.\n',
-              style: TextStyle(fontSize: 13.5),
-            ),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Customer: ${lead.clientName}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  if (lead.companyName.isNotEmpty) Text('Company: ${lead.companyName}'),
-                  Text('Project: ${lead.projectName.isNotEmpty ? lead.projectName : lead.details}'),
-                  if (lead.requirements != null && lead.requirements!.isNotEmpty)
-                    Text('Requirements: ${lead.requirements}', maxLines: 2, overflow: TextOverflow.ellipsis),
-                  Text('Handler: ${lead.handlerType == "ADMIN" ? "Me / Admin" : (lead.assignedEmployeeName ?? "Employee")}'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Note: Project Team & Manager assignment can be specified separately on the project page after conversion.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              if (!mounted) return;
-              setState(() => _isConfirming = true);
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                await ref.read(leadsProvider.notifier).convertLeadToProject(lead.id);
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Lead converted into Project successfully!'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
-                );
-              } catch (e) {
-                messenger.showSnackBar(
-                  SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
-                );
-              } finally {
-                if (mounted) setState(() => _isConfirming = false);
-              }
-            },
-            child: const Text('Convert to Project'),
-          ),
-        ],
-      ),
+    showAddEditProjectDialog(
+      context,
+      prefillLead: lead,
+      onProjectCreated: (created) async {
+        // Refresh leads so projectId updates and button switches to "Open Project"
+        if (mounted) {
+          try {
+            await ref.read(leadsProvider.notifier).load();
+          } catch (_) {}
+        }
+      },
     );
   }
 
@@ -2535,24 +3673,28 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
     final confirmed = await showDeleteConfirmationDialog(
       context,
       title: 'Delete Lead',
-      message: 'Are you sure you want to permanently delete "${lead.clientName}"? This will also remove all follow-ups, payments, and messages for this lead.',
+      message:
+          'Are you sure you want to permanently delete "${lead.clientName}"? This will also remove all follow-ups, payments, and messages for this lead.',
     );
 
     if (confirmed == true && mounted) {
       setState(() => _isDeleting = true);
       final messenger = ScaffoldMessenger.of(context);
-              try {
-                await widget.onDelete(lead.id);
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Text('${lead.clientName} deleted successfully.'),
-                    backgroundColor: AppColors.success,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+      try {
+        await widget.onDelete(lead.id);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('${lead.clientName} deleted successfully.'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       } catch (e) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
+          SnackBar(
+              content: Text('Error: $e'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating),
         );
       } finally {
         if (mounted) setState(() => _isDeleting = false);
@@ -2562,52 +3704,6 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
 }
 
 // =============================================================
-// Priority Badge & Status Badge
-// =============================================================
-class _PriorityBadge extends StatelessWidget {
-  final String priority;
-  const _PriorityBadge({required this.priority});
-
-  @override
-  Widget build(BuildContext context) {
-    Color color;
-    IconData icon;
-    switch (priority.toLowerCase()) {
-      case 'high':
-        color = const Color(0xFFEF4444);
-        icon = LucideIcons.flame;
-        break;
-      case 'low':
-        color = const Color(0xFF10B981);
-        icon = LucideIcons.clock;
-        break;
-      case 'medium':
-      default:
-        color = const Color(0xFFF59E0B);
-        icon = LucideIcons.zap;
-        break;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            priority,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 11.5),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _StatusBadge extends StatelessWidget {
   final String status;
@@ -2618,7 +3714,8 @@ class _StatusBadge extends StatelessWidget {
     final color = _statusColor(status);
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
-      transitionBuilder: (child, anim) => FadeTransition(opacity: anim, child: child),
+      transitionBuilder: (child, anim) =>
+          FadeTransition(opacity: anim, child: child),
       child: Container(
         key: ValueKey(status),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -2628,7 +3725,8 @@ class _StatusBadge extends StatelessWidget {
         ),
         child: Text(
           status,
-          style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12),
+          style: TextStyle(
+              color: color, fontWeight: FontWeight.w600, fontSize: 12),
         ),
       ),
     );
@@ -2643,10 +3741,12 @@ class _WhatsAppMessageSection extends ConsumerStatefulWidget {
   const _WhatsAppMessageSection({required this.lead});
 
   @override
-  ConsumerState<_WhatsAppMessageSection> createState() => _WhatsAppMessageSectionState();
+  ConsumerState<_WhatsAppMessageSection> createState() =>
+      _WhatsAppMessageSectionState();
 }
 
-class _WhatsAppMessageSectionState extends ConsumerState<_WhatsAppMessageSection> {
+class _WhatsAppMessageSectionState
+    extends ConsumerState<_WhatsAppMessageSection> {
   late TextEditingController _msgController;
   bool _isSaving = false;
 
@@ -2685,7 +3785,8 @@ class _WhatsAppMessageSectionState extends ConsumerState<_WhatsAppMessageSection
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 14,
-            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+            color:
+                isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
           ),
         ),
         const SizedBox(height: 4),
@@ -2693,7 +3794,9 @@ class _WhatsAppMessageSectionState extends ConsumerState<_WhatsAppMessageSection
           'Use {{name}}, {{phone}}, {{requirements}} as variables',
           style: TextStyle(
             fontSize: 11,
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            color: isDark
+                ? AppColors.textSecondaryDark
+                : AppColors.textSecondaryLight,
           ),
         ),
         const SizedBox(height: 8),
@@ -2710,33 +3813,48 @@ class _WhatsAppMessageSectionState extends ConsumerState<_WhatsAppMessageSection
         SizedBox(
           height: 40,
           child: ElevatedButton.icon(
-            onPressed: _isSaving ? null : () async {
-              setState(() => _isSaving = true);
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                await ref.read(leadsProvider.notifier).saveWhatsAppMessage(
-                  widget.lead.id,
-                  _msgController.text.trim(),
-                );
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Message saved'), backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating),
-                );
-              } catch (e) {
-                messenger.showSnackBar(
-                  SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
-                );
-              } finally {
-                if (mounted) setState(() => _isSaving = false);
-              }
-            },
+            onPressed: _isSaving
+                ? null
+                : () async {
+                    setState(() => _isSaving = true);
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await ref
+                          .read(leadsProvider.notifier)
+                          .saveWhatsAppMessage(
+                            widget.lead.id,
+                            _msgController.text.trim(),
+                          );
+                      messenger.showSnackBar(
+                        const SnackBar(
+                            content: Text('Message saved'),
+                            backgroundColor: AppColors.success,
+                            behavior: SnackBarBehavior.floating),
+                      );
+                    } catch (e) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                            content: Text('Error: $e'),
+                            backgroundColor: AppColors.error,
+                            behavior: SnackBarBehavior.floating),
+                      );
+                    } finally {
+                      if (mounted) setState(() => _isSaving = false);
+                    }
+                  },
             icon: _isSaving
-                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
                 : const Icon(LucideIcons.save, size: 16),
             label: const Text('Save Message'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF25D366),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
               padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
           ),
@@ -2751,8 +3869,13 @@ class _WhatsAppMessageSectionState extends ConsumerState<_WhatsAppMessageSection
 // =============================================================
 class _FollowUpDialog extends StatefulWidget {
   final InquiryModel lead;
-  final Future<void> Function(String note, DateTime? date) onSave;
-  const _FollowUpDialog({required this.lead, required this.onSave});
+  final LeadFollowup? existingFollowup;
+  final Future<void> Function(String note, DateTime? date, String type) onSave;
+  const _FollowUpDialog({
+    required this.lead,
+    this.existingFollowup,
+    required this.onSave,
+  });
 
   @override
   State<_FollowUpDialog> createState() => _FollowUpDialogState();
@@ -2770,14 +3893,47 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
     {'label': 'WhatsApp', 'icon': LucideIcons.messageSquare},
     {'label': 'Meeting', 'icon': LucideIcons.users},
     {'label': 'Email', 'icon': LucideIcons.mail},
+    {'label': 'Other', 'icon': LucideIcons.moreHorizontal},
+  ];
+
+  final _outcomeTags = const [
+    'Interested',
+    'Needs Demo',
+    'Sent Quotation',
+    'Callback Requested',
+    'Budget Constraint',
+    'No Answer / Busy',
   ];
 
   @override
   void initState() {
     super.initState();
-    // Default to tomorrow 11:00 AM
-    final now = DateTime.now();
-    _selectedDate = DateTime(now.year, now.month, now.day + 1, 11, 0);
+    if (widget.existingFollowup != null) {
+      final f = widget.existingFollowup!;
+      String cleanNote = f.note;
+      String type = f.followupType;
+      if (cleanNote.startsWith('[') && cleanNote.contains(']')) {
+        final closeIdx = cleanNote.indexOf(']');
+        type = cleanNote.substring(1, closeIdx);
+        cleanNote = cleanNote.substring(closeIdx + 1).trim();
+      }
+      _followupType = type;
+      _noteController.text = cleanNote;
+      _selectedDate = f.followupDate ?? f.createdAt;
+    } else {
+      final now = DateTime.now();
+      _selectedDate = DateTime(now.year, now.month, now.day + 1, 11, 0);
+    }
+  }
+
+  void _applyOutcomeTag(String tag) {
+    final current = _noteController.text.trim();
+    if (current.isEmpty) {
+      _noteController.text = tag;
+    } else if (!current.contains(tag)) {
+      _noteController.text = '$current • $tag';
+    }
+    setState(() {});
   }
 
   @override
@@ -2827,16 +3983,20 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                     color: AppColors.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(LucideIcons.calendarClock, color: AppColors.primary, size: 22),
+                  child: const Icon(LucideIcons.calendarClock,
+                      color: AppColors.primary, size: 22),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Schedule Follow-up',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      Text(
+                        widget.existingFollowup != null
+                            ? 'Edit Follow-up'
+                            : 'Schedule Follow-up',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -2883,22 +4043,25 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
 
                 return Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.only(right: 4),
                     child: InkWell(
                       onTap: () => setState(() => _followupType = label),
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 8),
                         decoration: BoxDecoration(
                           color: isSelected
                               ? AppColors.primary.withValues(alpha: 0.12)
-                              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06)),
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : Colors.grey.withValues(alpha: 0.06)),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isSelected
-                                ? AppColors.primary
+                                ? AppColors.primary.withValues(alpha: isDark ? 0.55 : 0.38)
                                 : (isDark ? Colors.white10 : Colors.black12),
-                            width: isSelected ? 1.5 : 1,
+                            width: 1.0,
                           ),
                         ),
                         child: Row(
@@ -2906,16 +4069,30 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                           children: [
                             Icon(
                               icon,
-                              size: 14,
-                              color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+                              size: 13,
+                              color: isSelected
+                                  ? AppColors.primary
+                                  : (isDark
+                                      ? Colors.white70
+                                      : Colors.grey.shade700),
                             ),
-                            const SizedBox(width: 5),
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade800),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: isSelected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: isSelected
+                                      ? AppColors.primary
+                                      : (isDark
+                                          ? Colors.white70
+                                          : Colors.grey.shade800),
+                                ),
                               ),
                             ),
                           ],
@@ -2955,7 +4132,8 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
               onTap: () async {
                 final date = await showDatePicker(
                   context: context,
-                  initialDate: _selectedDate ?? DateTime.now().add(const Duration(days: 1)),
+                  initialDate: _selectedDate ??
+                      DateTime.now().add(const Duration(days: 1)),
                   firstDate: DateTime.now(),
                   lastDate: DateTime.now().add(const Duration(days: 365)),
                 );
@@ -2978,20 +4156,26 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
               },
               borderRadius: BorderRadius.circular(12),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.05),
-                  border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade300),
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.04)
+                      : Colors.grey.withValues(alpha: 0.05),
+                  border: Border.all(
+                      color: isDark ? Colors.white12 : Colors.grey.shade300),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.calendar, size: 16, color: AppColors.primary),
+                    const Icon(LucideIcons.calendar,
+                        size: 16, color: AppColors.primary),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         _selectedDate != null
-                            ? DateFormat('EEEE, dd MMM yyyy • h:mm a').format(_selectedDate!)
+                            ? DateFormat('EEEE, dd MMM yyyy • h:mm a')
+                                .format(_selectedDate!)
                             : 'Select date and time',
                         style: TextStyle(
                           fontSize: 13,
@@ -3002,12 +4186,57 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                         ),
                       ),
                     ),
-                    const Icon(LucideIcons.chevronDown, size: 14, color: Colors.grey),
+                    const Icon(LucideIcons.chevronDown,
+                        size: 14, color: Colors.grey),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 18),
+
+            // ── Quick Outcome Tags ──
+            Text(
+              'QUICK OUTCOME TAGS',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.6,
+                color: isDark ? Colors.white60 : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _outcomeTags.map((tag) {
+                return InkWell(
+                  onTap: () => _applyOutcomeTag(tag),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark ? Colors.white12 : Colors.grey.shade300,
+                      ),
+                    ),
+                    child: Text(
+                      tag,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.white70 : Colors.grey.shade800,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
 
             // ── Notes ──
             Text(
@@ -3025,22 +4254,30 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
               maxLines: 3,
               style: const TextStyle(fontSize: 13.5),
               decoration: InputDecoration(
-                hintText: 'e.g. Call client to discuss proposal & pricing quotation...',
-                hintStyle: TextStyle(fontSize: 13, color: isDark ? Colors.white38 : Colors.grey.shade400),
+                hintText:
+                    'e.g. Call client to discuss proposal & pricing quotation...',
+                hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white38 : Colors.grey.shade400),
                 errorText: _noteError,
                 filled: true,
-                fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.04),
+                fillColor: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : Colors.grey.withValues(alpha: 0.04),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300),
+                  borderSide: BorderSide(
+                      color: isDark ? Colors.white12 : Colors.grey.shade300),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.grey.shade300),
+                  borderSide: BorderSide(
+                      color: isDark ? Colors.white12 : Colors.grey.shade300),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                  borderSide:
+                      const BorderSide(color: AppColors.primary, width: 1.5),
                 ),
                 contentPadding: const EdgeInsets.all(14),
               ),
@@ -3054,9 +4291,12 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    side: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    side: BorderSide(
+                        color: isDark ? Colors.white24 : Colors.grey.shade300),
                   ),
                   child: Text(
                     'Cancel',
@@ -3069,54 +4309,66 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                 ),
                 const SizedBox(width: 12),
                 ElevatedButton.icon(
-                  onPressed: _isSaving ? null : () async {
-                    final rawNote = _noteController.text.trim();
-                    if (rawNote.isEmpty) {
-                      setState(() => _noteError = 'Please enter a note for the follow-up');
-                      return;
-                    }
-                    setState(() {
-                      _noteError = null;
-                      _isSaving = true;
-                    });
-                    final formattedNote = '[$_followupType] $rawNote';
-                    final navigator = Navigator.of(context);
-                    final messenger = ScaffoldMessenger.of(context);
-                    try {
-                      await widget.onSave(formattedNote, _selectedDate);
-                      navigator.pop();
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('Follow-up scheduled successfully!'),
-                          backgroundColor: AppColors.success,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    } catch (e) {
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text('Error: $e'),
-                          backgroundColor: AppColors.error,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    } finally {
-                      if (mounted) setState(() => _isSaving = false);
-                    }
-                  },
+                  onPressed: _isSaving
+                      ? null
+                      : () async {
+                          final rawNote = _noteController.text.trim();
+                          if (rawNote.isEmpty) {
+                            setState(() => _noteError =
+                                'Please enter a note for the follow-up');
+                            return;
+                          }
+                          setState(() {
+                            _noteError = null;
+                            _isSaving = true;
+                          });
+                          final formattedNote = '[$_followupType] $rawNote';
+                          final navigator = Navigator.of(context);
+                          final messenger = ScaffoldMessenger.of(context);
+                          try {
+                            await widget.onSave(
+                                formattedNote, _selectedDate, _followupType);
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content:
+                                    Text('Follow-up scheduled successfully!'),
+                                backgroundColor: AppColors.success,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          } catch (e) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text('Error: $e'),
+                                backgroundColor: AppColors.error,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          } finally {
+                            if (mounted) setState(() => _isSaving = false);
+                          }
+                        },
                   icon: _isSaving
-                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
                       : const Icon(LucideIcons.send, size: 15),
                   label: Text(
                     _isSaving ? 'Scheduling...' : 'Save Follow-up',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 12),
                     elevation: 2,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ],
@@ -3143,12 +4395,15 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.primary.withValues(alpha: 0.12)
-              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06)),
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : Colors.grey.withValues(alpha: 0.06)),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isSelected
-                ? AppColors.primary
+                ? AppColors.primary.withValues(alpha: isDark ? 0.55 : 0.38)
                 : (isDark ? Colors.white10 : Colors.black12),
+            width: 1.0,
           ),
         ),
         child: Text(
@@ -3156,7 +4411,9 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? AppColors.primary : (isDark ? Colors.white70 : Colors.grey.shade700),
+            color: isSelected
+                ? AppColors.primary
+                : (isDark ? Colors.white70 : Colors.grey.shade700),
           ),
         ),
       ),
@@ -3168,7 +4425,8 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
 // Add Lead Dialog (Compact CRM 2-Column Responsive Form)
 // =============================================================
 class _AddLeadDialog extends ConsumerStatefulWidget {
-  final Future<void> Function(InquiryModel lead, List<String> extraPhones) onCreated;
+  final Future<void> Function(InquiryModel lead, List<String> extraPhones)
+      onCreated;
   const _AddLeadDialog({required this.onCreated});
 
   @override
@@ -3185,7 +4443,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   final _assignmentNoteC = TextEditingController();
   final _customLostReasonC = TextEditingController();
 
-  final List<TextEditingController> _phoneControllers = [TextEditingController()];
+  final List<TextEditingController> _phoneControllers = [
+    TextEditingController()
+  ];
   int _primaryPhoneIndex = 0;
 
   // Lead attributes
@@ -3214,8 +4474,24 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
   String? _phoneError;
   String? _emailError;
   String? _contactRequirementError;
-  final _sources = const ['Website', 'WhatsApp', 'Instagram', 'Facebook', 'Referral', 'Phone Call', 'Walk-in', 'Other'];
-  final _requirementTypes = const ['New Project', 'Existing Project', 'Maintenance / Support', 'Upgrade / Modification', 'Consultation', 'Other'];
+  final _sources = const [
+    'Website',
+    'WhatsApp',
+    'Instagram',
+    'Facebook',
+    'Referral',
+    'Phone Call',
+    'Walk-in',
+    'Other'
+  ];
+  final _requirementTypes = const [
+    'New Project',
+    'Existing Project',
+    'Maintenance / Support',
+    'Upgrade / Modification',
+    'Consultation',
+    'Other'
+  ];
   final _preferredContactMethods = const ['WhatsApp', 'Phone', 'Email'];
 
   @override
@@ -3273,7 +4549,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
         _nameError = 'Client Name cannot be a number.';
         isValid = false;
       } else if (!RegExp(r"^[A-Za-z][A-Za-z .'-]{1,49}$").hasMatch(name)) {
-        _nameError = 'Enter a valid client name (letters, spaces, dots, hyphens only).';
+        _nameError =
+            'Enter a valid client name (letters, spaces, dots, hyphens only).';
         isValid = false;
       } else {
         _nameError = null;
@@ -3289,9 +4566,12 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       }
 
       // 3. Primary Phone Validation
-      final primaryPhone = _phoneControllers.isNotEmpty ? _phoneControllers[0].text.trim() : '';
+      final primaryPhone =
+          _phoneControllers.isNotEmpty ? _phoneControllers[0].text.trim() : '';
       if (primaryPhone.isNotEmpty) {
-        final cleaned = primaryPhone.replaceAll(RegExp(r'[\s\-\(\)\+]'), '').replaceFirst(RegExp(r'^91'), '');
+        final cleaned = primaryPhone
+            .replaceAll(RegExp(r'[\s\-\(\)\+]'), '')
+            .replaceFirst(RegExp(r'^91'), '');
         if (!RegExp(r'^[6-9]\d{9}$').hasMatch(cleaned)) {
           _phoneError = 'Enter a valid 10-digit Indian phone number.';
           isValid = false;
@@ -3317,7 +4597,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
 
       // 5. Contact Requirement (At least one contact method)
       if (primaryPhone.isEmpty && email.isEmpty) {
-        _contactRequirementError = 'Add at least one phone number or email address.';
+        _contactRequirementError =
+            'Add at least one phone number or email address.';
         isValid = false;
       } else {
         _contactRequirementError = null;
@@ -3331,34 +4612,45 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
     if (!_validateForm()) return;
 
     final primaryPhoneRaw = _phoneControllers[_primaryPhoneIndex].text.trim();
-    final primaryCleaned = primaryPhoneRaw.replaceAll(RegExp(r'[\s\-\(\)\+]'), '').replaceFirst(RegExp(r'^91'), '');
+    final primaryCleaned = primaryPhoneRaw
+        .replaceAll(RegExp(r'[\s\-\(\)\+]'), '')
+        .replaceFirst(RegExp(r'^91'), '');
 
     final extraPhones = _phoneControllers
-        .map((c) => c.text.trim().replaceAll(RegExp(r'[\s\-\(\)\+]'), '').replaceFirst(RegExp(r'^91'), ''))
+        .map((c) => c.text
+            .trim()
+            .replaceAll(RegExp(r'[\s\-\(\)\+]'), '')
+            .replaceFirst(RegExp(r'^91'), ''))
         .where((p) => p.isNotEmpty && p != primaryCleaned)
         .toSet()
         .toList();
 
-    final rawBudget = _budgetC.text.trim().replaceAll(',', '').replaceAll('₹', '');
+    final rawBudget =
+        _budgetC.text.trim().replaceAll(',', '').replaceAll('₹', '');
     final budgetVal = double.tryParse(rawBudget) ?? 0.0;
 
     final effectiveLostReason = _status == 'Lost'
-        ? (_lostReason == 'Other' ? 'Other: ${_customLostReasonC.text.trim()}' : _lostReason)
+        ? (_lostReason == 'Other'
+            ? 'Other: ${_customLostReasonC.text.trim()}'
+            : _lostReason)
         : null;
 
     final currentUser = ref.read(currentUserProvider).asData?.value;
-    final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
-        ? currentUser.name
-        : 'Pratham';
-    final currentUserEmpId = (currentUser?.employeeId != null && currentUser!.employeeId!.isNotEmpty)
-        ? currentUser.employeeId!
-        : (currentUser?.email ?? 'admin');
+    final currentUserName =
+        (currentUser?.name != null && currentUser!.name.isNotEmpty)
+            ? currentUser.name
+            : 'Pratham';
+    final currentUserEmpId =
+        (currentUser?.employeeId != null && currentUser!.employeeId!.isNotEmpty)
+            ? currentUser.employeeId!
+            : (currentUser?.email ?? 'admin');
 
     final isAssignToMyself = _assignmentMode == 'myself';
 
     String? finalNotes;
     if (_expectedCompletionDate != null && _expectedDateTodos.isNotEmpty) {
-      final dateStr = DateFormat('dd MMM yyyy').format(_expectedCompletionDate!);
+      final dateStr =
+          DateFormat('dd MMM yyyy').format(_expectedCompletionDate!);
       final listStr = _expectedDateTodos.map((t) => '• $t').join('\n');
       finalNotes = '--- Tasks for $dateStr ---\n$listStr';
     }
@@ -3377,8 +4669,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
       source: _source,
       budget: budgetVal,
       handlerType: isAssignToMyself ? 'ADMIN' : 'EMPLOYEE',
-      assignedEmployeeId: isAssignToMyself ? currentUserEmpId : _assignedEmployeeId,
-      assignedEmployeeName: isAssignToMyself ? currentUserName : _assignedEmployeeName,
+      assignedEmployeeId:
+          isAssignToMyself ? currentUserEmpId : _assignedEmployeeId,
+      assignedEmployeeName:
+          isAssignToMyself ? currentUserName : _assignedEmployeeName,
       assignedBy: currentUserName,
       assignmentNote: isAssignToMyself ? null : _assignmentNoteC.text.trim(),
       preferredContactMethod: _preferredContactMethod,
@@ -3424,9 +4718,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
     final employees = ref.watch(employeesProvider);
     final projects = ref.watch(dynamicProjectsProvider);
     final currentUser = ref.watch(currentUserProvider).asData?.value;
-    final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
-        ? currentUser.name
-        : 'Pratham';
+    final currentUserName =
+        (currentUser?.name != null && currentUser!.name.isNotEmpty)
+            ? currentUser.name
+            : 'Pratham';
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -3461,7 +4756,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                     color: AppColors.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(LucideIcons.userPlus, color: AppColors.primary, size: 20),
+                  child: const Icon(LucideIcons.userPlus,
+                      color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -3470,7 +4766,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                     children: [
                       const Text(
                         'Add New Lead',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -3515,7 +4812,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             isDark: isDark,
                             errorText: _nameError,
                             onChanged: (_) {
-                              if (_nameError != null) setState(() => _nameError = null);
+                              if (_nameError != null)
+                                setState(() => _nameError = null);
                             },
                           ),
                         ),
@@ -3544,7 +4842,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             isDark: isDark,
                             errorText: _projectError,
                             onChanged: (_) {
-                              if (_projectError != null) setState(() => _projectError = null);
+                              if (_projectError != null)
+                                setState(() => _projectError = null);
                             },
                           ),
                         ),
@@ -3595,8 +4894,11 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                 ],
                                 errorText: index == 0 ? _phoneError : null,
                                 onChanged: (_) {
-                                  if (_phoneError != null) setState(() => _phoneError = null);
-                                  if (_contactRequirementError != null) setState(() => _contactRequirementError = null);
+                                  if (_phoneError != null)
+                                    setState(() => _phoneError = null);
+                                  if (_contactRequirementError != null)
+                                    setState(
+                                        () => _contactRequirementError = null);
                                 },
                               ),
                             ),
@@ -3607,36 +4909,62 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Tooltip(
-                                    message: isPrimary ? 'Primary Number' : 'Set as Primary',
+                                    message: isPrimary
+                                        ? 'Primary Number'
+                                        : 'Set as Primary',
                                     child: InkWell(
-                                      onTap: () => setState(() => _primaryPhoneIndex = index),
+                                      onTap: () => setState(
+                                          () => _primaryPhoneIndex = index),
                                       borderRadius: BorderRadius.circular(8),
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 8),
                                         decoration: BoxDecoration(
                                           color: isPrimary
-                                              ? AppColors.primary.withValues(alpha: 0.12)
-                                              : (isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.08)),
-                                          borderRadius: BorderRadius.circular(8),
+                                              ? AppColors.primary
+                                                  .withValues(alpha: 0.12)
+                                              : (isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.04)
+                                                  : Colors.grey
+                                                      .withValues(alpha: 0.08)),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                           border: Border.all(
-                                            color: isPrimary ? AppColors.primary : (isDark ? Colors.white10 : Colors.black12),
+                                            color: isPrimary
+                                                ? AppColors.primary
+                                                : (isDark
+                                                    ? Colors.white10
+                                                    : Colors.black12),
                                           ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Icon(
-                                              isPrimary ? LucideIcons.checkCircle2 : LucideIcons.circle,
+                                              isPrimary
+                                                  ? LucideIcons.checkCircle2
+                                                  : LucideIcons.circle,
                                               size: 14,
-                                              color: isPrimary ? AppColors.primary : Colors.grey,
+                                              color: isPrimary
+                                                  ? AppColors.primary
+                                                  : Colors.grey,
                                             ),
                                             const SizedBox(width: 4),
                                             Text(
-                                              isPrimary ? 'Primary' : 'Make Primary',
+                                              isPrimary
+                                                  ? 'Primary'
+                                                  : 'Make Primary',
                                               style: TextStyle(
                                                 fontSize: 11,
-                                                fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
-                                                color: isPrimary ? AppColors.primary : (isDark ? Colors.white70 : Colors.black87),
+                                                fontWeight: isPrimary
+                                                    ? FontWeight.bold
+                                                    : FontWeight.normal,
+                                                color: isPrimary
+                                                    ? AppColors.primary
+                                                    : (isDark
+                                                        ? Colors.white70
+                                                        : Colors.black87),
                                               ),
                                             ),
                                           ],
@@ -3648,7 +4976,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                     const SizedBox(width: 6),
                                     IconButton(
                                       tooltip: 'Remove',
-                                      icon: const Icon(LucideIcons.trash2, size: 16, color: AppColors.error),
+                                      icon: const Icon(LucideIcons.trash2,
+                                          size: 16, color: AppColors.error),
                                       onPressed: () => _removePhoneField(index),
                                     ),
                                   ],
@@ -3666,10 +4995,12 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                         child: TextButton.icon(
                           onPressed: _addPhoneField,
                           icon: const Icon(LucideIcons.plus, size: 14),
-                          label: const Text('Add another number', style: TextStyle(fontSize: 12.5)),
+                          label: const Text('Add another number',
+                              style: TextStyle(fontSize: 12.5)),
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.primary,
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 0),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -3688,8 +5019,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             keyboardType: TextInputType.emailAddress,
                             errorText: _emailError,
                             onChanged: (_) {
-                              if (_emailError != null) setState(() => _emailError = null);
-                              if (_contactRequirementError != null) setState(() => _contactRequirementError = null);
+                              if (_emailError != null)
+                                setState(() => _emailError = null);
+                              if (_contactRequirementError != null)
+                                setState(() => _contactRequirementError = null);
                             },
                           ),
                         ),
@@ -3700,7 +5033,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             value: _preferredContactMethod,
                             items: _preferredContactMethods,
                             itemLabel: (v) => v,
-                            onChanged: (v) => setState(() => _preferredContactMethod = v),
+                            onChanged: (v) =>
+                                setState(() => _preferredContactMethod = v),
                             isDark: isDark,
                             hint: 'Select method (Optional)',
                             prefixIcon: LucideIcons.messageSquare,
@@ -3714,11 +5048,15 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                         padding: const EdgeInsets.only(top: 6),
                         child: Row(
                           children: [
-                            const Icon(LucideIcons.alertCircle, size: 13, color: AppColors.error),
+                            const Icon(LucideIcons.alertCircle,
+                                size: 13, color: AppColors.error),
                             const SizedBox(width: 5),
                             Text(
                               _contactRequirementError!,
-                              style: const TextStyle(fontSize: 11.5, color: AppColors.error, fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
@@ -3745,35 +5083,46 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.withValues(alpha: 0.04),
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.03)
+                            : Colors.grey.withValues(alpha: 0.04),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+                        border: Border.all(
+                            color: isDark ? Colors.white10 : Colors.black12),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              _assignmentRadio('Handle Myself', 'myself', isDark),
+                              _assignmentRadio(
+                                  'Handle Myself', 'myself', isDark),
                               const SizedBox(width: 16),
-                              _assignmentRadio('Assign to Employee', 'employee', isDark),
+                              _assignmentRadio(
+                                  'Assign to Employee', 'employee', isDark),
                             ],
                           ),
                           const SizedBox(height: 10),
                           if (_assignmentMode == 'myself')
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
-                                color: AppColors.primary.withValues(alpha: 0.08),
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.08),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(LucideIcons.userCheck, size: 16, color: AppColors.primary),
+                                  const Icon(LucideIcons.userCheck,
+                                      size: 16, color: AppColors.primary),
                                   const SizedBox(width: 8),
                                   Text(
                                     'Assigned To: $currentUserName (You)',
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary),
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primary),
                                   ),
                                 ],
                               ),
@@ -3784,15 +5133,21 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                 Expanded(
                                   child: AppCompactDropdown<EmployeeModel>(
                                     label: 'Select Active Employee *',
-                                    value: employees.where((e) => e.name == _assignedEmployeeName).firstOrNull,
+                                    value: employees
+                                        .where((e) =>
+                                            e.name == _assignedEmployeeName)
+                                        .firstOrNull,
                                     items: employees,
                                     itemLabel: (emp) => emp.name,
                                     subtitleBuilder: (emp) {
-                                      final count = projects.where((p) => 
-                                        p.managerId == emp.id || 
-                                        p.teamMembers.contains(emp.name) || 
-                                        p.members.any((m) => m.employeeId == emp.id)
-                                      ).length;
+                                      final count = projects
+                                          .where((p) =>
+                                              p.managerId == emp.id ||
+                                              p.teamMembers
+                                                  .contains(emp.name) ||
+                                              p.members.any((m) =>
+                                                  m.employeeId == emp.id))
+                                          .length;
                                       return '${emp.department} • $count active project${count == 1 ? '' : 's'}';
                                     },
                                     onChanged: (emp) {
@@ -3813,7 +5168,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                               controller: _assignmentNoteC,
                               label: 'Assignment Note (Optional)',
                               icon: LucideIcons.stickyNote,
-                              hint: 'e.g. Please contact client on WhatsApp and share proposal.',
+                              hint:
+                                  'e.g. Please contact client on WhatsApp and share proposal.',
                               isDark: isDark,
                               maxLines: 1,
                             ),
@@ -3825,7 +5181,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
 
                     // ── 5. More Details (Expandable) ──
                     InkWell(
-                      onTap: () => setState(() => _showMoreDetails = !_showMoreDetails),
+                      onTap: () =>
+                          setState(() => _showMoreDetails = !_showMoreDetails),
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -3841,7 +5198,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             ),
                             const SizedBox(width: 4),
                             Icon(
-                              _showMoreDetails ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                              _showMoreDetails
+                                  ? LucideIcons.chevronUp
+                                  : LucideIcons.chevronDown,
                               size: 15,
                               color: AppColors.primary,
                             ),
@@ -3861,7 +5220,8 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                               value: _requirementType,
                               items: _requirementTypes,
                               itemLabel: (v) => v,
-                              onChanged: (v) => setState(() => _requirementType = v),
+                              onChanged: (v) =>
+                                  setState(() => _requirementType = v),
                               isDark: isDark,
                               hint: 'Select type (Optional)',
                               prefixIcon: LucideIcons.layers,
@@ -3877,7 +5237,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                    color: isDark
+                                        ? Colors.white70
+                                        : const Color(0xFF475569),
                                   ),
                                 ),
                                 const SizedBox(height: 5),
@@ -3885,42 +5247,63 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                   onTap: () async {
                                     final date = await showDatePicker(
                                       context: context,
-                                      initialDate: _expectedCompletionDate ?? DateTime.now().add(const Duration(days: 7)),
+                                      initialDate: _expectedCompletionDate ??
+                                          DateTime.now()
+                                              .add(const Duration(days: 7)),
                                       firstDate: DateTime.now(),
-                                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                                      lastDate: DateTime.now()
+                                          .add(const Duration(days: 365)),
                                     );
-                                    if (date != null) setState(() => _expectedCompletionDate = date);
+                                    if (date != null)
+                                      setState(
+                                          () => _expectedCompletionDate = date);
                                   },
                                   borderRadius: BorderRadius.circular(10),
                                   child: Container(
                                     height: 42,
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
                                     decoration: BoxDecoration(
-                                      color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06),
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.04)
+                                          : Colors.grey.withValues(alpha: 0.06),
                                       borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+                                      border: Border.all(
+                                          color: isDark
+                                              ? Colors.white10
+                                              : Colors.black12),
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(LucideIcons.calendarCheck, size: 16, color: AppColors.primary),
+                                        const Icon(LucideIcons.calendarCheck,
+                                            size: 16, color: AppColors.primary),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
                                             _expectedCompletionDate != null
-                                                ? DateFormat('dd MMM yyyy').format(_expectedCompletionDate!)
+                                                ? DateFormat('dd MMM yyyy')
+                                                    .format(
+                                                        _expectedCompletionDate!)
                                                 : 'Select date',
                                             style: TextStyle(
                                               fontSize: 13,
-                                              color: _expectedCompletionDate != null
-                                                  ? (isDark ? Colors.white : Colors.black87)
-                                                  : (isDark ? Colors.white38 : Colors.grey.shade500),
+                                              color: _expectedCompletionDate !=
+                                                      null
+                                                  ? (isDark
+                                                      ? Colors.white
+                                                      : Colors.black87)
+                                                  : (isDark
+                                                      ? Colors.white38
+                                                      : Colors.grey.shade500),
                                             ),
                                           ),
                                         ),
                                         if (_expectedCompletionDate != null)
                                           GestureDetector(
-                                            onTap: () => setState(() => _expectedCompletionDate = null),
-                                            child: const Icon(LucideIcons.x, size: 15, color: Colors.grey),
+                                            onTap: () => setState(() =>
+                                                _expectedCompletionDate = null),
+                                            child: const Icon(LucideIcons.x,
+                                                size: 15, color: Colors.grey),
                                           ),
                                       ],
                                     ),
@@ -3933,7 +5316,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF475569),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
@@ -3952,9 +5337,12 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                       const SizedBox(width: 8),
                                       InkWell(
                                         onTap: () {
-                                          if (_todoController.text.trim().isNotEmpty) {
+                                          if (_todoController.text
+                                              .trim()
+                                              .isNotEmpty) {
                                             setState(() {
-                                              _expectedDateTodos.add(_todoController.text.trim());
+                                              _expectedDateTodos.add(
+                                                  _todoController.text.trim());
                                               _todoController.clear();
                                             });
                                           }
@@ -3962,13 +5350,19 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                         borderRadius: BorderRadius.circular(10),
                                         child: Container(
                                           height: 42,
-                                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 16),
                                           decoration: BoxDecoration(
                                             color: AppColors.primary,
-                                            borderRadius: BorderRadius.circular(10),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
                                           ),
                                           alignment: Alignment.center,
-                                          child: const Text('Add', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                          child: const Text('Add',
+                                              style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600)),
                                         ),
                                       ),
                                     ],
@@ -3978,32 +5372,58 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                     Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.withValues(alpha: 0.06),
+                                        color: isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.04)
+                                            : Colors.grey
+                                                .withValues(alpha: 0.06),
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+                                        border: Border.all(
+                                            color: isDark
+                                                ? Colors.white10
+                                                : Colors.black12),
                                       ),
                                       child: Column(
-                                        children: _expectedDateTodos.asMap().entries.map((entry) {
+                                        children: _expectedDateTodos
+                                            .asMap()
+                                            .entries
+                                            .map((entry) {
                                           int idx = entry.key;
                                           String todo = entry.value;
                                           return Padding(
-                                            padding: EdgeInsets.only(bottom: idx == _expectedDateTodos.length - 1 ? 0 : 8),
+                                            padding: EdgeInsets.only(
+                                                bottom: idx ==
+                                                        _expectedDateTodos
+                                                                .length -
+                                                            1
+                                                    ? 0
+                                                    : 8),
                                             child: Row(
                                               children: [
-                                                const Icon(LucideIcons.checkCircle2, size: 14, color: AppColors.primary),
+                                                const Icon(
+                                                    LucideIcons.checkCircle2,
+                                                    size: 14,
+                                                    color: AppColors.primary),
                                                 const SizedBox(width: 8),
                                                 Expanded(
                                                   child: Text(
                                                     todo,
                                                     style: TextStyle(
                                                       fontSize: 13,
-                                                      color: isDark ? Colors.white : Colors.black87,
+                                                      color: isDark
+                                                          ? Colors.white
+                                                          : Colors.black87,
                                                     ),
                                                   ),
                                                 ),
                                                 GestureDetector(
-                                                  onTap: () => setState(() => _expectedDateTodos.removeAt(idx)),
-                                                  child: const Icon(LucideIcons.trash2, size: 14, color: AppColors.error),
+                                                  onTap: () => setState(() =>
+                                                      _expectedDateTodos
+                                                          .removeAt(idx)),
+                                                  child: const Icon(
+                                                      LucideIcons.trash2,
+                                                      size: 14,
+                                                      color: AppColors.error),
                                                 ),
                                               ],
                                             ),
@@ -4033,10 +5453,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 OutlinedButton(
-                  onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                  onPressed:
+                      _isSaving ? null : () => Navigator.of(context).pop(),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                   child: const Text('Cancel'),
                 ),
@@ -4047,15 +5470,18 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                       ? const SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         )
                       : const Icon(LucideIcons.save, size: 15),
                   label: Text(_isSaving ? 'Saving...' : 'Save Lead'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                     elevation: 0,
                   ),
                 ),
@@ -4119,28 +5545,35 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
               color: isDark ? Colors.white24 : Colors.grey.shade400,
             ),
             prefixIcon: Icon(icon, size: 16, color: AppColors.primary),
-            prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            prefixIconConstraints:
+                const BoxConstraints(minWidth: 40, minHeight: 40),
             filled: true,
             fillColor: isDark
                 ? Colors.white.withValues(alpha: 0.04)
                 : Colors.grey.withValues(alpha: 0.06),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(
-                color: errorText != null ? AppColors.error : (isDark ? Colors.white10 : Colors.black12),
+                color: errorText != null
+                    ? AppColors.error
+                    : (isDark ? Colors.white10 : Colors.black12),
               ),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(
-                color: errorText != null ? AppColors.error : (isDark ? Colors.white10 : Colors.black12),
+                color: errorText != null
+                    ? AppColors.error
+                    : (isDark ? Colors.white10 : Colors.black12),
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+              borderSide:
+                  const BorderSide(color: AppColors.primary, width: 1.5),
             ),
           ),
         ),
@@ -4148,7 +5581,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
           const SizedBox(height: 3),
           Text(
             errorText,
-            style: const TextStyle(fontSize: 11, color: AppColors.error, fontWeight: FontWeight.w500),
+            style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.error,
+                fontWeight: FontWeight.w500),
           ),
         ],
       ],
@@ -4200,7 +5636,13 @@ class _EditLeadDialog extends ConsumerStatefulWidget {
 }
 
 class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
-  late TextEditingController _nameC, _companyNameC, _projectNameC, _phoneC, _emailC, _budgetC, _detailsC;
+  late TextEditingController _nameC,
+      _companyNameC,
+      _projectNameC,
+      _phoneC,
+      _emailC,
+      _budgetC,
+      _detailsC;
   late TextEditingController _assignmentNoteC, _customLostReasonC;
 
   late String _status;
@@ -4221,12 +5663,40 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
   bool _showMoreDetails = false;
   bool _isSaving = false;
 
-  final _allStatuses = const ['New', 'Contacted', 'Follow Up', 'Confirmed', 'Lost'];
-  final _allPriorities = const ['Low', 'Medium', 'High', 'Urgent'];
-  final _temperatures = const ['Hot', 'Warm', 'Cold'];
-  final _sources = const ['Website', 'WhatsApp', 'Instagram', 'Facebook', 'Referral', 'Phone Call', 'Walk-in', 'Other'];
-  final _requirementTypes = const ['New Project', 'Existing Project', 'Maintenance / Support', 'Upgrade / Modification', 'Consultation', 'Other'];
-  final _lostReasons = const ['Budget too high', 'Not interested', 'Went with competitor', 'Project cancelled', 'No response', 'Wrong / incomplete lead', 'Other'];
+  final _allStatuses = const [
+    'New',
+    'Contacted',
+    'Follow Up',
+    'Confirmed',
+    'Lost',
+  ];
+  final _sources = const [
+    'Website',
+    'WhatsApp',
+    'Instagram',
+    'Facebook',
+    'Referral',
+    'Phone Call',
+    'Walk-in',
+    'Other'
+  ];
+  final _requirementTypes = const [
+    'New Project',
+    'Existing Project',
+    'Maintenance / Support',
+    'Upgrade / Modification',
+    'Consultation',
+    'Other'
+  ];
+  final _lostReasons = const [
+    'Budget too high',
+    'Not interested',
+    'Went with competitor',
+    'Project cancelled',
+    'No response',
+    'Wrong / incomplete lead',
+    'Other'
+  ];
   final _preferredContactMethods = const ['WhatsApp', 'Phone', 'Email'];
 
   @override
@@ -4238,8 +5708,10 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     _projectNameC = TextEditingController(text: l.projectName);
     _phoneC = TextEditingController(text: l.clientPhone);
     _emailC = TextEditingController(text: l.clientEmail);
-    _budgetC = TextEditingController(text: l.budget > 0 ? l.budget.toStringAsFixed(0) : '');
-    _detailsC = TextEditingController(text: l.details.isNotEmpty ? l.details : (l.requirements ?? ''));
+    _budgetC = TextEditingController(
+        text: l.budget > 0 ? l.budget.toStringAsFixed(0) : '');
+    _detailsC = TextEditingController(
+        text: l.details.isNotEmpty ? l.details : (l.requirements ?? ''));
     _assignmentNoteC = TextEditingController(text: l.assignmentNote ?? '');
     _customLostReasonC = TextEditingController();
 
@@ -4255,7 +5727,9 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     _nextFollowupDate = l.nextFollowup;
     _expectedDecisionDate = l.expectedDecisionDate;
 
-    if (l.handlerType == 'EMPLOYEE' && l.assignedEmployeeId != null && l.assignedEmployeeId!.isNotEmpty) {
+    if (l.handlerType == 'EMPLOYEE' &&
+        l.assignedEmployeeId != null &&
+        l.assignedEmployeeId!.isNotEmpty) {
       _assignmentMode = 'employee';
     } else {
       _assignmentMode = 'myself';
@@ -4280,12 +5754,16 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
   Future<void> _save() async {
     if (_nameC.text.trim().isEmpty) return;
 
-    final rawBudget = _budgetC.text.trim().replaceAll(',', '').replaceAll('₹', '');
+    final rawBudget =
+        _budgetC.text.trim().replaceAll(',', '').replaceAll('₹', '');
     final budgetVal = double.tryParse(rawBudget) ?? 0.0;
 
     final userProfile = ref.read(profileProvider);
-    final currentUserName = userProfile.name.isNotEmpty ? userProfile.name : 'Admin';
-    final currentUserEmpId = userProfile.employeeId.isNotEmpty ? userProfile.employeeId : userProfile.email;
+    final currentUserName =
+        userProfile.name.isNotEmpty ? userProfile.name : 'Admin';
+    final currentUserEmpId = userProfile.employeeId.isNotEmpty
+        ? userProfile.employeeId
+        : userProfile.email;
 
     final isAssignToMyself = _assignmentMode == 'myself';
 
@@ -4293,7 +5771,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     if (_expectedDecisionDate != null && _expectedDateTodos.isNotEmpty) {
       final dateStr = DateFormat('dd MMM yyyy').format(_expectedDecisionDate!);
       final listStr = _expectedDateTodos.map((t) => '• $t').join('\n');
-      finalMessage = finalMessage.isNotEmpty 
+      finalMessage = finalMessage.isNotEmpty
           ? '$finalMessage\n\n--- Tasks for $dateStr ---\n$listStr'
           : '--- Tasks for $dateStr ---\n$listStr';
     }
@@ -4308,7 +5786,9 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
         'company_name': _companyNameC.text.trim(),
         'phone': _phoneC.text.trim(),
         'email': _emailC.text.trim(),
-        'subject': _projectNameC.text.trim().isNotEmpty ? _projectNameC.text.trim() : 'Project Inquiry',
+        'subject': _projectNameC.text.trim().isNotEmpty
+            ? _projectNameC.text.trim()
+            : 'Project Inquiry',
         'message': finalMessage,
         'notes': finalMessage,
         'status': _status,
@@ -4317,9 +5797,12 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
         'budget': budgetVal,
         'source': _source,
         'handler_type': isAssignToMyself ? 'ADMIN' : 'EMPLOYEE',
-        'assigned_employee_id': isAssignToMyself ? currentUserEmpId : _assignedEmployeeId,
-        'assigned_employee_name': isAssignToMyself ? currentUserName : _assignedEmployeeName,
-        'assignment_note': isAssignToMyself ? null : _assignmentNoteC.text.trim(),
+        'assigned_employee_id':
+            isAssignToMyself ? currentUserEmpId : _assignedEmployeeId,
+        'assigned_employee_name':
+            isAssignToMyself ? currentUserName : _assignedEmployeeName,
+        'assignment_note':
+            isAssignToMyself ? null : _assignmentNoteC.text.trim(),
         'preferred_contact_method': _preferredContactMethod,
         'requirement_type': _requirementType,
         'expected_decision_date': _expectedDecisionDate?.toIso8601String(),
@@ -4336,7 +5819,10 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
       );
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error, behavior: SnackBarBehavior.floating),
+        SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -4348,7 +5834,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
     final projects = ref.watch(dynamicProjectsProvider);
-    final activeEmployees = employees.where((e) => e.status == 'Active').toList();
+    final activeEmployees =
+        employees.where((e) => e.status == 'Active').toList();
 
     return Dialog(
       backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
@@ -4378,7 +5865,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                       color: AppColors.primary.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(LucideIcons.edit2, size: 20, color: AppColors.primary),
+                    child: const Icon(LucideIcons.edit2,
+                        size: 20, color: AppColors.primary),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -4390,14 +5878,18 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                            color: isDark
+                                ? AppColors.textPrimaryDark
+                                : AppColors.textPrimaryLight,
                           ),
                         ),
                         Text(
                           'Update contact details, qualification, and stage assignments',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
                           ),
                         ),
                       ],
@@ -4415,7 +5907,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
             // Scrollable Form Content
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -4511,7 +6004,7 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Row 4: Status & Priority
+                    // Row 4: Status & Source
                     Row(
                       children: [
                         Expanded(
@@ -4531,23 +6024,6 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                         ),
                         const SizedBox(width: 16),
                         Expanded(
-                          child: AppCompactDropdown<String>(
-                            label: 'Priority',
-                            value: _priority,
-                            items: _allPriorities,
-                            isDark: isDark,
-                            itemLabel: (p) => p,
-                            onChanged: (val) => setState(() => _priority = val),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Row 5: Source & Preferred Contact Method
-                    Row(
-                      children: [
-                        Expanded(
                           child: AppCompactDropdown<String?>(
                             label: 'Source',
                             value: _source,
@@ -4557,18 +6033,19 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             onChanged: (val) => setState(() => _source = val),
                           ),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: AppCompactDropdown<String?>(
-                            label: 'Preferred Contact Method',
-                            value: _preferredContactMethod,
-                            items: _preferredContactMethods,
-                            isDark: isDark,
-                            itemLabel: (m) => m ?? 'Select Method',
-                            onChanged: (val) => setState(() => _preferredContactMethod = val),
-                          ),
-                        ),
                       ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Row 5: Preferred Contact Method
+                    AppCompactDropdown<String?>(
+                      label: 'Preferred Contact Method',
+                      value: _preferredContactMethod,
+                      items: _preferredContactMethods,
+                      isDark: isDark,
+                      itemLabel: (m) => m ?? 'Select Method',
+                      onChanged: (val) =>
+                          setState(() => _preferredContactMethod = val),
                     ),
                     const SizedBox(height: 14),
 
@@ -4599,9 +6076,12 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.grey.withValues(alpha: 0.04),
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.03)
+                            : Colors.grey.withValues(alpha: 0.04),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: isDark ? Colors.white10 : Colors.black12),
+                        border: Border.all(
+                            color: isDark ? Colors.white10 : Colors.black12),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4611,31 +6091,40 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
                             ),
                           ),
                           const SizedBox(height: 8),
                           Row(
                             children: [
-                              _assignmentRadio('Handle Myself', 'myself', isDark),
+                              _assignmentRadio(
+                                  'Handle Myself', 'myself', isDark),
                               const SizedBox(width: 20),
-                              _assignmentRadio('Assign to Employee', 'employee', isDark),
+                              _assignmentRadio(
+                                  'Assign to Employee', 'employee', isDark),
                             ],
                           ),
                           if (_assignmentMode == 'employee') ...[
                             const SizedBox(height: 10),
                             AppCompactDropdown<EmployeeModel>(
                               label: 'Assign to Employee *',
-                              value: activeEmployees.where((e) => e.employeeId == _assignedEmployeeId).firstOrNull,
+                              value: activeEmployees
+                                  .where((e) =>
+                                      e.employeeId == _assignedEmployeeId)
+                                  .firstOrNull,
                               items: activeEmployees,
                               isDark: isDark,
                               itemLabel: (emp) => emp.name,
                               subtitleBuilder: (emp) {
-                                final count = projects.where((p) => 
-                                  p.managerId == emp.id || 
-                                  p.teamMembers.contains(emp.name) || 
-                                  p.members.any((m) => m.employeeId == emp.id)
-                                ).length;
+                                final count = projects
+                                    .where((p) =>
+                                        p.managerId == emp.id ||
+                                        p.teamMembers.contains(emp.name) ||
+                                        p.members
+                                            .any((m) => m.employeeId == emp.id))
+                                    .length;
                                 return '${emp.department} • $count active project${count == 1 ? '' : 's'}';
                               },
                               onChanged: (emp) {
@@ -4663,7 +6152,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                     // Unified Notes
                     _inputField(
                       label: 'Inquiry & Requirement Notes',
-                      hint: 'Project scope, client demands, tech preferences...',
+                      hint:
+                          'Project scope, client demands, tech preferences...',
                       controller: _detailsC,
                       icon: LucideIcons.alignLeft,
                       isDark: isDark,
@@ -4673,20 +6163,25 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
 
                     // Expandable More Details
                     InkWell(
-                      onTap: () => setState(() => _showMoreDetails = !_showMoreDetails),
+                      onTap: () =>
+                          setState(() => _showMoreDetails = !_showMoreDetails),
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
                           children: [
                             Icon(
-                              _showMoreDetails ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                              _showMoreDetails
+                                  ? LucideIcons.chevronUp
+                                  : LucideIcons.chevronDown,
                               size: 16,
                               color: AppColors.primary,
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              _showMoreDetails ? 'Hide Additional Details' : 'More Details (Requirement Type, Decision Date)',
+                              _showMoreDetails
+                                  ? 'Hide Additional Details'
+                                  : 'More Details (Requirement Type, Decision Date)',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
@@ -4708,7 +6203,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                               items: _requirementTypes,
                               isDark: isDark,
                               itemLabel: (r) => r ?? 'Select Type',
-                              onChanged: (val) => setState(() => _requirementType = val),
+                              onChanged: (val) =>
+                                  setState(() => _requirementType = val),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -4719,7 +6215,8 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                               items: _preferredContactMethods,
                               isDark: isDark,
                               itemLabel: (m) => m ?? 'Select Method',
-                              onChanged: (val) => setState(() => _preferredContactMethod = val),
+                              onChanged: (val) =>
+                                  setState(() => _preferredContactMethod = val),
                             ),
                           ),
                         ],
@@ -4751,13 +6248,19 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                   FilledButton.icon(
                     onPressed: _isSaving ? null : _save,
                     icon: _isSaving
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
                         : const Icon(LucideIcons.check, size: 16),
                     label: const Text('Save Changes'),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
                 ],
@@ -4787,7 +6290,9 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            color: isDark
+                ? AppColors.textSecondaryDark
+                : AppColors.textSecondaryLight,
           ),
         ),
         const SizedBox(height: 5),
@@ -4800,23 +6305,32 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
           style: const TextStyle(fontSize: 13.5),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(fontSize: 12.5, color: isDark ? Colors.white30 : Colors.grey.shade400),
+            hintStyle: TextStyle(
+                fontSize: 12.5,
+                color: isDark ? Colors.white30 : Colors.grey.shade400),
             prefixIcon: Icon(icon, size: 16, color: AppColors.primary),
-            prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            prefixIconConstraints:
+                const BoxConstraints(minWidth: 40, minHeight: 40),
             filled: true,
-            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            fillColor: isDark
+                ? Colors.white.withValues(alpha: 0.04)
+                : Colors.grey.shade50,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? Colors.white10 : Colors.grey.shade300),
+              borderSide: BorderSide(
+                  color: isDark ? Colors.white10 : Colors.grey.shade300),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? Colors.white10 : Colors.grey.shade300),
+              borderSide: BorderSide(
+                  color: isDark ? Colors.white10 : Colors.grey.shade300),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+              borderSide:
+                  const BorderSide(color: AppColors.primary, width: 1.5),
             ),
           ),
         ),
@@ -4864,18 +6378,18 @@ class _ActionButton extends StatefulWidget {
   final String label;
   final Color color;
   final VoidCallback? onTap;
-  final bool isDestructive;
   final bool isPrimary;
   final bool isLoading;
+  final bool isCircularPill;
 
   const _ActionButton({
     required this.icon,
     required this.label,
     required this.color,
     this.onTap,
-    this.isDestructive = false,
     this.isPrimary = false,
     this.isLoading = false,
+    this.isCircularPill = false,
   });
 
   @override
@@ -4888,43 +6402,55 @@ class _ActionButtonState extends State<_ActionButton> {
   @override
   Widget build(BuildContext context) {
     final isDisabled = widget.onTap == null && !widget.isLoading;
+    final borderRadius = BorderRadius.circular(20);
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: widget.isLoading ? null : widget.onTap,
-        onHover: (v) { if (!isDisabled) setState(() => _isHovered = v); },
-        borderRadius: BorderRadius.circular(12),
-        splashColor: widget.color.withValues(alpha: 0.2),
-        highlightColor: widget.color.withValues(alpha: 0.1),
+        onHover: (v) {
+          if (!isDisabled) setState(() => _isHovered = v);
+        },
+        borderRadius: borderRadius,
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
           decoration: BoxDecoration(
             color: _isHovered && !isDisabled
                 ? widget.color.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+                : widget.color.withValues(alpha: 0.03),
+            borderRadius: borderRadius,
             border: Border.all(
               color: _isHovered && !isDisabled
-                  ? widget.color.withValues(alpha: 0.3)
-                  : Colors.transparent,
+                  ? widget.color.withValues(alpha: 0.6)
+                  : widget.color.withValues(alpha: 0.3),
+              width: 1.1,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (widget.isLoading)
-                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: widget.color))
+                SizedBox(
+                    width: 13.5,
+                    height: 13.5,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: widget.color))
               else if (widget.icon is IconData)
-                Icon(widget.icon as IconData, size: 18, color: isDisabled ? Colors.grey : widget.color)
+                Icon(widget.icon as IconData,
+                    size: 13.5, color: isDisabled ? Colors.grey : widget.color)
               else
-                FaIcon(widget.icon, size: 18, color: isDisabled ? Colors.grey : widget.color),
-              const SizedBox(width: 8),
+                FaIcon(widget.icon,
+                    size: 13.5, color: isDisabled ? Colors.grey : widget.color),
+              const SizedBox(width: 6),
               Text(
                 widget.label,
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 12,
                   color: isDisabled ? Colors.grey : widget.color,
                 ),
               ),
@@ -4957,47 +6483,52 @@ class _MoreActionButtonState extends State<_MoreActionButton> {
   @override
   Widget build(BuildContext context) {
     final color = widget.isDark ? Colors.white70 : const Color(0xFF64748B);
+    final borderRadius = BorderRadius.circular(20);
 
     return PopupMenuButton<String>(
       onSelected: widget.onSelected,
       itemBuilder: widget.itemBuilder,
-      offset: const Offset(0, 44),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
       elevation: 6,
       color: widget.isDark ? const Color(0xFF1E293B) : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: widget.isDark ? Colors.white12 : Colors.grey.shade200,
-        ),
-      ),
+      shape: apexPopupMenuShape(widget.isDark),
       tooltip: 'More actions',
       child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+        onEnter: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = true);
+          });
+        },
+        onExit: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _isHovered = false);
+          });
+        },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
           decoration: BoxDecoration(
-            color: _isHovered
-                ? color.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color:
+                _isHovered ? color.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: borderRadius,
             border: Border.all(
               color: _isHovered
-                  ? color.withValues(alpha: 0.3)
-                  : Colors.transparent,
+                  ? color.withValues(alpha: 0.5)
+                  : color.withValues(alpha: 0.25),
+              width: 1.1,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(LucideIcons.ellipsis, size: 18, color: color),
-              const SizedBox(width: 8),
+              Icon(LucideIcons.ellipsis, size: 14, color: color),
+              const SizedBox(width: 5),
               Text(
                 'More',
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 12,
                   color: color,
                 ),
               ),
@@ -5035,7 +6566,9 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
     final contacts = widget.lead.contacts;
     if (contacts.isNotEmpty) {
       _selectedPhones = {
-        contacts.firstWhere((c) => c.isPrimary, orElse: () => contacts.first).phoneNumber,
+        contacts
+            .firstWhere((c) => c.isPrimary, orElse: () => contacts.first)
+            .phoneNumber,
       };
     } else if (widget.lead.clientPhone.isNotEmpty) {
       _selectedPhones = {widget.lead.clientPhone};
@@ -5085,7 +6618,8 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
                     color: const Color(0xFF25D366).withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 20),
+                  child: const FaIcon(FontAwesomeIcons.whatsapp,
+                      color: Color(0xFF25D366), size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -5094,7 +6628,8 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
                     children: [
                       const Text(
                         'Send WhatsApp Message',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -5129,10 +6664,13 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
               ),
               const SizedBox(height: 8),
               Material(
-                color: isDark ? Colors.white.withValues(alpha: 0.03) : const Color(0xFFF8FAFC),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.03)
+                    : const Color(0xFFF8FAFC),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+                  side: BorderSide(
+                      color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Container(
@@ -5145,15 +6683,21 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
                         value: isSel,
                         activeColor: const Color(0xFF25D366),
                         dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 10),
                         title: Text(
                           '${c.phoneNumber}${c.isPrimary ? " (Primary)" : ""}',
                           style: TextStyle(
-                            fontWeight: c.isPrimary ? FontWeight.bold : FontWeight.normal,
+                            fontWeight: c.isPrimary
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                             fontSize: 13,
                           ),
                         ),
-                        subtitle: c.contactName != null ? Text(c.contactName!, style: const TextStyle(fontSize: 11.5)) : null,
+                        subtitle: c.contactName != null
+                            ? Text(c.contactName!,
+                                style: const TextStyle(fontSize: 11.5))
+                            : null,
                         onChanged: (val) {
                           setState(() {
                             if (val == true) {
@@ -5169,18 +6713,20 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
                 ),
               ),
               const SizedBox(height: 16),
-
             ] else if (_selectedPhones.isNotEmpty) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: const Color(0xFF25D366).withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.25)),
+                  border: Border.all(
+                      color: const Color(0xFF25D366).withValues(alpha: 0.25)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.phone, size: 14, color: Color(0xFF25D366)),
+                    const Icon(LucideIcons.phone,
+                        size: 14, color: Color(0xFF25D366)),
                     const SizedBox(width: 8),
                     Text(
                       'Recipient: ${_selectedPhones.first}',
@@ -5210,9 +6756,12 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                border: Border.all(
+                    color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
               ),
               child: TextField(
                 controller: _msgCtrl,
@@ -5248,19 +6797,23 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
                 ),
                 const SizedBox(width: 10),
                 ElevatedButton.icon(
-                  onPressed: _selectedPhones.isEmpty || _msgCtrl.text.trim().isEmpty
+                  onPressed: _selectedPhones.isEmpty ||
+                          _msgCtrl.text.trim().isEmpty
                       ? null
                       : () {
                           Navigator.of(context).pop();
-                          widget.onSend(_selectedPhones.toList(), _msgCtrl.text.trim());
+                          widget.onSend(
+                              _selectedPhones.toList(), _msgCtrl.text.trim());
                         },
                   icon: const FaIcon(FontAwesomeIcons.whatsapp, size: 15),
                   label: const Text('Send WhatsApp Message'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF25D366),
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 11),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ],
@@ -5271,5 +6824,3 @@ class _WhatsAppMessageDialogState extends State<_WhatsAppMessageDialog> {
     );
   }
 }
-
-

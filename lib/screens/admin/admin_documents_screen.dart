@@ -21,9 +21,20 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/document_storage_service.dart';
 import '../../widgets/dialogs/whatsapp_reminder_dialog.dart';
+import '../../widgets/common/apex_action_menu.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../utils/legacy_hindi_decoder.dart';
 import 'ledger_slidebar.dart';
+import '../../providers/document_auth_provider.dart';
+import '../auth/document_section_login_screen.dart';
+import '../../widgets/dialogs/change_password_dialog.dart';
+import '../../providers/license_provider.dart';
+import '../auth/document_section_activation_screen.dart';
+import '../../widgets/dialogs/license_info_dialog.dart';
+import '../../widgets/dialogs/data_transfer_dialog.dart';
+import '../../widgets/dialogs/document_followup_dialog.dart';
+import '../../services/auth_service.dart';
+import '../../providers/auth_provider.dart';
 
 // ─── Top-Level Screen ──────────────────────────────────────────────────────
 class AdminDocumentsScreen extends ConsumerStatefulWidget {
@@ -147,14 +158,131 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
     super.dispose();
   }
 
+  Future<void> _showChangePasswordDialog() async {
+    await ChangePasswordDialog.show(context);
+  }
+
+  Future<void> _showLicenseInfoDialog() async {
+    final licenseState = ref.read(licenseProvider);
+    if (licenseState.isActivated) {
+      await LicenseInfoDialog.show(context);
+    } else {
+      ref.read(licenseProvider.notifier).checkLicense();
+    }
+  }
+
+  Future<void> _showLogoutConfirmationDialog() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        final dIsDark = Theme.of(ctx).brightness == Brightness.dark;
+        final bg = dIsDark ? const Color(0xFF1E293B) : Colors.white;
+        final textColor = dIsDark ? Colors.white : const Color(0xFF0F172A);
+        final subTextColor = dIsDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+        return AlertDialog(
+          backgroundColor: bg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          surfaceTintColor: Colors.transparent,
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: (dIsDark ? Colors.red.shade900 : Colors.red.shade50).withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(LucideIcons.logOut, size: 18, color: Colors.red.shade600),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                'Confirm Logout',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: textColor,
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Are you sure you want to logout?',
+            style: TextStyle(
+              fontSize: 13,
+              color: subTextColor,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel', style: TextStyle(fontSize: 12)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red.shade600,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              child: const Text(
+                'Confirm Logout',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true && mounted) {
+      // 1. Invalidate session via AuthService
+      await AuthService().logout();
+      // 2. Clear document section auth state (triggers rebuild to DocumentSectionLoginScreen)
+      ref.read(documentAuthProvider.notifier).logout();
+      // 3. Clear currentUserProvider if active
+      ref.read(currentUserProvider.notifier).logout();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final licenseState = ref.watch(licenseProvider);
+
+    if (licenseState.isChecking) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFEBF3FA),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF1D6FDC)),
+        ),
+      );
+    }
+
+    if (!licenseState.isActivated) {
+      return const DocumentSectionActivationScreen();
+    }
+
+    final authState = ref.watch(documentAuthProvider);
+    if (authState.isChecking) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFEBF3FA),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF1D6FDC)),
+        ),
+      );
+    }
+    if (!authState.isAuthenticated) {
+      return const DocumentSectionLoginScreen();
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? AppColors.backgroundDark : AppColors.backgroundLight;
 
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyH, control: true): _showPasswordDialog,
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true): _showChangePasswordDialog,
+        const SingleActivator(LogicalKeyboardKey.keyL, control: true): _showLicenseInfoDialog,
       },
       child: Focus(
         autofocus: true,
@@ -169,7 +297,7 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
                     _UploadDocumentTab(onUploaded: () => _tabController.animateTo(1)),
-                    const _AllReportsTab(),
+                    _AllReportsTab(onGoToUploadTab: () => _tabController.animateTo(0)),
                     if (_isSettingsUnlocked) const _DocumentSettingsTab(),
                   ],
                 ),
@@ -222,6 +350,29 @@ class _AdminDocumentsScreenState extends ConsumerState<AdminDocumentsScreen>
             ),
             Row(
               children: [
+                _HeaderBtn(
+                  icon: LucideIcons.logOut,
+                  label: 'Logout',
+                  isDark: isDark,
+                  tooltip: 'Logout from Document Section',
+                  onTap: _showLogoutConfirmationDialog,
+                ),
+                const SizedBox(width: 8),
+                _HeaderBtn(
+                  icon: LucideIcons.package,
+                  label: 'Data Transfer',
+                  isDark: isDark,
+                  tooltip: 'Export / Import Document Data (.apexdata)',
+                  onTap: () {
+                    DataTransferDialog.show(
+                      context,
+                      onImportCompleted: () {
+                        ref.read(documentListProvider.notifier).loadDocuments();
+                      },
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
                 _HeaderBtn(
                   icon: LucideIcons.bookOpen,
                   label: 'Ledger',
@@ -568,8 +719,8 @@ class _DocAnimatedTabItemState extends State<_DocAnimatedTabItem> {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
       child: GestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
@@ -640,7 +791,7 @@ class _TabUnderlinePainter extends CustomPainter {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// TAB 1 — UPLOAD DOCUMENT
+// TAB 1 — UPLOAD DOCUMENT & BATCH QUEUE
 // ═══════════════════════════════════════════════════════════════
 
 class _UploadDocumentTab extends ConsumerStatefulWidget {
@@ -651,7 +802,8 @@ class _UploadDocumentTab extends ConsumerStatefulWidget {
   ConsumerState<_UploadDocumentTab> createState() => _UploadDocumentTabState();
 }
 
-class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
+class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab>
+    with AutomaticKeepAliveClientMixin {
   PlatformFile? _file;
   Uint8List? _bytes;
   final _titleCtrl = TextEditingController();
@@ -660,6 +812,9 @@ class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
   UploadStep _step = UploadStep.idle;
   String? _errorMsg;
   ProjectDocumentModel? _result;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -672,30 +827,66 @@ class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
       final r = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'tiff', 'bmp', 'webp'],
-        withData: true,
       );
-      if (r == null || r.files.isEmpty) return;
-      final f = r.files.first;
-      Uint8List? b = f.bytes;
-      if (b == null && f.path != null && !kIsWeb) b = await File(f.path!).readAsBytes();
-      if (b == null) return;
-      if (b.length > 25 * 1024 * 1024) {
-        _show('File exceeds 25 MB limit', isError: true);
-        return;
-      }
-      setState(() {
-        _file = f;
-        _bytes = b;
-        _step = UploadStep.idle;
-        _errorMsg = null;
-        _result = null;
-        if (_titleCtrl.text.trim().isEmpty) {
-          _titleCtrl.text = f.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll(RegExp(r'[_-]'), ' ');
+      if (r.isEmpty) return;
+
+      if (r.length == 1) {
+        // Single file mode
+        final f = r.first;
+        Uint8List? b = await f.readAsBytes();
+        if (b.length > 25 * 1024 * 1024) {
+          _show('File exceeds 25 MB limit', isError: true);
+          return;
         }
-      });
+        setState(() {
+          _file = f;
+          _bytes = b;
+          _step = UploadStep.idle;
+          _errorMsg = null;
+          _result = null;
+          if (_titleCtrl.text.trim().isEmpty) {
+            _titleCtrl.text = f.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll(RegExp(r'[_-]'), ' ');
+          }
+        });
+      } else {
+        // Multi-file batch mode
+        final List<BatchUploadItem> queue = [];
+        for (final f in r) {
+          Uint8List? b = await f.readAsBytes();
+          if (b.length > 25 * 1024 * 1024) continue;
+          final cleanTitle = f.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll(RegExp(r'[_-]'), ' ');
+          queue.add(BatchUploadItem(
+            id: '${DateTime.now().millisecondsSinceEpoch}_${queue.length}',
+            filename: f.name,
+            bytes: b,
+            title: cleanTitle,
+            typeId: _selectedTypeId,
+          ));
+        }
+
+        if (queue.isEmpty) {
+          _show('No valid files selected or files exceeded 25 MB', isError: true);
+          return;
+        }
+
+        ref.read(batchUploadQueueProvider.notifier).setQueue(queue);
+        setState(() {
+          _file = null;
+          _bytes = null;
+          _step = UploadStep.idle;
+        });
+      }
     } catch (e) {
       _show('Error selecting file: $e', isError: true);
     }
+  }
+
+  void _processBatchQueue() {
+    ref.read(batchUploadQueueProvider.notifier).processQueue();
+  }
+
+  void _retryBatchItem(String id) {
+    ref.read(batchUploadQueueProvider.notifier).retryItem(id);
   }
 
   Future<void> _save() async {
@@ -722,7 +913,6 @@ class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
       await Future.delayed(const Duration(milliseconds: 200));
 
       if (doc != null) {
-        ref.read(documentFilterProvider.notifier).update((s) => const DocumentFilterState());
         setState(() { _step = UploadStep.completed; _result = doc; });
         _show('Document processed successfully!');
       } else {
@@ -754,7 +944,9 @@ class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final queueState = ref.watch(batchUploadQueueProvider);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -778,7 +970,161 @@ class _UploadDocumentTabState extends ConsumerState<_UploadDocumentTab> {
               const SizedBox(height: 20),
             ],
 
-            if (_step == UploadStep.idle || _step == UploadStep.failed) ...[
+            if (queueState.items.isNotEmpty) ...[
+              // ── Multi-Document Batch Queue Card ──
+              Container(
+                decoration: _cardDecor(isDark),
+                padding: const EdgeInsets.all(20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(children: [
+                        const Icon(LucideIcons.files, color: AppColors.primary, size: 18),
+                        const SizedBox(width: 8),
+                        Text('Batch Upload Queue (${queueState.items.length} files)',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15,
+                            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
+                        if (queueState.isProcessing) ...[
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: AppColors.primary)),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Processing ${queueState.completedCount + (queueState.isProcessing ? 1 : 0)} of ${queueState.totalCount}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
+                              ),
+                            ]),
+                          ),
+                        ],
+                      ]),
+                      Row(children: [
+                        if (queueState.items.any((it) => it.step == UploadStep.completed || it.isCancelled))
+                          TextButton.icon(
+                            onPressed: () => ref.read(batchUploadQueueProvider.notifier).clearFinished(),
+                            icon: const Icon(LucideIcons.check, size: 13),
+                            label: const Text('Clear Done', style: TextStyle(fontSize: 12)),
+                          ),
+                        TextButton.icon(
+                          onPressed: queueState.isProcessing ? null : () => ref.read(batchUploadQueueProvider.notifier).clearQueue(),
+                          icon: const Icon(LucideIcons.x, size: 14),
+                          label: const Text('Clear Queue', style: TextStyle(fontSize: 12)),
+                        ),
+                      ]),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Queue Items List
+                  ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: queueState.items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (ctx, idx) {
+                      final item = queueState.items[idx];
+                      Color statusColor = const Color(0xFF64748B);
+                      String statusText = 'Pending';
+                      if (item.isCancelled || item.step == UploadStep.cancelled) {
+                        statusColor = const Color(0xFF64748B);
+                        statusText = 'Cancelled';
+                      } else if (item.step == UploadStep.uploading) {
+                        statusColor = AppColors.info;
+                        statusText = 'Uploading...';
+                      } else if (item.step == UploadStep.ocr) {
+                        statusColor = AppColors.info;
+                        statusText = 'OCR Scanning...';
+                      } else if (item.step == UploadStep.extracting) {
+                        statusColor = AppColors.warning;
+                        statusText = 'AI Extracting...';
+                      } else if (item.step == UploadStep.completed) {
+                        statusColor = AppColors.success;
+                        statusText = 'Completed';
+                      } else if (item.step == UploadStep.failed) {
+                        statusColor = AppColors.error;
+                        statusText = item.error ?? 'Failed';
+                      }
+
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              item.isCancelled ? LucideIcons.ban : LucideIcons.fileText,
+                              size: 20,
+                              color: statusColor,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(item.filename, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 2),
+                                  Text(statusText, style: TextStyle(fontSize: 11, color: statusColor, fontWeight: FontWeight.w500)),
+                                ],
+                              ),
+                            ),
+                            // Explicit Cancel Button on this upload
+                            if (!item.isCancelled && item.step != UploadStep.completed) ...[
+                              IconButton(
+                                icon: const Icon(LucideIcons.circleX, size: 16, color: AppColors.error),
+                                tooltip: 'Cancel this upload',
+                                onPressed: () => ref.read(batchUploadQueueProvider.notifier).cancelItem(item.id),
+                              ),
+                            ],
+                            if (item.step == UploadStep.failed || item.isCancelled) ...[
+                              IconButton(
+                                icon: const Icon(LucideIcons.refreshCw, size: 14, color: AppColors.primary),
+                                tooltip: 'Retry this file',
+                                onPressed: queueState.isProcessing ? null : () => _retryBatchItem(item.id),
+                              ),
+                            ],
+                            if (item.step.isActive) ...[
+                              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            ],
+                            if (item.step == UploadStep.completed) ...[
+                              const Icon(LucideIcons.checkCircle2, size: 18, color: AppColors.success),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Batch Process Action
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    FilledButton.icon(
+                      onPressed: queueState.isProcessing ? null : _processBatchQueue,
+                      icon: queueState.isProcessing
+                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                          : const Icon(LucideIcons.play, size: 15),
+                      label: Text(queueState.isProcessing ? 'Processing Batch...' : 'Process All Documents'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 20),
+            ],
+
+            if ((_step == UploadStep.idle || _step == UploadStep.failed) && queueState.items.isEmpty) ...[
               // Upload workspace card
               Container(
                 decoration: _cardDecor(isDark),
@@ -914,7 +1260,7 @@ class _FilePreviewBox extends StatelessWidget {
   String get ext => file.name.split('.').last.toUpperCase();
   bool get isImg => ['JPG','JPEG','PNG','WEBP','BMP','TIFF'].contains(ext);
   String get fmtSize {
-    final s = file.size;
+    final s = bytes?.length ?? 0;
     if (s < 1024) return '$s B';
     if (s < 1024 * 1024) return '${(s / 1024).toStringAsFixed(1)} KB';
     return '${(s / (1024 * 1024)).toStringAsFixed(2)} MB';
@@ -1012,13 +1358,7 @@ class _UploadForm extends ConsumerWidget {
           return Theme(
             data: Theme.of(context).copyWith(
               popupMenuTheme: PopupMenuThemeData(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFE2E8F0),
-                    width: 1.2,
-                  ),
-                ),
+                shape: apexPopupMenuShape(isDark),
                 elevation: 10,
                 color: isDark ? const Color(0xFF1E293B) : Colors.white,
                 surfaceTintColor: Colors.transparent,
@@ -1033,54 +1373,17 @@ class _UploadForm extends ConsumerWidget {
                 final isSelected = selectedTypeId == t.id;
                 return PopupMenuItem<int>(
                   value: t.id,
-                  height: 42,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? (isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primary.withValues(alpha: 0.08))
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          LucideIcons.fileText,
-                          size: 15,
-                          color: isSelected
-                              ? AppColors.primary
-                              : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                t.name,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  color: isSelected
-                                      ? AppColors.primary
-                                      : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
-                                ),
-                              ),
-                              Text(
-                                '${t.fieldsCount} configured fields',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (isSelected)
-                          const Icon(LucideIcons.check, size: 15, color: AppColors.primary),
-                      ],
-                    ),
+                  height: 44,
+                  padding: EdgeInsets.zero,
+                  child: ApexMenuHoverTile(
+                    label: t.name,
+                    subtitle: '${t.fieldsCount} configured fields',
+                    icon: LucideIcons.fileText,
+                    isDark: isDark,
+                    isSelected: isSelected,
+                    trailing: isSelected
+                        ? const Icon(LucideIcons.check, size: 15, color: AppColors.primary)
+                        : null,
                   ),
                 );
               }).toList(),
@@ -1394,7 +1697,8 @@ Future<void> _downloadAndSaveDoc(BuildContext context, ProjectDocumentModel doc)
 // ═══════════════════════════════════════════════════════════════
 
 class _AllReportsTab extends ConsumerStatefulWidget {
-  const _AllReportsTab();
+  final VoidCallback? onGoToUploadTab;
+  const _AllReportsTab({this.onGoToUploadTab});
 
   @override
   ConsumerState<_AllReportsTab> createState() => _AllReportsTabState();
@@ -1659,7 +1963,8 @@ class _MonthYearPickerDialogState extends State<_MonthYearPickerDialog> {
   }
 }
 
-class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
+class _AllReportsTabState extends ConsumerState<_AllReportsTab>
+    with AutomaticKeepAliveClientMixin {
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   final List<String> _recentSearches = [];
@@ -1669,11 +1974,15 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
   DateTime? _uploadEndDate;
   int? _expiringDaysFilter;
 
-  void _openWhatsAppReminder(ProjectDocumentModel doc) {
+  @override
+  bool get wantKeepAlive => true;
+
+  void _openWhatsAppReminder(ProjectDocumentModel doc, {bool sendDocumentAlso = false}) {
     WhatsAppReminderDialog.show(
       context,
       doc: doc,
       dueDate: _getDocDueDate(doc),
+      sendDocumentAlso: sendDocumentAlso,
     );
   }
 
@@ -1769,12 +2078,21 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
     );
 
     if (res != null) {
+      final y = res['year'];
+      final m = res['month'];
       setState(() {
-        _dueYear = res['year'];
-        _dueMonth = res['month'];
+        _dueYear = y;
+        _dueMonth = m;
         _uploadStartDate = null;
         _uploadEndDate = null;
       });
+      ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
+        month: () => m,
+        year: () => y,
+        dateFrom: () => null,
+        dateTo: () => null,
+      ));
+      ref.read(documentListProvider.notifier).loadDocuments();
     }
   }
 
@@ -1863,10 +2181,23 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
         _dueMonth = null;
         _dueYear = null;
       });
+      final fStr = DateFormat('yyyy-MM-dd').format(tempStart!);
+      final tStr = DateFormat('yyyy-MM-dd').format(tempEnd!);
+      ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
+        month: () => null,
+        year: () => null,
+        dateFrom: () => fStr,
+        dateTo: () => tStr,
+      ));
+      ref.read(documentListProvider.notifier).loadDocuments();
     }
   }
 
   DateTime? _getDocDueDate(ProjectDocumentModel doc) {
+    // 1. Authoritative normalized expiry date from SQLite
+    if (doc.expiryDate != null) return doc.expiryDate;
+
+    // 2. Fallback to canonical parsed date from extracted data if not yet backfilled
     final ext = doc.extractedData;
     if (ext.isEmpty) return null;
 
@@ -1883,14 +2214,6 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
     for (final k in priorityKeys) {
       if (ext.containsKey(k) && ext[k] != null) {
         final dt = _tryParseDateString(ext[k].toString());
-        if (dt != null) return dt;
-      }
-    }
-
-    for (final e in ext.entries) {
-      final k = e.key.toLowerCase();
-      if (k.contains('due') || k.contains('next') || k.contains('अगल') || k.contains('expiry') || k.contains('valid')) {
-        final dt = _tryParseDateString(e.value?.toString() ?? '');
         if (dt != null) return dt;
       }
     }
@@ -2561,18 +2884,142 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
     ),
   );
 
+  void _showActionPopup(ProjectDocumentModel doc) {
+    debugPrint('DOCUMENT CARD DOUBLE TAP: ${doc.id}');
+    debugPrint('ACTION POPUP OPEN: ${doc.id}');
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      useRootNavigator: true,
+      builder: (ctx) => _DocumentActionPopup(
+        doc: doc,
+        isDark: Theme.of(context).brightness == Brightness.dark,
+        onView: () {
+          Navigator.of(ctx).pop();
+          _openView(doc);
+        },
+        onEdit: () {
+          Navigator.of(ctx).pop();
+          _openEdit(doc);
+        },
+        onReprocess: () {
+          Navigator.of(ctx).pop();
+          _handleReprocess(doc);
+        },
+        onDownload: () {
+          Navigator.of(ctx).pop();
+          _download(doc);
+        },
+        onShare: () {
+          Navigator.of(ctx).pop();
+          _openWhatsAppReminder(doc);
+        },
+        onMultipleSelection: () {
+          Navigator.of(ctx).pop();
+          ref.read(documentSelectionProvider.notifier).enterSelectionMode(doc.id);
+          _showSnack('Selection Mode activated. Document selected.');
+        },
+        onTogglePending: () async {
+          Navigator.of(ctx).pop();
+          final updated = await DocumentService().togglePending(doc.id, isPending: !doc.isPending);
+          if (mounted) {
+            if (updated != null) {
+              ref.read(documentListProvider.notifier).loadDocuments();
+              _showSnack(updated.isPending ? 'Marked as Pending' : 'Removed from Pending');
+            } else {
+              _showSnack('Failed to update Pending status.', isError: true);
+            }
+          }
+        },
+        onDelete: () {
+          Navigator.of(ctx).pop();
+          _confirmDelete(doc);
+        },
+      ),
+    );
+  }
+
+  void _confirmBulkDelete(Set<int> selectedIds) {
+    final totalCount = selectedIds.length;
+    showDialog(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Delete $totalCount documents?', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: Text(
+          'Are you sure you want to permanently delete the $totalCount selected document(s)?\n\nThis will remove the original files and all extracted data.',
+          style: const TextStyle(fontSize: 13, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              if (Navigator.of(ctx, rootNavigator: true).canPop()) {
+                Navigator.of(ctx, rootNavigator: true).pop();
+              }
+            },
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () async {
+              if (Navigator.of(ctx, rootNavigator: true).canPop()) {
+                Navigator.of(ctx, rootNavigator: true).pop();
+              }
+              final result = await ref.read(documentListProvider.notifier).bulkDeleteDocs(selectedIds.toList());
+              ref.read(documentSelectionProvider.notifier).exitSelectionMode();
+              final deletedCount = (result['deleted_count'] as int?) ?? 0;
+              final skipped = (result['skipped_active_ids'] as List<dynamic>?) ?? [];
+              if (mounted) {
+                if (skipped.isNotEmpty) {
+                  _showSnack('$deletedCount document(s) deleted. ${skipped.length} active document(s) was skipped.');
+                } else if (deletedCount > 0) {
+                  _showSnack('Deleted $deletedCount document(s) successfully.');
+                } else {
+                  _showSnack('No eligible documents were deleted.', isError: true);
+                }
+              }
+            },
+            child: Text('Delete $totalCount'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleSelectAll() async {
+    final selectionState = ref.read(documentSelectionProvider);
+    final filters = ref.read(documentFilterProvider);
+    final allIds = await ref.read(documentServiceProvider).getFilteredDocumentIds(
+      documentTypeId: filters.documentTypeId,
+      status: filters.status,
+      search: filters.searchQuery,
+      dateType: filters.dateType,
+      month: filters.month,
+      year: filters.year,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      expiringDays: filters.expiringDays,
+    );
+    if (allIds.isEmpty) return;
+
+    if (selectionState.selectedIds.length == allIds.length && allIds.every((id) => selectionState.selectedIds.contains(id))) {
+      ref.read(documentSelectionProvider.notifier).clearSelection();
+    } else {
+      ref.read(documentSelectionProvider.notifier).selectAll(allIds);
+    }
+  }
+
   Future<void> _handleReplace(ProjectDocumentModel doc) async {
     try {
       final r = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'tiff', 'bmp', 'webp'],
-        withData: true,
       );
-      if (r == null || r.files.isEmpty) return;
-      final f = r.files.first;
-      Uint8List? b = f.bytes;
-      if (b == null && f.path != null && !kIsWeb) b = await File(f.path!).readAsBytes();
-      if (b == null) return;
+      if (r.isEmpty) return;
+      final f = r.first;
+      Uint8List? b = await f.readAsBytes();
 
       _showSnack('Replacing document & re-processing...');
       final updated = await ref.read(documentListProvider.notifier).replaceDoc(
@@ -2598,10 +3045,13 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final state = ref.watch(documentListProvider);
     final filter = ref.watch(documentFilterProvider);
     final typesAsync = ref.watch(documentTypesProvider);
+    final queueState = ref.watch(batchUploadQueueProvider);
+    final selectionState = ref.watch(documentSelectionProvider);
 
     return Column(children: [
       // ── Top Search Bar & Filters ──
@@ -2757,10 +3207,10 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
 
           // Compact filter line
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            for (final s in ['All', 'Needs Review', 'Processing', 'Completed', 'Failed']) ...[
+            for (final s in ['All', 'Needs Review', 'Processing', 'Completed', 'Failed', 'Pending', 'Cancelled']) ...[
               _FilterChip(
                 label: s, isSelected: filter.status.toLowerCase() == s.toLowerCase(),
-                color: s == 'Completed' ? AppColors.success : s == 'Needs Review' ? AppColors.warning : s == 'Processing' ? AppColors.info : s == 'Failed' ? AppColors.error : AppColors.primary,
+                color: s == 'Completed' ? AppColors.success : s == 'Needs Review' ? AppColors.warning : s == 'Processing' ? AppColors.info : s == 'Failed' ? AppColors.error : s == 'Pending' ? const Color(0xFFF59E0B) : s == 'Cancelled' ? const Color(0xFF64748B) : AppColors.primary,
                 isDark: isDark,
                 onTap: () => _applyFilter(status: s),
               ),
@@ -2769,13 +3219,18 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
             // Quick WhatsApp Expiry Filter Chip
             _FilterChip(
               label: '⏰ Expiring Soon (7 Days)',
-              isSelected: _expiringDaysFilter == 7,
+              isSelected: filter.expiringDays == 7,
               color: const Color(0xFFF59E0B),
               isDark: isDark,
               onTap: () {
+                final newDays = filter.expiringDays == 7 ? null : 7;
                 setState(() {
-                  _expiringDaysFilter = _expiringDaysFilter == 7 ? null : 7;
+                  _expiringDaysFilter = newDays;
                 });
+                ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
+                  expiringDays: () => newDays,
+                ));
+                ref.read(documentListProvider.notifier).loadDocuments();
               },
             ),
             const SizedBox(width: 6),
@@ -2802,91 +3257,41 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
                       surfaceTintColor: Colors.transparent,
                     ),
                   ),
-                  child: PopupMenuButton<int?>(
+                  child: PopupMenuButton<int>(
                     position: PopupMenuPosition.under,
                     offset: const Offset(0, 6),
                     tooltip: 'Filter by Document Type',
-                    onSelected: (v) => _applyFilter(typeId: () => v),
+                    onSelected: (v) => _applyFilter(typeId: () => v == -1 ? null : v),
                     itemBuilder: (ctx) => [
-                      PopupMenuItem<int?>(
-                        value: null,
+                      PopupMenuItem<int>(
+                        value: -1,
                         height: 38,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: filter.documentTypeId == null
-                                ? (isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primary.withValues(alpha: 0.08))
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                LucideIcons.files,
-                                size: 14,
-                                color: filter.documentTypeId == null
-                                    ? AppColors.primary
-                                    : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Type: All',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: filter.documentTypeId == null ? FontWeight.bold : FontWeight.w500,
-                                    color: filter.documentTypeId == null
-                                        ? AppColors.primary
-                                        : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
-                                  ),
-                                ),
-                              ),
-                              if (filter.documentTypeId == null)
-                                const Icon(LucideIcons.check, size: 14, color: AppColors.primary),
-                            ],
-                          ),
+                        padding: EdgeInsets.zero,
+                        child: ApexMenuHoverTile(
+                          label: 'Type: All',
+                          icon: LucideIcons.files,
+                          isDark: isDark,
+                          isSelected: filter.documentTypeId == null,
+                          trailing: filter.documentTypeId == null
+                              ? const Icon(LucideIcons.check, size: 14, color: AppColors.primary)
+                              : null,
                         ),
                       ),
                       const PopupMenuDivider(height: 8),
                       ...types.map((t) {
                         final isSelected = filter.documentTypeId == t.id;
-                        return PopupMenuItem<int?>(
+                        return PopupMenuItem<int>(
                           value: t.id,
                           height: 38,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? (isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primary.withValues(alpha: 0.08))
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  LucideIcons.fileText,
-                                  size: 14,
-                                  color: isSelected
-                                      ? AppColors.primary
-                                      : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    t.name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                      color: isSelected
-                                          ? AppColors.primary
-                                          : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
-                                    ),
-                                  ),
-                                ),
-                                if (isSelected)
-                                  const Icon(LucideIcons.check, size: 14, color: AppColors.primary),
-                              ],
-                            ),
+                          padding: EdgeInsets.zero,
+                          child: ApexMenuHoverTile(
+                            label: t.name,
+                            icon: LucideIcons.fileText,
+                            isDark: isDark,
+                            isSelected: isSelected,
+                            trailing: isSelected
+                                ? const Icon(LucideIcons.check, size: 14, color: AppColors.primary)
+                                : null,
                           ),
                         );
                       }),
@@ -3008,6 +3413,11 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
                           _dueMonth = null;
                           _dueYear = null;
                         });
+                        ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
+                          month: () => null,
+                          year: () => null,
+                        ));
+                        ref.read(documentListProvider.notifier).loadDocuments();
                       },
                       child: Padding(
                         padding: const EdgeInsets.only(right: 8),
@@ -3082,6 +3492,11 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
                           _uploadStartDate = null;
                           _uploadEndDate = null;
                         });
+                        ref.read(documentFilterProvider.notifier).update((s) => s.copyWith(
+                          dateFrom: () => null,
+                          dateTo: () => null,
+                        ));
+                        ref.read(documentListProvider.notifier).loadDocuments();
                       },
                       child: Padding(
                         padding: const EdgeInsets.only(right: 8),
@@ -3215,36 +3630,143 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
         ]),
       ),
 
+      // ── Server-authoritative Document Counts & Statistics Header ──
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          border: Border(bottom: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Icon(LucideIcons.fileText, size: 14, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Text(
+                  (_searchCtrl.text.isNotEmpty || _dueMonth != null || _uploadStartDate != null || filter.status != 'All' || filter.documentTypeId != null || filter.expiringDays != null)
+                      ? 'Showing ${state.documents.length} of ${state.filteredTotal} Documents'
+                      : 'Total Documents: ${state.totalCount}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                  ),
+                ),
+                if ((_searchCtrl.text.isNotEmpty || _dueMonth != null || _uploadStartDate != null || filter.status != 'All' || filter.documentTypeId != null || filter.expiringDays != null)) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Total: ${state.totalCount}',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            Text(
+              'Status: ${state.completedCount} Done · ${state.needsReviewCount} Review · ${state.failedCount} Failed',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // ── Live Background Upload & Processing Banner ──
+      if (queueState.hasActiveOrPending)
+        Container(
+          margin: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF0FDF4),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark ? AppColors.primary.withValues(alpha: 0.3) : const Color(0xFFBBF7D0),
+            ),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Background Upload in Progress: ${queueState.completedCount} of ${queueState.totalCount} completed',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF166534),
+                      ),
+                    ),
+                    if (queueState.activeIndex >= 0 && queueState.activeIndex < queueState.items.length) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Processing: ${queueState.items[queueState.activeIndex].filename} (${queueState.items[queueState.activeIndex].step.label})...',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? AppColors.textSecondaryDark : const Color(0xFF15803D),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (queueState.activeIndex >= 0 && queueState.activeIndex < queueState.items.length)
+                TextButton.icon(
+                  icon: const Icon(LucideIcons.circleX, size: 13, color: AppColors.error),
+                  label: const Text('Cancel Current', style: TextStyle(fontSize: 11, color: AppColors.error)),
+                  onPressed: () => ref.read(batchUploadQueueProvider.notifier).cancelItem(queueState.items[queueState.activeIndex].id),
+                ),
+              if (widget.onGoToUploadTab != null) ...[
+                const SizedBox(width: 6),
+                FilledButton.tonal(
+                  onPressed: widget.onGoToUploadTab,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('View Queue', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+      // ── Selection Mode Toolbar ──
+      if (selectionState.isSelectionMode)
+        _SelectionToolbar(
+          selectedCount: selectionState.selectedIds.length,
+          isAllSelected: (state.filteredTotal > 0 && selectionState.selectedIds.length >= state.filteredTotal) ||
+              (state.documents.isNotEmpty && state.documents.every((d) => selectionState.isSelected(d.id))),
+          isDark: isDark,
+          onSelectAll: _handleSelectAll,
+          onBulkDelete: () => _confirmBulkDelete(selectionState.selectedIds),
+          onCancel: () => ref.read(documentSelectionProvider.notifier).exitSelectionMode(),
+        ),
+
       // ── Document List ──
       Expanded(
         child: state.isLoading
             ? const Center(child: CircularProgressIndicator())
             : () {
-                final filteredDocs = state.documents.where((doc) {
-                  if (_dueMonth != null) {
-                    final dueDate = _getDocDueDate(doc);
-                    if (dueDate == null) return false;
-                    if (dueDate.month != _dueMonth) return false;
-                    if (_dueYear != null && dueDate.year != _dueYear) return false;
-                  }
-                  if (_uploadStartDate != null && _uploadEndDate != null) {
-                    final uploadDate = doc.createdAt;
-                    if (uploadDate == null) return false;
-                    final start = DateTime(_uploadStartDate!.year, _uploadStartDate!.month, _uploadStartDate!.day);
-                    final end = DateTime(_uploadEndDate!.year, _uploadEndDate!.month, _uploadEndDate!.day, 23, 59, 59);
-                    if (uploadDate.isBefore(start) || uploadDate.isAfter(end)) return false;
-                  }
-                  if (_expiringDaysFilter != null) {
-                    final dueDate = _getDocDueDate(doc);
-                    if (dueDate == null) return false;
-                    final now = DateTime.now();
-                    final today = DateTime(now.year, now.month, now.day);
-                    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
-                    final diff = due.difference(today).inDays;
-                    if (diff < 0 || diff > _expiringDaysFilter!) return false;
-                  }
-                  return true;
-                }).toList();
+                final filteredDocs = state.documents;
 
                 if (filteredDocs.isEmpty) {
                   return _EmptyState(
@@ -3332,19 +3854,40 @@ class _AllReportsTabState extends ConsumerState<_AllReportsTab> {
 
                     // ── Document Card ──
                     final doc = item as ProjectDocumentModel;
+                    final isSelected = selectionState.isSelected(doc.id);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _DocumentCard(
                         doc: doc,
                         searchQuery: _searchCtrl.text.trim(),
                         isDark: isDark,
+                        isSelectionMode: selectionState.isSelectionMode,
+                        isSelected: isSelected,
+                        onSelectChanged: (_) {
+                          ref.read(documentSelectionProvider.notifier).toggle(doc.id);
+                        },
+                        onDoubleTap: () => _showActionPopup(doc),
                         onView: () => _openView(doc),
                         onEdit: () => _openEdit(doc),
                         onReprocess: () => _handleReprocess(doc),
                         onReplace: () => _handleReplace(doc),
                         onDownload: () => _download(doc),
                         onDelete: () => _confirmDelete(doc),
-                        onWhatsAppReminder: () => _openWhatsAppReminder(doc),
+                        onWhatsAppReminder: (sendDoc) => _openWhatsAppReminder(doc, sendDocumentAlso: sendDoc),
+                        onFollowup: () async {
+                          final updated = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => DocumentFollowupDialog(
+                              doc: doc,
+                              onSaved: () {
+                                ref.read(documentListProvider.notifier).loadDocuments();
+                              },
+                            ),
+                          );
+                          if (updated == true) {
+                            ref.read(documentListProvider.notifier).loadDocuments();
+                          }
+                        },
                       ),
                     );
                   },
@@ -3369,17 +3912,17 @@ class _FilterChip extends StatelessWidget {
     final chipBg = isSelected
         ? (isAll
             ? (isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
-            : color)
+            : color.withValues(alpha: isDark ? 0.12 : 0.04))
         : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9));
     final chipBorder = isSelected
         ? (isAll
             ? (isDark ? Colors.white38 : const Color(0xFF94A3B8))
-            : color)
+            : color.withValues(alpha: isDark ? 0.55 : 0.38))
         : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0));
     final chipTextColor = isSelected
         ? (isAll
             ? (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)
-            : Colors.white)
+            : (isDark ? Colors.white : color))
         : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight);
 
     return GestureDetector(
@@ -3390,7 +3933,7 @@ class _FilterChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: chipBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: chipBorder),
+          border: Border.all(color: chipBorder, width: 1.0),
         ),
         child: Text(label, style: TextStyle(
           fontSize: 11, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
@@ -3401,15 +3944,26 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
-class _DocumentCard extends StatelessWidget {
+class _DocumentCard extends StatefulWidget {
   final ProjectDocumentModel doc;
   final String searchQuery;
   final bool isDark;
-  final VoidCallback onView, onEdit, onReprocess, onReplace, onDownload, onDelete, onWhatsAppReminder;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final ValueChanged<bool?>? onSelectChanged;
+  final VoidCallback? onDoubleTap;
+  final VoidCallback onView, onEdit, onReprocess, onReplace, onDownload, onDelete;
+  final void Function(bool sendDoc)? onWhatsAppReminder;
+  final VoidCallback onFollowup;
+
   const _DocumentCard({
     required this.doc,
     required this.searchQuery,
     required this.isDark,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.onSelectChanged,
+    this.onDoubleTap,
     required this.onView,
     required this.onEdit,
     required this.onReprocess,
@@ -3417,153 +3971,278 @@ class _DocumentCard extends StatelessWidget {
     required this.onDownload,
     required this.onDelete,
     required this.onWhatsAppReminder,
+    required this.onFollowup,
   });
 
   @override
+  State<_DocumentCard> createState() => _DocumentCardState();
+}
+
+class _DocumentCardState extends State<_DocumentCard> {
+  DateTime? _lastPointerDownTime;
+  Offset? _lastPointerDownPosition;
+  bool _firstClickWasUp = false;
+  bool _isClickingFollowup = false;
+
+  void _onPointerDown(PointerDownEvent event) {
+    if (_isClickingFollowup) {
+      _isClickingFollowup = false;
+      return;
+    }
+    if (event.buttons == kSecondaryMouseButton) {
+      if (widget.isSelectionMode) {
+        widget.onSelectChanged?.call(!widget.isSelected);
+      } else {
+        widget.onDoubleTap?.call();
+      }
+      return;
+    }
+    if (event.buttons != kPrimaryMouseButton) return;
+    final now = DateTime.now();
+    debugPrint('CARD POINTER DOWN: docId=${widget.doc.id}');
+
+    final isDouble = _lastPointerDownTime != null &&
+        _firstClickWasUp &&
+        now.difference(_lastPointerDownTime!) <= const Duration(milliseconds: 500) &&
+        _lastPointerDownPosition != null &&
+        (event.position - _lastPointerDownPosition!).distance <= 50.0;
+
+    if (isDouble) {
+      _lastPointerDownTime = null;
+      _lastPointerDownPosition = null;
+      _firstClickWasUp = false;
+      debugPrint('CARD DOUBLE CLICK DETECTED: docId=${widget.doc.id}');
+      if (widget.isSelectionMode) {
+        widget.onSelectChanged?.call(!widget.isSelected);
+      } else {
+        widget.onDoubleTap?.call();
+      }
+    } else {
+      _lastPointerDownTime = now;
+      _lastPointerDownPosition = event.position;
+      _firstClickWasUp = false;
+      if (widget.isSelectionMode) {
+        widget.onSelectChanged?.call(!widget.isSelected);
+      }
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    debugPrint('CARD POINTER UP: docId=${widget.doc.id}');
+    if (_lastPointerDownTime != null) {
+      _firstClickWasUp = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final doc = widget.doc;
     final extracted = doc.extractedData;
     final fields = doc.fieldsSchema;
+    final isDark = widget.isDark;
+    final isSelectionMode = widget.isSelectionMode;
+    final isSelected = widget.isSelected;
 
-    return Container(
-      decoration: _cardDecor(isDark),
-      padding: const EdgeInsets.all(12),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // Thumbnail icon
-        Container(
-          width: 48, height: 58,
-          decoration: BoxDecoration(
-            color: (doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary).withValues(alpha: 0.09),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(doc.isPdf ? LucideIcons.fileText : LucideIcons.image,
-              color: doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary, size: 20),
-            const SizedBox(height: 3),
-            Text(doc.isPdf ? 'PDF' : 'IMG',
-              style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold,
-                color: doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary)),
-          ]),
-        ),
-        const SizedBox(width: 12),
-
-        // Main content
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Text(
-                doc.title,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (doc.createdAt != null) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      LucideIcons.clock,
-                      size: 10,
-                      color: isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      DateFormat('hh:mm a').format(doc.createdAt!.toLocal()),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? AppColors.textSecondaryDark : const Color(0xFF475569),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            _StatusBadge(doc.status),
-          ]),
-          const SizedBox(height: 3),
-          // Metadata
-          Row(children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(doc.documentTypeName,
-                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.primary)),
-            ),
-            const SizedBox(width: 8),
-            Text(doc.docUniqueId,
-              style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                fontFamily: 'monospace')),
-            const SizedBox(width: 8),
-            Text('·  ${doc.formattedFileSize}',
-              style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
-            if (doc.createdAt != null) ...[
-              const SizedBox(width: 8),
-              Text('·  ${DateFormat('dd MMM yyyy').format(doc.createdAt!.toLocal())}',
-                style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
-            ],
-          ]),
-          const SizedBox(height: 8),
-
-          // Dynamic extracted field chips with optional confidence and search query highlighting
-          if (extracted.isNotEmpty) Wrap(spacing: 6, runSpacing: 5, children: [
-            for (final field in fields.isNotEmpty ? fields : <ExtractionFieldModel>[]) ...[
-              if (extracted.containsKey(field.fieldKey) && '${extracted[field.fieldKey]}' != 'Not found')
-                _FieldChip(
-                  label: field.fieldLabel,
-                  value: '${extracted[field.fieldKey]}',
-                  confidence: doc.confidenceFor(field.fieldKey),
-                  highlightQuery: searchQuery,
-                  isDark: isDark,
-                ),
-            ],
-            if (fields.isEmpty) for (final e in extracted.entries.where((e) => !e.key.startsWith('_') && e.key != 'description' && e.key != 'notes').take(5))
-              _FieldChip(
-                label: e.key,
-                value: '${e.value}',
-                confidence: doc.confidenceFor(e.key),
-                highlightQuery: searchQuery,
-                isDark: isDark,
-              ),
-          ]),
-
-          if (doc.status == 'Failed' && doc.errorMessage != null)
+    return MouseRegion(
+      cursor: isSelectionMode ? SystemMouseCursors.click : MouseCursor.defer,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        decoration: _cardDecor(isDark, isSelected: isSelectionMode && isSelected),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Checkbox ONLY in Selection Mode
+          if (isSelectionMode) ...[
             Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('Error: ${doc.errorMessage}',
-                style: const TextStyle(fontSize: 11, color: AppColors.error),
-                maxLines: 2, overflow: TextOverflow.ellipsis),
+              padding: const EdgeInsets.only(left: 12, top: 18, right: 4),
+              child: Checkbox(
+                value: isSelected,
+                onChanged: widget.onSelectChanged,
+                activeColor: AppColors.primary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                visualDensity: VisualDensity.compact,
+              ),
             ),
-        ])),
+          ],
 
-        // Actions
-        Column(mainAxisSize: MainAxisSize.min, children: [
-          _ActionBtn(LucideIcons.eye, 'View Document', AppColors.primary, onView),
-          _ActionBtn(LucideIcons.edit2, 'Edit Extracted Data', AppColors.warning, onEdit),
-          _ActionBtn(LucideIcons.refreshCw, 'Replace Document', AppColors.secondary, onReplace),
-          _ActionBtn(LucideIcons.download, 'Download', AppColors.success, onDownload),
-          _ActionBtn(FontAwesomeIcons.whatsapp, 'WhatsApp Expiry Reminder', const Color(0xFF25D366), onWhatsAppReminder),
-          _ActionBtn(LucideIcons.trash2, 'Delete', AppColors.error, onDelete),
+          // Document Content Area (Clickable / Double-clickable covers entire surface)
+          Expanded(
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
+              child: Container(
+                color: Colors.transparent,
+                padding: EdgeInsets.fromLTRB(isSelectionMode ? 4 : 12, 12, 8, 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // Thumbnail icon
+                  Container(
+                    width: 48, height: 58,
+                    decoration: BoxDecoration(
+                      color: (doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary).withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(doc.isPdf ? LucideIcons.fileText : LucideIcons.image,
+                        color: doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary, size: 20),
+                      const SizedBox(height: 3),
+                      Text(doc.isPdf ? 'PDF' : 'IMG',
+                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold,
+                          color: doc.isPdf ? const Color(0xFFEF4444) : AppColors.primary)),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
+
+                  // Main content
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(
+                          doc.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _FollowUpBtn(
+                        doc: doc,
+                        isDark: isDark,
+                        onPointerDown: () => _isClickingFollowup = true,
+                        onTap: widget.onFollowup,
+                      ),
+                      const SizedBox(width: 6),
+                      if (doc.createdAt != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.clock,
+                                size: 10,
+                                color: isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                DateFormat('hh:mm a').format(doc.createdAt!.toLocal()),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.textSecondaryDark : const Color(0xFF475569),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      _StatusBadge(doc.status),
+                      if (doc.isPending) ...[
+                        const SizedBox(width: 6),
+                        const _PendingBadge(),
+                      ],
+                    ]),
+                    const SizedBox(height: 3),
+                    // Metadata
+                    Row(children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(doc.documentTypeName,
+                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(doc.docUniqueId,
+                        style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                          fontFamily: 'monospace')),
+                      const SizedBox(width: 8),
+                      Text('·  ${doc.formattedFileSize}',
+                        style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
+                      if (doc.documentDate != null) ...[
+                        const SizedBox(width: 8),
+                        Text('·  Doc: ${DateFormat('dd MMM yyyy').format(doc.documentDate!)}',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
+                      ],
+                      if (doc.createdAt != null) ...[
+                        const SizedBox(width: 8),
+                        Text('·  Uploaded: ${DateFormat('dd MMM yyyy').format(doc.createdAt!.toLocal())}',
+                          style: TextStyle(fontSize: 10, color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight)),
+                      ],
+                    ]),
+                    const SizedBox(height: 8),
+
+                    // Dynamic extracted field chips with optional confidence and search query highlighting
+                    if (extracted.isNotEmpty) Wrap(spacing: 6, runSpacing: 5, children: [
+                      for (final field in fields.isNotEmpty ? fields : <ExtractionFieldModel>[]) ...[
+                        if (extracted.containsKey(field.fieldKey) && '${extracted[field.fieldKey]}' != 'Not found')
+                          _FieldChip(
+                            label: field.fieldLabel,
+                            value: '${extracted[field.fieldKey]}',
+                            confidence: doc.confidenceFor(field.fieldKey),
+                            highlightQuery: widget.searchQuery,
+                            isDark: isDark,
+                          ),
+                      ],
+                      if (fields.isEmpty) for (final e in extracted.entries.where((e) => !e.key.startsWith('_') && e.key != 'description' && e.key != 'notes').take(5))
+                        _FieldChip(
+                          label: e.key,
+                          value: '${e.value}',
+                          confidence: doc.confidenceFor(e.key),
+                          highlightQuery: widget.searchQuery,
+                          isDark: isDark,
+                        ),
+                    ]),
+
+                    if (doc.status == 'Failed' && doc.errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('Error: ${doc.errorMessage}',
+                          style: const TextStyle(fontSize: 11, color: AppColors.error),
+                          maxLines: 2, overflow: TextOverflow.ellipsis),
+                      ),
+                  ])),
+                ]),
+              ),
+            ),
+          ),
+
+          // Actions
+          if (!isSelectionMode)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, right: 8, bottom: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _ActionBtn(LucideIcons.eye, 'View Document', AppColors.primary, widget.onView),
+                  _ActionBtn(LucideIcons.edit2, 'Edit Extracted Data', AppColors.warning, widget.onEdit),
+                  _ActionBtn(LucideIcons.refreshCw, 'Replace Document', AppColors.secondary, widget.onReplace),
+                  _ActionBtn(LucideIcons.download, 'Download', AppColors.success, widget.onDownload),
+                  _ActionBtn(
+                    FontAwesomeIcons.whatsapp,
+                    'WhatsApp Expiry Reminder',
+                    const Color(0xFF25D366),
+                    () => widget.onWhatsAppReminder?.call(false),
+                  ),
+                  _ActionBtn(LucideIcons.trash2, 'Delete', AppColors.error, widget.onDelete),
+                ],
+              ),
+            ),
         ]),
-      ]),
+      ),
     );
   }
 }
@@ -3715,6 +4394,45 @@ class _ConfidenceBadge extends StatelessWidget {
   }
 }
 
+class _PendingBadge extends StatelessWidget {
+  const _PendingBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF451A03) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark ? const Color(0xFF92400E) : const Color(0xFFFCD34D),
+          width: 1.0,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            LucideIcons.hourglass,
+            size: 10,
+            color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Pending',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ActionBtn extends StatelessWidget {
   final dynamic icon;
   final String tooltip;
@@ -3738,6 +4456,362 @@ class _ActionBtn extends StatelessWidget {
   );
 }
 
+class _SelectionToolbar extends StatelessWidget {
+  final int selectedCount;
+  final bool isAllSelected;
+  final bool isDark;
+  final VoidCallback onSelectAll;
+  final VoidCallback onBulkDelete;
+  final VoidCallback onCancel;
+
+  const _SelectionToolbar({
+    required this.selectedCount,
+    required this.isAllSelected,
+    required this.isDark,
+    required this.onSelectAll,
+    required this.onBulkDelete,
+    required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final borderColor = isDark ? AppColors.primary.withValues(alpha: 0.3) : const Color(0xFFCBD5E1);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(LucideIcons.checkCheck, size: 13, color: AppColors.primary),
+                const SizedBox(width: 6),
+                Text(
+                  '$selectedCount Selected',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          TextButton.icon(
+            icon: Icon(isAllSelected ? LucideIcons.squareX : LucideIcons.checkSquare, size: 14),
+            label: Text(
+              isAllSelected ? 'Deselect All' : 'Select All',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            onPressed: onSelectAll,
+          ),
+          const Spacer(),
+          if (selectedCount > 0) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(LucideIcons.trash2, size: 13),
+              label: Text(
+                'Delete ($selectedCount)',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              onPressed: onBulkDelete,
+            ),
+            const SizedBox(width: 10),
+          ],
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: onCancel,
+            child: const Text('Cancel', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DocumentActionPopup extends StatelessWidget {
+  final ProjectDocumentModel doc;
+  final bool isDark;
+  final VoidCallback onView;
+  final VoidCallback onEdit;
+  final VoidCallback onReprocess;
+  final VoidCallback onDownload;
+  final VoidCallback onShare;
+  final VoidCallback onMultipleSelection;
+  final VoidCallback onTogglePending;
+  final VoidCallback onDelete;
+
+  const _DocumentActionPopup({
+    required this.doc,
+    required this.isDark,
+    required this.onView,
+    required this.onEdit,
+    required this.onReprocess,
+    required this.onDownload,
+    required this.onShare,
+    required this.onMultipleSelection,
+    required this.onTogglePending,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final borderColor = isDark ? Colors.white12 : const Color(0xFFE2E8F0);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 580),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: borderColor),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(LucideIcons.sparkles, size: 18, color: AppColors.primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Choose an action',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        doc.title.isNotEmpty ? doc.title : doc.originalFilename,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(LucideIcons.x, size: 18),
+                  splashRadius: 18,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 14,
+              alignment: WrapAlignment.center,
+              children: [
+                _PopupActionTile(
+                  icon: LucideIcons.eye,
+                  label: 'View',
+                  color: AppColors.primary,
+                  isDark: isDark,
+                  onTap: onView,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.edit2,
+                  label: 'Edit',
+                  color: AppColors.warning,
+                  isDark: isDark,
+                  onTap: onEdit,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.refreshCw,
+                  label: 'Reprocess',
+                  color: AppColors.secondary,
+                  isDark: isDark,
+                  onTap: onReprocess,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.download,
+                  label: 'Download',
+                  color: AppColors.success,
+                  isDark: isDark,
+                  onTap: onDownload,
+                ),
+                _PopupActionTile(
+                  icon: FontAwesomeIcons.whatsapp,
+                  label: 'Share',
+                  color: const Color(0xFF25D366),
+                  isDark: isDark,
+                  isFontAwesome: true,
+                  onTap: onShare,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.listChecks,
+                  label: 'Multiple Selection',
+                  color: const Color(0xFF6366F1),
+                  isDark: isDark,
+                  onTap: onMultipleSelection,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.hourglass,
+                  label: doc.isPending ? 'Remove Pending' : 'Mark Pending',
+                  color: const Color(0xFFF59E0B),
+                  isDark: isDark,
+                  onTap: onTogglePending,
+                ),
+                _PopupActionTile(
+                  icon: LucideIcons.trash2,
+                  label: 'Delete',
+                  color: AppColors.error,
+                  isDark: isDark,
+                  onTap: onDelete,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PopupActionTile extends StatefulWidget {
+  final dynamic icon;
+  final String label;
+  final Color color;
+  final bool isDark;
+  final bool isFontAwesome;
+  final VoidCallback onTap;
+
+  const _PopupActionTile({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.isDark,
+    this.isFontAwesome = false,
+    required this.onTap,
+  });
+
+  @override
+  State<_PopupActionTile> createState() => _PopupActionTileState();
+}
+
+class _PopupActionTileState extends State<_PopupActionTile> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bgTint = widget.color.withValues(alpha: _isHovered ? 0.22 : 0.12);
+    final borderTint = widget.color.withValues(alpha: _isHovered ? 0.5 : 0.25);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 70,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: _isHovered ? widget.color.withValues(alpha: 0.05) : Colors.transparent,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: bgTint,
+                  border: Border.all(color: borderTint, width: _isHovered ? 1.5 : 1),
+                  boxShadow: _isHovered
+                      ? [
+                          BoxShadow(
+                            color: widget.color.withValues(alpha: 0.25),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          )
+                        ]
+                      : null,
+                ),
+                child: Center(
+                  child: widget.isFontAwesome
+                      ? FaIcon(widget.icon as FaIconData?, size: 18, color: widget.color)
+                      : Icon(widget.icon as IconData, size: 20, color: widget.color),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: _isHovered ? FontWeight.w700 : FontWeight.w500,
+                  color: widget.isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                  decoration: _isHovered ? TextDecoration.underline : TextDecoration.none,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StatusBadge extends StatelessWidget {
   final String status;
   const _StatusBadge(this.status);
@@ -3748,6 +4822,7 @@ class _StatusBadge extends StatelessWidget {
       'completed' => (AppColors.success, LucideIcons.checkCircle),
       'needs review' => (AppColors.warning, LucideIcons.alertTriangle),
       'processing' => (AppColors.info, LucideIcons.loader),
+      'cancelled' => (const Color(0xFF64748B), LucideIcons.ban),
       _ => (AppColors.error, LucideIcons.alertCircle),
     };
     return Container(
@@ -3796,12 +4871,15 @@ class _EmptyState extends StatelessWidget {
 
 // ─── Document View Modal (Professional Dual-Pane) ──────────────────────────
 
-class _DocumentViewModal extends ConsumerStatefulWidget {
+typedef _DocumentViewModal = DocumentViewModal;
+
+class DocumentViewModal extends ConsumerStatefulWidget {
   final ProjectDocumentModel doc;
-  const _DocumentViewModal({required this.doc});
+  final Uint8List? initialPreviewBytes;
+  const DocumentViewModal({super.key, required this.doc, this.initialPreviewBytes});
 
   @override
-  ConsumerState<_DocumentViewModal> createState() => _DocumentViewModalState();
+  ConsumerState<DocumentViewModal> createState() => _DocumentViewModalState();
 }
 
 class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
@@ -3821,7 +4899,12 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
   String? _loadError;
   int _currentPage = 0;
   int _pageCount = 1;
+  static const double _minZoom = 0.5;
+  static const double _maxZoom = 3.0;
   double _zoom = 1.0;
+  double _baseGestureZoom = 1.0;
+  bool _isPinchGestureActive = false;
+  final ScrollController _horizontalPreviewScrollCtrl = ScrollController();
   bool _showOcr = false;
   String? _highlightedSource;
   List<Map<String, dynamic>> _ocrWords = [];
@@ -3844,6 +4927,11 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     _currentExtracted = Map<String, dynamic>.from(widget.doc.extractedData);
     _descCtrl.text = (_currentExtracted['description'] ?? _currentExtracted['notes'] ?? '').toString();
     _previewScrollCtrl.addListener(_onPreviewScroll);
+    if (widget.initialPreviewBytes != null) {
+      _pageBytesMap[0] = widget.initialPreviewBytes!;
+      _docBytes = widget.initialPreviewBytes!;
+      _loadingBytes = false;
+    }
     _loadPageCount();
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
   }
@@ -3854,6 +4942,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     _previewScrollCtrl.removeListener(_onPreviewScroll);
     _previewScrollCtrl.dispose();
+    _horizontalPreviewScrollCtrl.dispose();
     _previewFocusNode.dispose();
     _transformCtrl.dispose();
     _inlineEditCtrl.dispose();
@@ -4012,22 +5101,59 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
     await _loadPageBytes(_currentPage);
   }
 
-  void _zoomIn() {
+  void _applyZoom(double targetZoom, {Offset? focalPoint}) {
+    final oldZoom = _zoom;
+    final clampedZoom = targetZoom.clamp(_minZoom, _maxZoom);
+    if ((clampedZoom - oldZoom).abs() < 0.001) return;
+
+    final ratio = clampedZoom / oldZoom;
+
+    // Calculate vertical target scroll offset around focal point
+    double? targetVOffset;
+    if (_previewScrollCtrl.hasClients) {
+      final currentVOffset = _previewScrollCtrl.offset;
+      final focalY = focalPoint?.dy ?? (_previewScrollCtrl.position.viewportDimension / 2.0);
+      targetVOffset = ((currentVOffset + focalY) * ratio - focalY);
+    }
+
+    // Calculate horizontal target scroll offset around focal point
+    double? targetHOffset;
+    if (_horizontalPreviewScrollCtrl.hasClients) {
+      final currentHOffset = _horizontalPreviewScrollCtrl.offset;
+      final focalX = focalPoint?.dx ?? (_horizontalPreviewScrollCtrl.position.viewportDimension / 2.0);
+      targetHOffset = ((currentHOffset + focalX) * ratio - focalX);
+    }
+
     setState(() {
-      _zoom = (_zoom + 0.2).clamp(0.5, 3.0);
+      _zoom = clampedZoom;
     });
+
+    // Reposition scroll offsets after layout update so maxScrollExtent reflects new content size
+    if (targetVOffset != null || targetHOffset != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (targetVOffset != null && _previewScrollCtrl.hasClients) {
+          final maxV = _previewScrollCtrl.position.maxScrollExtent;
+          _previewScrollCtrl.jumpTo(targetVOffset.clamp(0.0, maxV));
+        }
+        if (targetHOffset != null && _horizontalPreviewScrollCtrl.hasClients) {
+          final maxH = _horizontalPreviewScrollCtrl.position.maxScrollExtent;
+          _horizontalPreviewScrollCtrl.jumpTo(targetHOffset.clamp(0.0, maxH));
+        }
+      });
+    }
+  }
+
+  void _zoomIn() {
+    _applyZoom((_zoom + 0.25).clamp(_minZoom, _maxZoom));
   }
 
   void _zoomOut() {
-    setState(() {
-      _zoom = (_zoom - 0.2).clamp(0.5, 3.0);
-    });
+    _applyZoom((_zoom - 0.25).clamp(_minZoom, _maxZoom));
   }
 
   void _resetZoom() {
-    setState(() {
-      _zoom = 1.0;
-    });
+    _applyZoom(1.0);
   }
 
   void _startEditingField(String key, String currentValue) {
@@ -4559,13 +5685,33 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
           child: Stack(
             children: [
               Listener(
+                key: const ValueKey('preview_gesture_listener'),
+                onPointerPanZoomStart: (PointerPanZoomStartEvent event) {
+                  _baseGestureZoom = _zoom;
+                  _isPinchGestureActive = false;
+                },
+                onPointerPanZoomUpdate: (PointerPanZoomUpdateEvent event) {
+                  // Deadband to ensure regular 2-finger scroll/pan does not accidentally trigger zoom
+                  if (!_isPinchGestureActive) {
+                    if ((event.scale - 1.0).abs() > 0.015) {
+                      _isPinchGestureActive = true;
+                    }
+                  }
+                  if (_isPinchGestureActive) {
+                    final targetZoom = (_baseGestureZoom * event.scale).clamp(_minZoom, _maxZoom);
+                    _applyZoom(targetZoom, focalPoint: event.localPosition);
+                  }
+                },
+                onPointerPanZoomEnd: (PointerPanZoomEndEvent event) {
+                  _isPinchGestureActive = false;
+                  _baseGestureZoom = _zoom;
+                },
                 onPointerSignal: (event) {
                   if (event is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
-                    if (event.scrollDelta.dy < 0) {
-                      _zoomIn();
-                    } else if (event.scrollDelta.dy > 0) {
-                      _zoomOut();
-                    }
+                    // Smooth zoom on Ctrl + Wheel / trackpad pinch emulation
+                    final factor = 1.0 - (event.scrollDelta.dy * 0.0015);
+                    final targetZoom = (_zoom * factor).clamp(_minZoom, _maxZoom);
+                    _applyZoom(targetZoom, focalPoint: event.localPosition);
                   }
                 },
                 child: Scrollbar(
@@ -4577,6 +5723,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                     child: SingleChildScrollView(
+                      controller: _horizontalPreviewScrollCtrl,
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
                       child: Center(
@@ -4608,6 +5755,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                   width: isCurrent ? 2 : 1,
                                 ),
                               ),
+                              clipBehavior: Clip.antiAlias,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 mainAxisSize: MainAxisSize.min,
@@ -4619,7 +5767,6 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                         color: isDark
                                             ? const Color(0xFF0B1120)
                                             : const Color(0xFFF1F5F9),
-                                        borderRadius: const BorderRadius.vertical(top: Radius.circular(7)),
                                         border: Border(
                                           bottom: BorderSide(
                                             color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
@@ -5212,7 +6359,7 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${(_zoom * 100).toInt()}%',
+                                '${(_zoom * 100).round()}%',
                                 style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.bold,
@@ -5842,7 +6989,7 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
   @override
   void dispose() {
     _titleCtrl.dispose();
-    for (final c in _ctrls.values) c.dispose();
+    for (final c in _ctrls.values) { c.dispose(); }
     super.dispose();
   }
 
@@ -5904,6 +7051,7 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
 
     return Dialog(
       backgroundColor: cardBg,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 620, maxHeight: 680),
@@ -5913,7 +7061,6 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
             padding: const EdgeInsets.fromLTRB(20, 18, 14, 16),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
               border: Border(bottom: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
             ),
             child: Row(children: [
@@ -5971,7 +7118,6 @@ class _EditDataModalState extends ConsumerState<_EditDataModal> {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
               border: Border(top: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
             ),
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -6090,7 +7236,7 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
   void _showCreateType() {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    bool _isSaving = false;
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -6118,17 +7264,17 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
           ])),
           actions: [
             TextButton(
-              onPressed: _isSaving ? null : () {
+              onPressed: isSaving ? null : () {
                 Navigator.of(ctx, rootNavigator: true).pop();
               },
               child: const Text('Cancel'),
             ),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: _isSaving ? null : () async {
+              onPressed: isSaving ? null : () async {
                 final name = nameCtrl.text.trim();
                 if (name.isEmpty) return;
-                setDialogState(() => _isSaving = true);
+                setDialogState(() => isSaving = true);
                 // ✅ Pehle API call karo, phir dialog close karo
                 final created = await ref.read(documentTypesProvider.notifier).addType(
                   name: name, description: descCtrl.text.trim(),
@@ -6155,7 +7301,7 @@ class _DocumentSettingsTabState extends ConsumerState<_DocumentSettingsTab> {
                   );
                 }
               },
-              child: _isSaving
+              child: isSaving
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Text('Create'),
             ),
@@ -6405,11 +7551,15 @@ class _TypeCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isSelected ? AppColors.primary.withValues(alpha: 0.07) : (isDark ? AppColors.surfaceDark : Colors.white),
+        color: isSelected
+            ? AppColors.primary.withValues(alpha: isDark ? 0.12 : 0.04)
+            : (isDark ? AppColors.surfaceDark : Colors.white),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppColors.primary : (isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0)),
-          width: isSelected ? 1.5 : 1,
+          color: isSelected
+              ? AppColors.primary.withValues(alpha: isDark ? 0.55 : 0.38)
+              : (isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0)),
+          width: 1.0,
         ),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6734,13 +7884,8 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
                 child: PopupMenuButton<String>(
                   tooltip: 'Select Data Type',
                   position: PopupMenuPosition.under,
-                  offset: const Offset(0, 4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(
-                      color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFE2E8F0),
-                    ),
-                  ),
+                  offset: const Offset(0, 6),
+                  shape: apexPopupMenuShape(isDark),
                   color: isDark ? const Color(0xFF1E293B) : Colors.white,
                   elevation: 8,
                   onSelected: (val) => setState(() => _fieldType = val),
@@ -6749,22 +7894,14 @@ class _SchemaBuilderState extends ConsumerState<_SchemaBuilder> {
                     return PopupMenuItem<String>(
                       value: t.$1,
                       height: 38,
-                      child: Row(
-                        children: [
-                          Text(
-                            t.$2,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                              color: isSel
-                                  ? AppColors.primary
-                                  : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
-                            ),
-                          ),
-                          const Spacer(),
-                          if (isSel)
-                            const Icon(LucideIcons.check, size: 14, color: AppColors.primary),
-                        ],
+                      padding: EdgeInsets.zero,
+                      child: ApexMenuHoverTile(
+                        label: t.$2,
+                        isDark: isDark,
+                        isSelected: isSel,
+                        trailing: isSel
+                            ? const Icon(LucideIcons.check, size: 14, color: AppColors.primary)
+                            : null,
                       ),
                     );
                   }).toList(),
@@ -7202,13 +8339,23 @@ class _EmptySettingsState extends StatelessWidget {
 
 // ─── Shared Card Decoration ───────────────────────────────────────────────
 
-BoxDecoration _cardDecor(bool isDark) => BoxDecoration(
-  color: isDark ? AppColors.surfaceDark : Colors.white,
+BoxDecoration _cardDecor(bool isDark, {bool isSelected = false}) => BoxDecoration(
+  color: isSelected
+      ? AppColors.primary.withValues(alpha: isDark ? 0.12 : 0.04)
+      : (isDark ? AppColors.surfaceDark : Colors.white),
   borderRadius: BorderRadius.circular(12),
-  border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0)),
+  border: isSelected
+      ? Border.all(
+          color: AppColors.primary.withValues(alpha: isDark ? 0.55 : 0.38),
+          width: 1.0,
+        )
+      : Border.all(color: isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0)),
   boxShadow: [BoxShadow(
-    color: Colors.black.withValues(alpha: isDark ? 0.12 : 0.03),
-    blurRadius: 10, offset: const Offset(0, 2),
+    color: isSelected
+        ? AppColors.primary.withValues(alpha: 0.05)
+        : Colors.black.withValues(alpha: isDark ? 0.12 : 0.03),
+    blurRadius: isSelected ? 8 : 10,
+    offset: const Offset(0, 2),
   )],
 );
 
@@ -7425,3 +8572,68 @@ class _AiSettingsModalState extends State<_AiSettingsModal> {
     );
   }
 }
+
+class _FollowUpBtn extends StatelessWidget {
+  final ProjectDocumentModel doc;
+  final bool isDark;
+  final VoidCallback onPointerDown;
+  final VoidCallback onTap;
+
+  const _FollowUpBtn({
+    required this.doc,
+    required this.isDark,
+    required this.onPointerDown,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final count = doc.followupCount;
+    final label = count > 0 ? 'Follow Up • $count' : 'Follow Up';
+
+    return Listener(
+      onPointerDown: (_) => onPointerDown(),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF0284C7).withValues(alpha: 0.15)
+                  : const Color(0xFFF0F9FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF0284C7).withValues(alpha: 0.40)
+                    : const Color(0xFFBAE6FD),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  LucideIcons.messageSquare,
+                  size: 10,
+                  color: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

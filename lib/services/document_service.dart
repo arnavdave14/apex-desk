@@ -224,6 +224,7 @@ class DocumentService {
   Future<ProjectDocumentModel?> uploadDocument({
     required Uint8List fileBytes,
     required String filename,
+    int? projectId,
     int? documentTypeId,
     String? title,
   }) async {
@@ -234,6 +235,9 @@ class DocumentService {
 
       if (token != null && token.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer $token';
+      }
+      if (projectId != null) {
+        request.fields['project_id'] = projectId.toString();
       }
       if (documentTypeId != null) {
         request.fields['document_type_id'] = documentTypeId.toString();
@@ -263,11 +267,21 @@ class DocumentService {
   }
 
   Future<Map<String, dynamic>> getDocuments({
+    int? projectId,
     int? documentTypeId,
     String? status,
+    bool? isPending,
     String? search,
+    String? dateType,
+    int? month,
+    int? year,
     String? dateFrom,
     String? dateTo,
+    int? expiringDays,
+    int? uploadedById,
+    String? uploadedBy,
+    String? sortBy,
+    String? sortOrder,
     int limit = 50,
     int offset = 0,
   }) async {
@@ -276,13 +290,23 @@ class DocumentService {
         'limit': limit.toString(),
         'offset': offset.toString(),
       };
+      if (projectId != null) queryParams['project_id'] = projectId.toString();
       if (documentTypeId != null) queryParams['document_type_id'] = documentTypeId.toString();
       if (status != null && status.isNotEmpty && status.toLowerCase() != 'all') {
         queryParams['status'] = status;
       }
+      if (isPending != null) queryParams['is_pending'] = isPending.toString();
       if (search != null && search.isNotEmpty) queryParams['search'] = search;
+      if (dateType != null && dateType.isNotEmpty) queryParams['date_type'] = dateType;
+      if (month != null) queryParams['month'] = month.toString();
+      if (year != null) queryParams['year'] = year.toString();
       if (dateFrom != null && dateFrom.isNotEmpty) queryParams['date_from'] = dateFrom;
       if (dateTo != null && dateTo.isNotEmpty) queryParams['date_to'] = dateTo;
+      if (expiringDays != null) queryParams['expiring_days'] = expiringDays.toString();
+      if (uploadedById != null) queryParams['uploaded_by_id'] = uploadedById.toString();
+      if (uploadedBy != null && uploadedBy.isNotEmpty) queryParams['uploaded_by'] = uploadedBy;
+      if (sortBy != null && sortBy.isNotEmpty) queryParams['sort_by'] = sortBy;
+      if (sortOrder != null && sortOrder.isNotEmpty) queryParams['sort_order'] = sortOrder;
 
       final url = Uri.parse('${ApiConfig.baseUrl}/api/documents').replace(queryParameters: queryParams);
       final headers = await _getHeaders();
@@ -291,17 +315,91 @@ class DocumentService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final List items = data['items'] ?? [];
-        final docs = items.map((i) => ProjectDocumentModel.fromJson(i)).toList();
+        final List rawItems = data['items'] ?? [];
+        final items = rawItems.map((item) => ProjectDocumentModel.fromJson(item)).toList();
         return {
-          'total': data['total'] ?? docs.length,
-          'items': docs,
+          'total': data['total'] ?? items.length,
+          'filtered_total': data['filtered_total'] ?? items.length,
+          'limit': data['limit'] ?? limit,
+          'offset': data['offset'] ?? offset,
+          'items': items,
         };
       }
     } catch (e) {
       debugPrint('DocumentService.getDocuments error: $e');
     }
-    return {'total': 0, 'items': <ProjectDocumentModel>[]};
+    return {'total': 0, 'filtered_total': 0, 'limit': limit, 'offset': offset, 'items': <ProjectDocumentModel>[]};
+  }
+
+  Future<List<int>> getFilteredDocumentIds({
+    int? projectId,
+    int? documentTypeId,
+    String? status,
+    bool? isPending,
+    String? search,
+    String? dateType,
+    int? month,
+    int? year,
+    String? dateFrom,
+    String? dateTo,
+    int? expiringDays,
+    int? uploadedById,
+    String? uploadedBy,
+    String? sortBy,
+    String? sortOrder,
+  }) async {
+    try {
+      final queryParams = <String, String>{};
+      if (projectId != null) queryParams['project_id'] = projectId.toString();
+      if (documentTypeId != null) queryParams['document_type_id'] = documentTypeId.toString();
+      if (status != null && status.isNotEmpty && status.toLowerCase() != 'all') {
+        queryParams['status'] = status;
+      }
+      if (isPending != null) queryParams['is_pending'] = isPending.toString();
+      if (search != null && search.isNotEmpty) queryParams['search'] = search;
+      if (dateType != null && dateType.isNotEmpty) queryParams['date_type'] = dateType;
+      if (month != null) queryParams['month'] = month.toString();
+      if (year != null) queryParams['year'] = year.toString();
+      if (dateFrom != null && dateFrom.isNotEmpty) queryParams['date_from'] = dateFrom;
+      if (dateTo != null && dateTo.isNotEmpty) queryParams['date_to'] = dateTo;
+      if (expiringDays != null) queryParams['expiring_days'] = expiringDays.toString();
+      if (uploadedById != null) queryParams['uploaded_by_id'] = uploadedById.toString();
+      if (uploadedBy != null && uploadedBy.isNotEmpty) queryParams['uploaded_by'] = uploadedBy;
+      if (sortBy != null && sortBy.isNotEmpty) queryParams['sort_by'] = sortBy;
+      if (sortOrder != null && sortOrder.isNotEmpty) queryParams['sort_order'] = sortOrder;
+
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/ids').replace(queryParameters: queryParams);
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final List ids = data['ids'] ?? [];
+        return ids.map((id) => (id as num).toInt()).toList();
+      }
+    } catch (e) {
+      debugPrint('DocumentService.getFilteredDocumentIds error: $e');
+    }
+    return [];
+  }
+
+  Future<ProjectDocumentModel?> togglePending(int docId, {bool? isPending}) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/toggle-pending');
+      final headers = await _getHeaders();
+      final body = isPending != null ? jsonEncode({'is_pending': isPending}) : null;
+      final response = await http.patch(url, headers: headers, body: body);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return ProjectDocumentModel.fromJson(data['document']);
+      }
+    } catch (e) {
+      debugPrint('DocumentService.togglePending error: $e');
+    }
+    return null;
   }
 
   Future<ProjectDocumentModel?> getDocumentDetails(int docId) async {
@@ -477,6 +575,28 @@ class DocumentService {
     }
   }
 
+  Future<Map<String, dynamic>> bulkDeleteDocuments(List<int> documentIds) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/bulk-delete');
+      final headers = await _getHeaders();
+      final body = jsonEncode({'document_ids': documentIds});
+      final response = await http.post(url, headers: headers, body: body);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return {
+          'deleted_count': (data['deleted_count'] as num?)?.toInt() ?? 0,
+          'deleted_ids': (data['deleted_ids'] as List?)?.map((e) => (e as num).toInt()).toList() ?? <int>[],
+          'skipped_active_ids': (data['skipped_active_ids'] as List?)?.map((e) => (e as num).toInt()).toList() ?? <int>[],
+        };
+      }
+    } catch (e) {
+      debugPrint('DocumentService.bulkDeleteDocuments error: $e');
+    }
+    return {'deleted_count': 0, 'deleted_ids': <int>[], 'skipped_active_ids': <int>[]};
+  }
+
   // ─── AI Engine Configuration ───────────────────────────────────
 
   Future<AiConfigModel?> getAiConfig() async {
@@ -523,5 +643,90 @@ class DocumentService {
       debugPrint('DocumentService.testAiConnection error: $e');
     }
     return null;
+  }
+
+  // ─── Follow-Up Management ─────────────────────────────────────
+
+  Future<List<DocumentFollowupModel>> getFollowups(int docId) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/followups');
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final List rawItems = data['items'] ?? [];
+        return rawItems.map((item) => DocumentFollowupModel.fromJson(item)).toList();
+      }
+    } catch (e) {
+      debugPrint('DocumentService.getFollowups error: $e');
+    }
+    return [];
+  }
+
+  Future<DocumentFollowupModel?> createFollowup(
+    int docId, {
+    required String clientResponse,
+    required DateTime followupDate,
+  }) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/followups');
+      final headers = await _getHeaders();
+      final body = jsonEncode({
+        'client_response': clientResponse.trim(),
+        'followup_date': followupDate.toUtc().toIso8601String(),
+      });
+      final response = await http.post(url, headers: headers, body: body);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        return DocumentFollowupModel.fromJson(data['followup']);
+      }
+    } catch (e) {
+      debugPrint('DocumentService.createFollowup error: $e');
+    }
+    return null;
+  }
+
+  Future<DocumentFollowupModel?> updateFollowup(
+    int docId,
+    int followupId, {
+    required String clientResponse,
+    required DateTime followupDate,
+  }) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/followups/$followupId');
+      final headers = await _getHeaders();
+      final body = jsonEncode({
+        'client_response': clientResponse.trim(),
+        'followup_date': followupDate.toUtc().toIso8601String(),
+      });
+      final response = await http.put(url, headers: headers, body: body);
+      ApiConfig.checkRevokedSession(response);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return DocumentFollowupModel.fromJson(data['followup']);
+      }
+    } catch (e) {
+      debugPrint('DocumentService.updateFollowup error: $e');
+    }
+    return null;
+  }
+
+  Future<bool> deleteFollowup(int docId, int followupId) async {
+    try {
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/documents/$docId/followups/$followupId');
+      final headers = await _getHeaders();
+      final response = await http.delete(url, headers: headers);
+      ApiConfig.checkRevokedSession(response);
+
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('DocumentService.deleteFollowup error: $e');
+    }
+    return false;
   }
 }

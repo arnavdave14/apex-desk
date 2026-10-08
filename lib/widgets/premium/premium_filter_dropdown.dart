@@ -11,6 +11,7 @@ class PremiumFilterDropdown<T> extends StatelessWidget {
   final double height;
   final double borderRadius;
   final IconData? prefixIcon;
+  final EdgeInsetsGeometry? padding;
 
   const PremiumFilterDropdown({
     super.key,
@@ -23,6 +24,7 @@ class PremiumFilterDropdown<T> extends StatelessWidget {
     this.height = 48.0,
     this.borderRadius = 12.0,
     this.prefixIcon,
+    this.padding,
   });
 
   @override
@@ -41,6 +43,7 @@ class PremiumFilterDropdown<T> extends StatelessWidget {
       isDark: isDark,
       prefixIcon: prefixIcon,
       height: height,
+      padding: padding,
       borderRadius: BorderRadius.circular(borderRadius),
     );
   }

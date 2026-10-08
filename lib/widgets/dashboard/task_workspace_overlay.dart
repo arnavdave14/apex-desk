@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:intl/intl.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/impersonation_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../models/today_task_model.dart';
 import 'dialogs/add_today_task_dialog.dart';
 import 'desktop_scroll_propagator.dart';
-import 'package:project_office/utils/workspace_utils.dart';
+import '../tasks/task_date_navigator.dart';
+import '../tasks/task_row_item.dart';
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Public API
@@ -15,6 +17,11 @@ import 'package:project_office/utils/workspace_utils.dart';
 // ══════════════════════════════════════════════════════════════════════════════
 
 bool _isWorkspaceOpen = false;
+
+@visibleForTesting
+void resetTaskWorkspaceState() {
+  _isWorkspaceOpen = false;
+}
 
 /// Opens the Task Management Workspace as a full-screen modal overlay.
 /// The Dashboard remains visible and interactive behind the dim barrier.
@@ -69,7 +76,6 @@ class _TaskWorkspaceDialogState extends ConsumerState<_TaskWorkspaceDialog> {
   @override
   void initState() {
     super.initState();
-    // Request focus so ESC key works immediately
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
     });
@@ -89,9 +95,42 @@ class _TaskWorkspaceDialogState extends ConsumerState<_TaskWorkspaceDialog> {
     final size = MediaQuery.of(context).size;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // ── Reactive state — auto-rebuilds on any task mutation ───────────────
-    final tasks = ref.watch(todayTasksProvider);
+    // ── Reactive State & Date Semantics ──────────────────────────────────────
+    final rawTasks = ref.watch(todayTasksProvider);
     final stats = ref.watch(taskStatsProvider);
+    final selectedDate = ref.watch(todayTasksSelectedDateProvider);
+
+    final startOfSelectedDay = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    final endOfSelectedDay = startOfSelectedDay.add(const Duration(days: 1));
+
+    final impersonation = ref.watch(impersonationProvider);
+    final currentUser = ref.watch(currentUserProvider).value;
+    final isImpersonating = impersonation.isImpersonating;
+    final currentAdminId = isImpersonating
+        ? (impersonation.impersonatedEmployeeId ?? '')
+        : (currentUser?.employeeId ?? currentUser?.uid ?? '');
+
+    final validTasks = rawTasks.where((t) {
+      if (t.taskDate != null) {
+        if (t.taskDate!.isAfter(endOfSelectedDay) || t.taskDate!.isAtSameMomentAs(endOfSelectedDay)) {
+          return false;
+        }
+      }
+
+      // Privacy Rule: Personal tasks are strictly private to their creator
+      if (t.isPersonalTask) {
+        final isOtherPersonPersonal = (t.createdBy != null &&
+                t.createdBy!.isNotEmpty &&
+                t.createdBy != currentAdminId) ||
+            (t.assignedTo != null &&
+                t.assignedTo!.isNotEmpty &&
+                t.assignedTo != currentAdminId &&
+                t.assignedAt == null);
+        if (isOtherPersonPersonal) return false;
+      }
+
+      return true;
+    }).toList();
 
     return KeyboardListener(
       focusNode: _focusNode,
@@ -134,7 +173,6 @@ class _TaskWorkspaceDialogState extends ConsumerState<_TaskWorkspaceDialog> {
                   _WorkspaceHeader(
                     isDark: isDark,
                     onClose: _close,
-                    onAddTask: () => showAddTodayTaskDialog(context),
                   ),
 
                   // ── 2. Title + Subtitle + CTA ───────────────────────────
@@ -147,29 +185,26 @@ class _TaskWorkspaceDialogState extends ConsumerState<_TaskWorkspaceDialog> {
                   // ── 3. Stats Bar ────────────────────────────────────────
                   _WorkspaceStatsBar(isDark: isDark, stats: stats),
 
-                  // ── 4. Toolbar Slot ─────────────────────────────────────
-                  //    Architectural slot reserved for future features:
-                  //    Search, Filters, Calendar, Analytics, Tabs.
-                  //    Left intentionally minimal — do NOT add features here yet.
+                  // ── 4. Toolbar & Undo Bar Slot ──────────────────────────
                   _WorkspaceToolbarSlot(isDark: isDark),
+                  _WorkspaceUndoBanner(isDark: isDark),
 
                   // ── 5. Content — Scrollable Task List ───────────────────
-                  //    Fully reactive: rebuilds on every task mutation.
                   Expanded(
-                    child: tasks.isEmpty
+                    child: validTasks.isEmpty
                         ? _WorkspaceEmptyState(
                             isDark: isDark,
                             onAddTask: () => showAddTodayTaskDialog(context),
                           )
                         : _WorkspaceTaskList(
-                            tasks: tasks,
+                            tasks: validTasks,
                             isDark: isDark,
                             scrollController: _scrollController,
                           ),
                   ),
 
                   // ── 6. Footer ───────────────────────────────────────────
-                  _WorkspaceFooter(isDark: isDark, total: tasks.length),
+                  _WorkspaceFooter(isDark: isDark, total: validTasks.length),
                 ],
               ),
             ),
@@ -181,18 +216,16 @@ class _TaskWorkspaceDialogState extends ConsumerState<_TaskWorkspaceDialog> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  1. Header  —  breadcrumb + close button
+//  1. Header  —  breadcrumb + date navigator + close button
 // ══════════════════════════════════════════════════════════════════════════════
 
 class _WorkspaceHeader extends StatelessWidget {
   final bool isDark;
   final VoidCallback onClose;
-  final VoidCallback onAddTask;
 
   const _WorkspaceHeader({
     required this.isDark,
     required this.onClose,
-    required this.onAddTask,
   });
 
   @override
@@ -245,39 +278,25 @@ class _WorkspaceHeader extends StatelessWidget {
               color: isDark ? Colors.white24 : Colors.black26,
             ),
           ),
-          Icon(
+          const Icon(
             LucideIcons.checkSquare,
             size: 13,
-            color: const Color(0xFF10B981),
+            color: Color(0xFF10B981),
           ),
           const SizedBox(width: 5),
-          Text(
+          const Text(
             'Task Management',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: const Color(0xFF10B981),
+              color: Color(0xFF10B981),
             ),
           ),
+
           const Spacer(),
 
-          // Date chip
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              DateFormat('EEE, MMM d, yyyy').format(DateTime.now()),
-              style: TextStyle(
-                fontSize: 11,
-                color: isDark ? Colors.white54 : Colors.black54,
-              ),
-            ),
-          ),
+          // Date Navigator in Header
+          TaskDateNavigator(isDark: isDark),
         ],
       ),
     );
@@ -308,8 +327,8 @@ class _HeaderIconBtnState extends State<_HeaderIconBtn> {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: Tooltip(
         message: widget.tooltip,
         child: GestureDetector(
@@ -361,7 +380,6 @@ class _WorkspaceTitleBar extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Icon
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -387,7 +405,6 @@ class _WorkspaceTitleBar extends StatelessWidget {
           ),
           const SizedBox(width: 16),
 
-          // Text
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -415,7 +432,6 @@ class _WorkspaceTitleBar extends StatelessWidget {
             ),
           ),
 
-          // Add Task CTA
           FilledButton.icon(
             onPressed: onAddTask,
             icon: const Icon(LucideIcons.plus, size: 16),
@@ -460,13 +476,13 @@ class _WorkspaceStatsBar extends StatelessWidget {
         null,
       ),
       _PillData(
-        '🔄 In Progress',
-        stats.inProgressCount,
-        const Color(0xFF3B82F6),
+        'Incomplete',
+        stats.totalCount - stats.completedCount,
+        const Color(0xFF64748B),
         null,
       ),
       _PillData(
-        '✓ Completed',
+        'Completed',
         stats.completedCount,
         const Color(0xFF10B981),
         null,
@@ -541,9 +557,7 @@ class _StatPill extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  4. Toolbar Slot  —  architectural slot for future tools
-//     Search · Filter · Calendar · Analytics · Tabs will live here.
-//     DO NOT add features to this slot yet.
+//  4. Toolbar & Undo Banner
 // ══════════════════════════════════════════════════════════════════════════════
 
 class _WorkspaceToolbarSlot extends StatelessWidget {
@@ -553,7 +567,7 @@ class _WorkspaceToolbarSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+      margin: const EdgeInsets.fromLTRB(24, 0, 24, 8),
       height: 1,
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -570,8 +584,65 @@ class _WorkspaceToolbarSlot extends StatelessWidget {
   }
 }
 
+class _WorkspaceUndoBanner extends ConsumerWidget {
+  final bool isDark;
+  const _WorkspaceUndoBanner({required this.isDark});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lastTask = ref.watch(todayTasksLastDeletedProvider);
+    if (lastTask == null) return const SizedBox.shrink();
+
+    final notifier = ref.read(todayTasksProvider.notifier);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.trash2, size: 14, color: Color(0xFF6366F1)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Deleted "${lastTask.title}"',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          InkWell(
+            onTap: () => notifier.undoLastDelete(),
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Text(
+                'Undo',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF6366F1),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
-//  5. Task List  —  scrollable, fully reactive
+//  5. Task List  —  scrollable, using canonical TaskRowItem
 // ══════════════════════════════════════════════════════════════════════════════
 
 class _WorkspaceTaskList extends StatelessWidget {
@@ -620,7 +691,7 @@ class _WorkspaceTaskList extends StatelessWidget {
                     ? Colors.white.withValues(alpha: 0.04)
                     : Colors.black.withValues(alpha: 0.04),
               ),
-              itemBuilder: (ctx, i) => _WorkspaceTaskRow(
+              itemBuilder: (ctx, i) => TaskRowItem(
                 key: ValueKey(tasks[i].id),
                 task: tasks[i],
                 isDark: isDark,
@@ -628,349 +699,6 @@ class _WorkspaceTaskList extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-//  Workspace Task Row  —  reactive via provider
-// ══════════════════════════════════════════════════════════════════════════════
-
-class _WorkspaceTaskRow extends ConsumerStatefulWidget {
-  final TodayTask task;
-  final bool isDark;
-
-  const _WorkspaceTaskRow({
-    super.key,
-    required this.task,
-    required this.isDark,
-  });
-
-  @override
-  ConsumerState<_WorkspaceTaskRow> createState() => _WorkspaceTaskRowState();
-}
-
-class _WorkspaceTaskRowState extends ConsumerState<_WorkspaceTaskRow> {
-  bool _hovered = false;
-
-  void _confirmDelete() {
-    showWorkspaceDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Task'),
-        content: Text(
-          'Are you sure you want to delete "${widget.task.title}"?\nThis cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-            ),
-            onPressed: () {
-              ref.read(todayTasksProvider.notifier).deleteTask(widget.task.id);
-              Navigator.pop(ctx);
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final task = widget.task;
-    final isDark = widget.isDark;
-    final isCompleted = task.isCompleted;
-    final isInProgress = task.isInProgress;
-    final isOverdue = task.isOverdue;
-    final notifier = ref.read(todayTasksProvider.notifier);
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: _hovered
-              ? (isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : Colors.black.withValues(alpha: 0.025))
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            // Checkbox
-            GestureDetector(
-              onTap: () => notifier.toggleTaskStatus(task.id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: isCompleted
-                      ? const Color(0xFF10B981)
-                      : isInProgress
-                      ? const Color(0xFF6366F1).withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                    color: isCompleted
-                        ? const Color(0xFF10B981)
-                        : isInProgress
-                        ? const Color(0xFF6366F1)
-                        : (isDark ? Colors.white38 : Colors.black26),
-                    width: 1.5,
-                  ),
-                ),
-                child: isCompleted
-                    ? const Icon(
-                        LucideIcons.check,
-                        size: 13,
-                        color: Colors.white,
-                      )
-                    : isInProgress
-                    ? const Icon(
-                        LucideIcons.minus,
-                        size: 13,
-                        color: Color(0xFF6366F1),
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Priority accent bar
-            Container(
-              width: 3,
-              height: 36,
-              decoration: BoxDecoration(
-                color: isCompleted
-                    ? Colors.transparent
-                    : task.priorityColor.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Title + Description
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 200),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isCompleted
-                          ? (isDark ? Colors.white38 : Colors.black38)
-                          : isOverdue
-                          ? const Color(0xFFEF4444)
-                          : (isDark ? Colors.white : const Color(0xFF0F172A)),
-                      decoration: isCompleted
-                          ? TextDecoration.lineThrough
-                          : TextDecoration.none,
-                    ),
-                    child: Text(
-                      task.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (task.description.isNotEmpty)
-                    Text(
-                      task.description,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.white38 : Colors.black45,
-                      ),
-                    ),
-                  if (isOverdue && !isCompleted)
-                    const Text(
-                      'Overdue',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFFEF4444),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-
-            // Category
-            _Chip(text: task.category, color: const Color(0xFF64748B)),
-            const SizedBox(width: 5),
-
-            // Assignment
-            _Chip(
-              text: task.isPersonal
-                  ? '👤 Personal'
-                  : '👥 ${task.assignedEmployeeName}',
-              color: task.isPersonal
-                  ? const Color(0xFF6366F1)
-                  : const Color(0xFF8B5CF6),
-            ),
-            const SizedBox(width: 5),
-
-            // Priority
-            _Chip(text: task.priority, color: task.priorityColor),
-            const SizedBox(width: 5),
-
-            // Status
-            _Chip(text: task.status, color: task.statusColor, filled: true),
-            const SizedBox(width: 5),
-
-            // Due date
-            if (task.dueDate != null) ...[
-              Icon(
-                LucideIcons.clock,
-                size: 12,
-                color: isOverdue
-                    ? const Color(0xFFEF4444)
-                    : (isDark ? Colors.white38 : Colors.black38),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                DateFormat(
-                  task.isDueToday ? 'h:mm a' : 'MMM d',
-                ).format(task.dueDate!),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isOverdue
-                      ? const Color(0xFFEF4444)
-                      : (isDark ? Colors.white54 : Colors.black45),
-                  fontWeight: isOverdue ? FontWeight.w600 : FontWeight.normal,
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-
-            // Three-dot menu
-            _RowMenu(task: task, isDark: isDark, onDelete: _confirmDelete),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-//  Row Context Menu
-// ══════════════════════════════════════════════════════════════════════════════
-
-class _RowMenu extends ConsumerWidget {
-  final TodayTask task;
-  final bool isDark;
-  final VoidCallback onDelete;
-
-  const _RowMenu({
-    required this.task,
-    required this.isDark,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(todayTasksProvider.notifier);
-
-    return PopupMenuButton<String>(
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        LucideIcons.moreVertical,
-        size: 15,
-        color: isDark ? Colors.white38 : Colors.black38,
-      ),
-      tooltip: 'Task options',
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      itemBuilder: (_) => [
-        _mi(
-          'edit',
-          LucideIcons.edit2,
-          'Edit Task',
-          isDark ? Colors.white70 : Colors.black87,
-        ),
-        if (!task.isInProgress)
-          _mi(
-            'in_progress',
-            LucideIcons.timerReset,
-            'Mark In Progress',
-            const Color(0xFF6366F1),
-          ),
-        if (!task.isCompleted)
-          _mi(
-            'complete',
-            LucideIcons.checkCircle,
-            'Mark Completed',
-            const Color(0xFF10B981),
-          ),
-        if (!task.isPending)
-          _mi(
-            'pending',
-            LucideIcons.circle,
-            'Mark Pending',
-            const Color(0xFFF59E0B),
-          ),
-        _mi(
-          'duplicate',
-          LucideIcons.copy,
-          'Duplicate',
-          isDark ? Colors.white70 : Colors.black87,
-        ),
-        const PopupMenuDivider(),
-        _mi('delete', LucideIcons.trash2, 'Delete', const Color(0xFFEF4444)),
-      ],
-      onSelected: (v) {
-        switch (v) {
-          case 'edit':
-            showAddTodayTaskDialog(context, editTask: task);
-            break;
-          case 'in_progress':
-            notifier.setStatus(task.id, 'In Progress');
-            break;
-          case 'complete':
-            notifier.setStatus(task.id, 'Completed');
-            break;
-          case 'pending':
-            notifier.setStatus(task.id, 'Pending');
-            break;
-          case 'duplicate':
-            notifier.duplicateTask(task.id);
-            break;
-          case 'delete':
-            onDelete();
-            break;
-        }
-      },
-    );
-  }
-
-  PopupMenuItem<String> _mi(
-    String value,
-    IconData icon,
-    String label,
-    Color color,
-  ) {
-    return PopupMenuItem(
-      value: value,
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 10),
-          Text(label, style: TextStyle(fontSize: 13, color: color)),
-        ],
       ),
     );
   }
@@ -1101,42 +829,6 @@ class _WorkspaceFooter extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-//  Shared Widgets
-// ══════════════════════════════════════════════════════════════════════════════
-
-class _Chip extends StatelessWidget {
-  final String text;
-  final Color color;
-  final bool filled;
-
-  const _Chip({required this.text, required this.color, this.filled = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: filled ? 0.14 : 0.09),
-        borderRadius: BorderRadius.circular(5),
-        border: filled
-            ? Border.all(color: color.withValues(alpha: 0.3), width: 0.5)
-            : null,
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
       ),
     );
   }

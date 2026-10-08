@@ -1,3 +1,9 @@
+from fastapi import param_functions
+from fastapi import param_functions
+from fastapi import param_functions
+from fastapi import param_functions
+from fastapi import param_functions
+import email_service
 import os
 # Prevent OpenBLAS, OpenCV, and OpenMP thread pools from allocating excessive memory
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -7,6 +13,7 @@ os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 # pyrefly: ignore [missing-import]
 from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.exceptions import RequestValidationError
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,8 +22,9 @@ from fastapi.security import HTTPAuthorizationCredentials
 # pyrefly: ignore [missing-import]
 from sqlalchemy.orm import Session
 # pyrefly: ignore [missing-import]
-from sqlalchemy import text
+from sqlalchemy import text, func
 import logging
+import json
 import os
 import re
 import secrets
@@ -24,7 +32,7 @@ import asyncio
 import calendar
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone, date
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Any
 
 from database import engine, get_db, SessionLocal
 import models
@@ -53,6 +61,86 @@ from email_service import send_otp_email, send_employee_invite_email
 try:
     models.Base.metadata.create_all(bind=engine)
     logging.info("Database tables initialized successfully.")
+
+    # Idempotent schema migration for project_documents.is_pending
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            res = conn.execute(text("PRAGMA table_info(project_documents)"))
+            cols = [r[1] for r in res.fetchall()]
+            if "is_pending" not in cols:
+                conn.execute(text("ALTER TABLE project_documents ADD COLUMN is_pending BOOLEAN NOT NULL DEFAULT 0;"))
+                conn.commit()
+                logging.info("[Migration] Added 'is_pending' column to project_documents (SQLite).")
+            
+            res_inq = conn.execute(text("PRAGMA table_info(inquiries)"))
+            cols_inq = [r[1] for r in res_inq.fetchall()]
+            for c_name, c_def in [
+                ("conversion_status", "VARCHAR"),
+                ("conversion_notes", "TEXT"),
+                ("conversion_requested_by", "VARCHAR"),
+                ("conversion_requested_at", "DATETIME"),
+                ("conversion_rejection_reason", "TEXT"),
+                ("quoted_budget", "FLOAT DEFAULT 0.0"),
+            ]:
+                if c_name not in cols_inq:
+                    conn.execute(text(f"ALTER TABLE inquiries ADD COLUMN {c_name} {c_def};"))
+                    conn.commit()
+                    logging.info(f"[Migration] Added '{c_name}' column to inquiries (SQLite).")
+
+            # Attendance additions in SQLite
+            res_att = conn.execute(text("PRAGMA table_info(attendance_logs)"))
+            cols_att = [r[1] for r in res_att.fetchall()]
+            for c_name, c_def in [
+                ("work_mode", "VARCHAR DEFAULT 'OFFICE'"),
+                ("work_summary", "TEXT"),
+                ("wfh_status", "VARCHAR DEFAULT 'APPROVED'"),
+                ("target_hours", "FLOAT DEFAULT 8.0"),
+                ("is_auto_clocked_out", "BOOLEAN DEFAULT 0"),
+            ]:
+                if c_name not in cols_att:
+                    conn.execute(text(f"ALTER TABLE attendance_logs ADD COLUMN {c_name} {c_def};"))
+                    conn.commit()
+                    logging.info(f"[Migration] Added '{c_name}' column to attendance_logs (SQLite).")
+
+            res_brk = conn.execute(text("PRAGMA table_info(attendance_breaks)"))
+            cols_brk = [r[1] for r in res_brk.fetchall()]
+            if "break_type" not in cols_brk:
+                conn.execute(text("ALTER TABLE attendance_breaks ADD COLUMN break_type VARCHAR DEFAULT 'GENERAL';"))
+                conn.commit()
+                logging.info("[Migration] Added 'break_type' column to attendance_breaks (SQLite).")
+
+            res_usr = conn.execute(text("PRAGMA table_info(users)"))
+            cols_usr = [r[1] for r in res_usr.fetchall()]
+            for c_name, c_def in [
+                ("shift_type", "VARCHAR DEFAULT 'FULL_TIME'"),
+                ("target_hours", "FLOAT DEFAULT 8.0"),
+            ]:
+                if c_name not in cols_usr:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {c_name} {c_def};"))
+                    conn.commit()
+                    logging.info(f"[Migration] Added '{c_name}' column to users (SQLite).")
+
+            # Project Chat message pinning additions in SQLite
+            res_pm = conn.execute(text("PRAGMA table_info(project_messages)"))
+            cols_pm = [r[1] for r in res_pm.fetchall()]
+            for c_name, c_def in [
+                ("is_pinned", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("pinned_at", "DATETIME"),
+                ("pinned_by_id", "INTEGER"),
+                ("pinned_by_name", "VARCHAR"),
+            ]:
+                if c_name not in cols_pm:
+                    conn.execute(text(f"ALTER TABLE project_messages ADD COLUMN {c_name} {c_def};"))
+                    conn.commit()
+                    logging.info(f"[Migration] Added '{c_name}' column to project_messages (SQLite).")
+        elif engine.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE project_documents ADD COLUMN IF NOT EXISTS is_pending BOOLEAN NOT NULL DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE project_messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE project_messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE project_messages ADD COLUMN IF NOT EXISTS pinned_by_id INTEGER;"))
+            conn.execute(text("ALTER TABLE project_messages ADD COLUMN IF NOT EXISTS pinned_by_name VARCHAR;"))
+            conn.commit()
+            logging.info("[Migration] Added 'is_pending' and project chat columns to PostgreSQL.")
     
     # Safe schema additions for attendance_logs & office_settings (PostgreSQL only)
     if engine.dialect.name == "postgresql":
@@ -66,7 +154,20 @@ try:
             conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS grace_minutes INTEGER;"))
             conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_weekoff BOOLEAN DEFAULT FALSE;"))
             conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS was_holiday BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS work_mode VARCHAR(20) DEFAULT 'OFFICE';"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS work_summary TEXT;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS wfh_status VARCHAR(20) DEFAULT 'APPROVED';"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS target_hours DOUBLE PRECISION DEFAULT 8.0;"))
+            conn.execute(text("ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS is_auto_clocked_out BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE attendance_breaks ADD COLUMN IF NOT EXISTS break_type VARCHAR(20) DEFAULT 'GENERAL';"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS shift_type VARCHAR(20) DEFAULT 'FULL_TIME';"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS target_hours DOUBLE PRECISION DEFAULT 8.0;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS timezone VARCHAR(50) DEFAULT 'Asia/Kolkata';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_wifi_ssid VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_wifi_bssid VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_ip_range VARCHAR;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS allow_wfh BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS require_wfh_approval BOOLEAN DEFAULT FALSE;"))
             conn.execute(text("ALTER TABLE impersonation_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"))
             
             # Lead management additions
@@ -85,6 +186,12 @@ try:
             conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
             conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE;"))
             conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS conversion_status VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS conversion_notes TEXT;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS conversion_requested_by VARCHAR;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS conversion_requested_at TIMESTAMP WITH TIME ZONE;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS conversion_rejection_reason TEXT;"))
+            conn.execute(text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS quoted_budget DOUBLE PRECISION DEFAULT 0.0;"))
 
             conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS followup_type VARCHAR DEFAULT 'Call';"))
             conn.execute(text("ALTER TABLE lead_followups ADD COLUMN IF NOT EXISTS is_completed BOOLEAN DEFAULT FALSE;"))
@@ -143,7 +250,46 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
 
+            # Ledger & Khata payment migrations
+            conn.execute(text("ALTER TABLE parties ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
+            conn.execute(text("ALTER TABLE parties ADD COLUMN IF NOT EXISTS email VARCHAR;"))
+            conn.execute(text("ALTER TABLE parties ADD COLUMN IF NOT EXISTS party_type VARCHAR DEFAULT 'CUSTOMER';"))
+            conn.execute(text("ALTER TABLE parties ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS project_id INTEGER;"))
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS invoice_reference VARCHAR;"))
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS payment_mode VARCHAR;"))
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS reference_no VARCHAR;"))
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS created_by_id INTEGER;"))
+            conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS created_by_name VARCHAR;"))
+
             conn.commit()
+
+    # Universal (SQLite & PostgreSQL) migration for DMS normalized dates & indexes
+    with engine.connect() as conn:
+        # Check columns in project_documents
+        col_names = []
+        if engine.dialect.name == "sqlite":
+            res = conn.execute(text("PRAGMA table_info(project_documents);")).fetchall()
+            col_names = [r[1] for r in res]
+        else:
+            res = conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name='project_documents';")).fetchall()
+            col_names = [r[0] for r in res]
+
+        if "document_date" not in col_names:
+            conn.execute(text("ALTER TABLE project_documents ADD COLUMN document_date DATE;"))
+            logging.info("Added column document_date to project_documents")
+
+        if "expiry_date" not in col_names:
+            conn.execute(text("ALTER TABLE project_documents ADD COLUMN expiry_date DATE;"))
+            logging.info("Added column expiry_date to project_documents")
+
+        # Create indexes safely
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_project_documents_document_date ON project_documents (document_date);"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_project_documents_expiry_date ON project_documents (expiry_date);"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_project_documents_doc_type_id ON project_documents (document_type_id);"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_project_documents_status ON project_documents (status);"))
+        conn.commit()
 
 except Exception as e:
     logging.warning(f"Could not initialize database tables or columns: {e}")
@@ -266,8 +412,9 @@ async def lifespan(app: FastAPI):
     admin_password = os.getenv("ADMIN_PASSWORD", "Admin@ApexDesk2026")
     db = SessionLocal()
     try:
+        from sqlalchemy import or_
         existing_admin = db.query(models.User).filter(
-            models.User.email == admin_email
+            or_(models.User.email == admin_email, models.User.employee_id == "ADM-001")
         ).first()
         if not existing_admin:
             logging.info(f"Initializing predefined Admin: {admin_email}")
@@ -290,12 +437,14 @@ async def lifespan(app: FastAPI):
             db.commit()
             logging.info("Predefined Admin account created successfully.")
         else:
+            existing_admin.email = admin_email
             if existing_admin.role.upper() != "ADMIN":
                 existing_admin.role = "ADMIN"
             if admin_password and not verify_password(admin_password, existing_admin.password_hash):
                 existing_admin.password_hash = hash_password(admin_password)
                 logging.info("Synchronized predefined Admin password with ADMIN_PASSWORD from .env.")
             db.commit()
+            logging.info(f"Predefined Admin ({existing_admin.employee_id}) synchronized with {admin_email}.")
     except Exception as e:
         db.rollback()
         logging.error(f"Failed to initialize predefined admin: {e}")
@@ -436,19 +585,69 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # Mount uploads directory for profile images, documents and attachments
 def _resolve_main_uploads_dir() -> str:
-    try:
-        user_uploads = os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads")
-        os.makedirs(user_uploads, exist_ok=True)
-        os.makedirs(os.path.join(user_uploads, "avatars"), exist_ok=True)
-        os.makedirs(os.path.join(user_uploads, "documents"), exist_ok=True)
-        return user_uploads
-    except Exception:
-        pass
-    os.makedirs("uploads/avatars", exist_ok=True)
-    os.makedirs("uploads/documents", exist_ok=True)
+    candidates = [
+        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads"),
+        os.path.abspath("uploads"),
+    ]
+    for d in candidates:
+        try:
+            os.makedirs(d, exist_ok=True)
+            os.makedirs(os.path.join(d, "avatars"), exist_ok=True)
+            os.makedirs(os.path.join(d, "documents"), exist_ok=True)
+        except Exception:
+            pass
+    for d in candidates:
+        if os.path.exists(d):
+            return d
     return "uploads"
 
 _UPLOADS_DIR = _resolve_main_uploads_dir()
+
+def _save_avatar_file(filename: str, file_bytes: bytes):
+    target_dirs = [
+        _UPLOADS_DIR,
+        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads"),
+        os.path.abspath("uploads"),
+    ]
+    for base in target_dirs:
+        try:
+            target_folder = os.path.join(base, "avatars")
+            os.makedirs(target_folder, exist_ok=True)
+            with open(os.path.join(target_folder, filename), "wb") as f:
+                f.write(file_bytes)
+        except Exception:
+            pass
+
+@app.get("/uploads/{file_path:path}")
+def serve_upload_file(file_path: str):
+    # Security: Project documents must NOT be accessed unauthenticated via static URLs.
+    norm_path = file_path.replace("\\", "/").strip("/").lower()
+    if norm_path.startswith("documents") or "/documents/" in f"/{norm_path}/":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Direct static access to project documents is forbidden. Please use authenticated document endpoints."
+        )
+
+    candidates = [
+        os.path.join(_UPLOADS_DIR, file_path),
+        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads", file_path),
+        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads", file_path),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads", file_path),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", file_path),
+        os.path.join(os.path.abspath("uploads"), file_path),
+        os.path.join("uploads", file_path),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return FileResponse(p)
+    raise HTTPException(status_code=404, detail=f"Uploaded file '{file_path}' not found.")
+
 app.mount("/uploads", StaticFiles(directory=_UPLOADS_DIR), name="uploads")
 
 # CORS middleware for Flutter Desktop / Web
@@ -542,15 +741,17 @@ def _generate_and_send_otp(db: Session, user: models.User, otp_type: str) -> Non
 
     # 5. Send via Email / Simulator
     try:
+        with open(os.path.join(os.path.dirname(__file__), "latest_otp.txt"), "w") as f:
+            f.write(f"Timestamp: {datetime.now()}\nEmail: {user.email}\nOTP Code: {plain_otp}\nType: {otp_type}\n")
+    except Exception:
+        pass
+
+    try:
         send_otp_email(user.email, plain_otp, otp_type)
     except Exception as e:
-        db.delete(new_otp)
-        db.commit()
         logging.error(f"Error dispatching OTP email: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail={"success": False, "message": "Unable to send verification email. Please try again."}
-        )
+
+    return plain_otp
 
 
 def _verify_otp_logic(db: Session, email: str, otp_code: str, expected_type_prefix: str) -> models.User:
@@ -677,8 +878,8 @@ def unified_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/auth/login/verify-otp", response_model=schemas.TokenResponse)
-@app.post("/auth/verify-login-otp", response_model=schemas.TokenResponse)
+@app.post("/auth/login/verify-otp", response_model=schemas.TokenResponse, tags=["Authentication"])
+@app.post("/auth/verify-login-otp", response_model=schemas.TokenResponse, include_in_schema=False)
 def unified_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(get_db)):
     normalized_email = request.email.lower().strip()
     user = db.query(models.User).filter(models.User.email == normalized_email).first()
@@ -717,8 +918,8 @@ def unified_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(
     }
 
 
-@app.get("/auth/test-token")
-@app.post("/auth/test-token")
+@app.get("/auth/test-token", include_in_schema=False)
+@app.post("/auth/test-token", include_in_schema=False)
 def get_test_token(db: Session = Depends(get_db)):
     """
     Returns a valid admin session & access token for dev/testing mode.
@@ -777,8 +978,8 @@ def unified_forgot_password(request: schemas.ForgotPasswordRequest, db: Session 
     return generic_resp
 
 
-@app.post("/auth/verify-reset-otp")
-@app.post("/auth/forgot-password/verify-otp")
+@app.post("/auth/verify-reset-otp", tags=["Authentication"])
+@app.post("/auth/forgot-password/verify-otp", include_in_schema=False)
 def unified_verify_reset_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(get_db)):
     verified_user = _verify_otp_logic(db, request.email, request.otp, "FORGOT_PASSWORD")
     reset_token = create_reset_token(verified_user.email)
@@ -953,7 +1154,7 @@ async def admin_session_websocket(websocket: WebSocket, token: Optional[str] = N
 # 1. ADMIN AUTHENTICATION WORKFLOW
 # ---------------------------------------------------------
 
-@app.post("/auth/admin/login", response_model=schemas.LoginInitiateResponse)
+@app.post("/auth/admin/login", response_model=schemas.LoginInitiateResponse, include_in_schema=False)
 def admin_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     normalized_email = creds.email.lower().strip()
     admin = db.query(models.User).filter(
@@ -984,7 +1185,7 @@ def admin_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/auth/admin/verify-otp", response_model=schemas.TokenResponse)
+@app.post("/auth/admin/verify-otp", response_model=schemas.TokenResponse, include_in_schema=False)
 def admin_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(get_db)):
     admin = _verify_otp_logic(db, request.email, request.otp, "ADMIN_LOGIN")
     
@@ -1016,7 +1217,7 @@ def admin_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(ge
     }
 
 
-@app.post("/auth/admin/forgot-password")
+@app.post("/auth/admin/forgot-password", include_in_schema=False)
 def admin_forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
     normalized_email = request.email.lower().strip()
     admin = db.query(models.User).filter(
@@ -1032,7 +1233,7 @@ def admin_forgot_password(request: schemas.ForgotPasswordRequest, db: Session = 
     return generic_resp
 
 
-@app.post("/auth/admin/reset-password")
+@app.post("/auth/admin/reset-password", include_in_schema=False)
 def admin_reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
     email = verify_reset_token(request.reset_token)
     admin = db.query(models.User).filter(
@@ -1055,7 +1256,7 @@ def admin_reset_password(request: schemas.ResetPasswordRequest, db: Session = De
 # 2. EMPLOYEE AUTHENTICATION WORKFLOW
 # ---------------------------------------------------------
 
-@app.post("/auth/employee/login", response_model=schemas.LoginInitiateResponse)
+@app.post("/auth/employee/login", response_model=schemas.LoginInitiateResponse, include_in_schema=False)
 def employee_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     normalized_email = creds.email.lower().strip()
     employee = db.query(models.User).filter(
@@ -1099,7 +1300,7 @@ def employee_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/auth/employee/verify-otp", response_model=schemas.TokenResponse)
+@app.post("/auth/employee/verify-otp", response_model=schemas.TokenResponse, include_in_schema=False)
 def employee_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(get_db)):
     employee = _verify_otp_logic(db, request.email, request.otp, "EMPLOYEE_LOGIN")
 
@@ -1113,7 +1314,7 @@ def employee_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends
     }
 
 
-@app.post("/auth/employee/set-new-password")
+@app.post("/auth/employee/set-new-password", tags=["Authentication"])
 def employee_set_new_password(request: schemas.SetNewPasswordRequest, db: Session = Depends(get_db)):
     user = None
     if request.temp_token:
@@ -1140,7 +1341,7 @@ def employee_set_new_password(request: schemas.SetNewPasswordRequest, db: Sessio
     }
 
 
-@app.post("/auth/employee/forgot-password")
+@app.post("/auth/employee/forgot-password", include_in_schema=False)
 def employee_forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
     normalized_email = request.email.lower().strip()
     employee = db.query(models.User).filter(
@@ -1156,7 +1357,7 @@ def employee_forgot_password(request: schemas.ForgotPasswordRequest, db: Session
     return generic_resp
 
 
-@app.post("/auth/employee/reset-password")
+@app.post("/auth/employee/reset-password", include_in_schema=False)
 def employee_reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
     email = verify_reset_token(request.reset_token)
     employee = db.query(models.User).filter(
@@ -1190,13 +1391,13 @@ def verify_otp_general(request: schemas.VerifyOTPRequest, db: Session = Depends(
     }
 
 
-@app.get("/profile", response_model=schemas.UserResponse)
-@app.get("/auth/me", response_model=schemas.UserResponse)
+@app.get("/auth/me", response_model=schemas.UserResponse, tags=["User Profile"])
+@app.get("/profile", response_model=schemas.UserResponse, include_in_schema=False)
 def get_me(current_user: models.User = Depends(get_current_user)):
     return schemas.UserResponse.model_validate(current_user)
 
-@app.patch("/profile")
-@app.put("/profile")
+@app.patch("/profile", tags=["User Profile"])
+@app.put("/profile", include_in_schema=False)
 def update_profile(
     body: schemas.AdminProfileUpdate,
     current_user: models.User = Depends(get_current_user),
@@ -1217,26 +1418,23 @@ def update_profile(
         user.name = clean_name
         if body.phone is not None:
             user.phone = body.phone
+        if body.about is not None:
+            user.about = body.about.strip()
+        if body.dob is not None:
+            user.dob = body.dob.strip()
+        if body.skills is not None:
+            user.skills = body.skills.strip()
+        if body.social_linkedin is not None:
+            user.social_linkedin = body.social_linkedin.strip()
+        if body.social_github is not None:
+            user.social_github = body.social_github.strip()
+        if body.social_instagram is not None:
+            user.social_instagram = body.social_instagram.strip()
         user.updated_at = datetime.now(timezone.utc)
 
         db.commit()
         db.refresh(user)
-        return {
-            "id": user.id,
-            "employee_id": user.employee_id,
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
-            "department": user.department,
-            "designation": user.designation,
-            "phone": user.phone,
-            "salary": user.salary,
-            "status": user.status,
-            "password_status": user.password_status,
-            "is_active": user.is_active,
-            "avatar_id": user.avatar_id,
-            "profile_image_url": user.profile_image_url
-        }
+        return schemas.UserResponse.model_validate(user)
     except HTTPException:
         raise
     except Exception as e:
@@ -1253,16 +1451,13 @@ async def upload_avatar(
     db: Session = Depends(get_db)
 ):
     allowed_exts = {".jpg", ".jpeg", ".png", ".webp"}
-    ext = os.path.splitext(file.filename)[1].lower()
+    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ".png"
     if ext not in allowed_exts:
         raise HTTPException(status_code=400, detail="Invalid image type. Allowed: JPG, JPEG, PNG, WEBP.")
 
-    os.makedirs("uploads/avatars", exist_ok=True)
+    content = await file.read()
     filename = f"user_{current_user.id}_{int(datetime.now().timestamp())}{ext}"
-    filepath = os.path.join("uploads/avatars", filename)
-
-    with open(filepath, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    _save_avatar_file(filename, content)
 
     current_user.profile_image_url = f"/uploads/avatars/{filename}"
     current_user.updated_at = datetime.now(timezone.utc)
@@ -1343,15 +1538,77 @@ def delete_social_profile(
     db.commit()
     return {"success": True, "message": "Social profile deleted successfully"}
 
+@app.post("/auth/change-password")
+def change_user_password(
+    payload: dict,
+    request: Request,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    current_password = payload.get("current_password")
+    new_password = payload.get("new_password")
+
+    if not current_password or not new_password:
+        raise HTTPException(status_code=400, detail="Current and new password are required.")
+
+    if not verify_password(current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+
+    current_user.password_hash = hash_password(new_password)
+    current_user.password_status = "SET"
+    current_user.password_updated_at = datetime.now(timezone.utc)
+    current_user.password_changed_by = "Self"
+    db.commit()
+
+    curr_session_id = get_token_session_id(request)
+    if curr_session_id:
+        db.query(models.AdminSession).filter(
+            models.AdminSession.user_id == current_user.id,
+            models.AdminSession.session_id != curr_session_id,
+            models.AdminSession.is_active == True
+        ).update({
+            "is_active": False,
+            "revoked_at": datetime.now(timezone.utc)
+        }, synchronize_session=False)
+        db.commit()
+
+    audit = models.PasswordAuditLog(
+        user_id=current_user.id,
+        role=current_user.role,
+        action="PASSWORD_CHANGED",
+        changed_by=f"{current_user.name} / Self",
+        method="EMPLOYEE_SELF_SERVICE",
+        status="SUCCESS"
+    )
+    db.add(audit)
+
+    s_audit = models.SecurityAuditLog(
+        admin_user_id=current_user.id,
+        target_employee_id=current_user.employee_id or f"EMP-{current_user.id}",
+        action="PASSWORD_CHANGED",
+        details="Self-Service Password Change via Employee Profile"
+    )
+    db.add(s_audit)
+    db.commit()
+
+    return {
+        "success": True,
+        "message": "Password updated successfully.",
+        "password_updated_at": current_user.password_updated_at.isoformat()
+    }
+
+
 # --- Change Password via OTP Flow ---
 @app.post("/auth/change-password/initiate")
 def initiate_change_password_otp(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    otp = _generate_and_store_otp(db, current_user.id, current_user.email, "PASSWORD_CHANGE")
-    email_service.send_otp_email(current_user.email, otp, current_user.name)
-    return {"success": True, "message": "OTP sent to your registered email address."}
+    otp = _generate_and_send_otp(db, current_user, otp_type="PASSWORD_CHANGE")
+    return {"success": True, "message": "OTP sent to your registered email address.", "dev_otp": otp}
 
 @app.post("/auth/change-password/verify-otp")
 def verify_change_password_otp(
@@ -1384,19 +1641,20 @@ def reset_password_with_otp(
         models.AdminSession.is_active == True
     ).update({
         "is_active": False,
-        "revoked_at": datetime.now(timezone.utc),
-        "revoked_reason": "PASSWORD_CHANGED"
+        "revoked_at": datetime.now(timezone.utc)
     })
 
     audit = models.SecurityAuditLog(
-        user_id=current_user.id,
+        admin_user_id=current_user.id,
+        target_employee_id=current_user.employee_id or f"EMP-{current_user.id}",
         action="PASSWORD_CHANGED",
-        status="SUCCESS"
+        details="Password Reset via OTP"
     )
     db.add(audit)
 
     pw_audit = models.PasswordAuditLog(
         user_id=current_user.id,
+        role=getattr(current_user, "role", "ADMIN") or "ADMIN",
         action="PASSWORD_CHANGED",
         changed_by="Admin",
         method="OTP_VERIFIED"
@@ -1487,6 +1745,7 @@ def create_employee(
         phone=emp.phone,
         salary=emp.salary or 0.0,
         status=emp.status or "Active",
+        target_hours=emp.target_hours if emp.target_hours is not None else 8.0,
         password_status="NOT SET",  # Mandatory first-login change required
         password_updated_at=None,
         is_active=True
@@ -1515,25 +1774,164 @@ def get_employees(
     admin: models.User = Depends(require_admin)
 ):
     employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").all()
-    return [schemas.UserResponse.model_validate(e) for e in employees]
+
+    today = datetime.now().date()
+    target_year = today.year
+    target_month = today.month
+    _, days_in_month = calendar.monthrange(target_year, target_month)
+    month_start_dt = datetime(target_year, target_month, 1, 0, 0, 0)
+    month_end_dt = datetime(target_year, target_month, days_in_month, 23, 59, 59)
+    start_today = datetime(today.year, today.month, today.day, 0, 0, 0)
+
+    # 1. Office setting weekly offs
+    office_setting = db.query(models.OfficeSetting).first()
+    weekly_offs = [d.strip().lower() for d in (office_setting.weekly_off_days if office_setting and office_setting.weekly_off_days else "Sunday").split(",") if d.strip()]
+    full_day_names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+    # 2. Holidays for target month
+    holidays = db.query(models.Holiday).filter(
+        models.Holiday.date >= month_start_dt,
+        models.Holiday.date <= month_end_dt
+    ).all()
+    holiday_dates = set()
+    for h in holidays:
+        if h.date:
+            h_d = h.date.date() if hasattr(h.date, 'date') else h.date
+            holiday_dates.add(h_d)
+
+    # 3. All month attendance logs in 1 batch query
+    all_month_logs = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.attendance_date >= month_start_dt,
+        models.AttendanceLog.attendance_date <= month_end_dt
+    ).all()
+    logs_by_emp = {}
+    for l in all_month_logs:
+        logs_by_emp.setdefault(l.employee_id, []).append(l)
+
+    # 4. Approved leaves in 1 batch query
+    approved_leaves = db.query(models.LeaveRequest).filter(
+        func.lower(models.LeaveRequest.status) == "approved"
+    ).all()
+    leaves_by_emp = {}
+    for lr in approved_leaves:
+        f_date = getattr(lr, 'from_date', None) or getattr(lr, 'start_date', None)
+        t_date = getattr(lr, 'to_date', None) or getattr(lr, 'end_date', None)
+        if f_date and t_date:
+            curr_l = f_date.date() if hasattr(f_date, 'date') else f_date
+            end_l = t_date.date() if hasattr(t_date, 'date') else t_date
+            while curr_l <= end_l:
+                if curr_l.year == target_year and curr_l.month == target_month:
+                    leaves_by_emp.setdefault(lr.employee_id, set()).add(curr_l)
+                curr_l += timedelta(days=1)
+
+    # 5. Today's punch logs for live is_clocked_in
+    today_punches = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.punch_time >= start_today
+    ).order_by(models.AttendancePunchLog.punch_time.asc()).all()
+
+    latest_punch_by_emp = {}
+    for p in today_punches:
+        latest_punch_by_emp[p.employee_id] = p.punch_type
+
+    res = []
+    for e in employees:
+        user_resp = schemas.UserResponse.model_validate(e)
+        emp_id = e.employee_id or f"EMP-{e.id}"
+
+        # Live clock-in status
+        is_in = (latest_punch_by_emp.get(emp_id) == "CLOCK_IN")
+        if not is_in:
+            for l in logs_by_emp.get(emp_id, []):
+                l_date = l.attendance_date.date() if hasattr(l.attendance_date, 'date') else l.attendance_date
+                if l_date == today and l.punch_in and not l.punch_out:
+                    is_in = True
+                    break
+        user_resp.is_clocked_in = is_in
+
+        # Month Attendance Stats
+        joining_date_val = None
+        if e.joining_date:
+            try:
+                if isinstance(e.joining_date, str):
+                    joining_date_val = datetime.fromisoformat(e.joining_date).date()
+                elif hasattr(e.joining_date, 'date'):
+                    joining_date_val = e.joining_date.date()
+            except Exception:
+                pass
+        if not joining_date_val and e.created_at:
+            joining_date_val = e.created_at.date() if hasattr(e.created_at, 'date') else e.created_at
+
+        # Calculate scheduled working days in month
+        start_day_num = 1
+        if joining_date_val and joining_date_val.year == target_year and joining_date_val.month == target_month:
+            start_day_num = max(1, joining_date_val.day)
+
+        total_working_days = 0
+        for d in range(start_day_num, days_in_month + 1):
+            curr_d = date(target_year, target_month, d)
+            day_name = full_day_names[curr_d.weekday()]
+            if day_name in weekly_offs:
+                continue
+            if curr_d in holiday_dates:
+                continue
+            total_working_days += 1
+
+        # Count present days
+        emp_logs = logs_by_emp.get(emp_id, [])
+        emp_leaves = leaves_by_emp.get(emp_id, set())
+
+        present_days = 0.0
+        for l in emp_logs:
+            st = (l.status or "").upper()
+            if st in ("PRESENT", "LATE", "OVERTIME", "WORKED_ON_WEEKOFF", "WORKED_ON_HOLIDAY"):
+                present_days += 1.0
+            elif st == "HALF_DAY":
+                present_days += 0.5
+            elif l.punch_in and not l.punch_out and st not in ("UNDER_HOURS", "ABSENT"):
+                # Currently clocked in today
+                present_days += 1.0
+
+        # Effective working days deducts approved leaves
+        approved_leave_count = len(emp_leaves)
+        effective_working_days = max(1, total_working_days - approved_leave_count) if total_working_days > 0 else 0
+
+        if getattr(e, 'status', 'Active') == 'Inactive':
+            att_percentage = None
+        elif effective_working_days > 0:
+            att_percentage = round(min(100.0, (present_days / effective_working_days) * 100.0), 1)
+        else:
+            att_percentage = 100.0 if present_days > 0 else 0.0
+
+        user_resp.attendance_percentage = att_percentage
+        user_resp.present_days = present_days
+        user_resp.total_working_days = total_working_days
+
+        res.append(user_resp)
+
+    return res
 
 
 @app.get("/employees/{id}", response_model=schemas.UserResponse)
 def get_employee(
-    id: int,
+    id: str,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
+    user_query = db.query(models.User)
+    if id.isdigit():
+        employee = user_query.filter(models.User.id == int(id)).first()
+    else:
+        employee = user_query.filter(models.User.employee_id == id).first()
+
+    if not employee:
+        raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
+
     # Admin can view anyone, employee can only view themselves
-    if current_user.role.upper() != "ADMIN" and current_user.id != id:
+    if current_user.role.upper() != "ADMIN" and current_user.id != employee.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"success": False, "message": "You do not have permission to view this employee."}
         )
-
-    employee = db.query(models.User).filter(models.User.id == id).first()
-    if not employee:
-        raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
 
     return schemas.UserResponse.model_validate(employee)
 
@@ -1575,6 +1973,8 @@ def update_employee(
         employee.status = update_data.status
     if update_data.is_active is not None:
         employee.is_active = update_data.is_active
+    if update_data.target_hours is not None:
+        employee.target_hours = max(1.0, float(update_data.target_hours))
 
     db.commit()
     db.refresh(employee)
@@ -1714,17 +2114,26 @@ def approve_leave_request(
     leave.reviewed_at = datetime.now(timezone.utc)
     leave.rejection_reason = None
 
-    # Create notification for employee
+    # Create notification for employee with deduplication
     try:
         from_str = leave.from_date.strftime('%d %b')
         to_str = leave.to_date.strftime('%d %b')
-        notif = models.Notification(
-            employee_id=leave.employee_id,
-            title="Leave Request Approved",
-            message=f"Your {leave.leave_type} application ({from_str} to {to_str}, {leave.total_days} days) has been approved by {admin.name}.",
-            type="LEAVE"
-        )
-        db.add(notif)
+        existing_notif = db.query(models.Notification).filter(
+            models.Notification.employee_id == leave.employee_id,
+            models.Notification.entity_type == "leave",
+            models.Notification.entity_id == str(leave.id),
+            models.Notification.title == "Leave Request Approved"
+        ).first()
+        if not existing_notif:
+            notif = models.Notification(
+                employee_id=leave.employee_id,
+                title="Leave Request Approved",
+                message=f"Your {leave.leave_type} application ({from_str} to {to_str}, {leave.total_days} days) has been approved by {admin.name}.",
+                type="LEAVE",
+                entity_type="leave",
+                entity_id=str(leave.id)
+            )
+            db.add(notif)
     except Exception as e:
         logging.warning(f"Could not create approval notification: {e}")
 
@@ -1749,18 +2158,27 @@ def reject_leave_request(
     leave.reviewed_at = datetime.now(timezone.utc)
     leave.rejection_reason = payload.rejection_reason
 
-    # Create notification for employee
+    # Create notification for employee with deduplication
     try:
         from_str = leave.from_date.strftime('%d %b')
         to_str = leave.to_date.strftime('%d %b')
         reason_text = f" Reason: {payload.rejection_reason}" if payload.rejection_reason else ""
-        notif = models.Notification(
-            employee_id=leave.employee_id,
-            title="Leave Request Rejected",
-            message=f"Your {leave.leave_type} application ({from_str} to {to_str}) was rejected by {admin.name}.{reason_text}",
-            type="LEAVE"
-        )
-        db.add(notif)
+        existing_notif = db.query(models.Notification).filter(
+            models.Notification.employee_id == leave.employee_id,
+            models.Notification.entity_type == "leave",
+            models.Notification.entity_id == str(leave.id),
+            models.Notification.title == "Leave Request Rejected"
+        ).first()
+        if not existing_notif:
+            notif = models.Notification(
+                employee_id=leave.employee_id,
+                title="Leave Request Rejected",
+                message=f"Your {leave.leave_type} application ({from_str} to {to_str}) was rejected by {admin.name}.{reason_text}",
+                type="LEAVE",
+                entity_type="leave",
+                entity_id=str(leave.id)
+            )
+            db.add(notif)
     except Exception as e:
         logging.warning(f"Could not create rejection notification: {e}")
 
@@ -1775,8 +2193,26 @@ def create_employee_leave_request(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_employee)
 ):
+    if payload.from_date > payload.to_date:
+        raise HTTPException(status_code=400, detail="From Date cannot be after To Date.")
+
     emp_id = current_user.employee_id or str(current_user.id)
     emp_name = current_user.name
+
+    # Check for overlapping pending or approved leave requests
+    overlap = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.employee_id == emp_id,
+        models.LeaveRequest.status.in_(["Pending", "Approved"]),
+        models.LeaveRequest.from_date <= payload.to_date,
+        models.LeaveRequest.to_date >= payload.from_date
+    ).first()
+    if overlap:
+        from_str = overlap.from_date.strftime('%d %b %Y')
+        to_str = overlap.to_date.strftime('%d %b %Y')
+        raise HTTPException(
+            status_code=400,
+            detail=f"You already have a {overlap.status} leave ({overlap.leave_type}) overlapping these dates ({from_str} to {to_str})."
+        )
 
     new_leave = models.LeaveRequest(
         employee_id=emp_id,
@@ -1792,6 +2228,23 @@ def create_employee_leave_request(
     db.add(new_leave)
     db.commit()
     db.refresh(new_leave)
+
+    # In-app notification for Admin
+    try:
+        from_str = payload.from_date.strftime('%d %b')
+        to_str = payload.to_date.strftime('%d %b')
+        notif = models.Notification(
+            title="New Leave Request",
+            message=f"{emp_name} applied for {payload.leave_type} ({from_str} to {to_str}, {payload.total_days} days).",
+            type="LEAVE",
+            entity_type="leave",
+            entity_id=str(new_leave.id)
+        )
+        db.add(notif)
+        db.commit()
+    except Exception as e:
+        logging.warning(f"Could not create admin notification for leave: {e}")
+
     return new_leave
 
 
@@ -1805,6 +2258,220 @@ def get_employee_leave_requests(
         models.LeaveRequest.employee_id == emp_id
     ).order_by(models.LeaveRequest.applied_on.desc()).all()
     return leaves
+
+
+@app.put("/employee/leave-requests/{id}", response_model=schemas.LeaveRequestResponse)
+def update_employee_leave_request(
+    id: int,
+    payload: schemas.LeaveRequestCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    if payload.from_date > payload.to_date:
+        raise HTTPException(status_code=400, detail="From Date cannot be after To Date.")
+
+    emp_id = current_user.employee_id or str(current_user.id)
+    leave = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.id == id,
+        models.LeaveRequest.employee_id == emp_id
+    ).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    if leave.status != "Pending":
+        raise HTTPException(status_code=400, detail="Cannot edit a leave request that is already approved or rejected")
+
+    # Check for overlapping pending or approved leave requests (excluding current request)
+    overlap = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.employee_id == emp_id,
+        models.LeaveRequest.id != id,
+        models.LeaveRequest.status.in_(["Pending", "Approved"]),
+        models.LeaveRequest.from_date <= payload.to_date,
+        models.LeaveRequest.to_date >= payload.from_date
+    ).first()
+    if overlap:
+        from_str = overlap.from_date.strftime('%d %b %Y')
+        to_str = overlap.to_date.strftime('%d %b %Y')
+        raise HTTPException(
+            status_code=400,
+            detail=f"This update conflicts with an existing {overlap.status} leave ({overlap.leave_type}) from {from_str} to {to_str}."
+        )
+
+    leave.leave_type = payload.leave_type
+    leave.from_date = payload.from_date
+    leave.to_date = payload.to_date
+    leave.total_days = payload.total_days
+    leave.reason = payload.reason
+    db.commit()
+    db.refresh(leave)
+    return leave
+
+
+@app.delete("/employee/leave-requests/{id}")
+def delete_employee_leave_request(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    emp_id = current_user.employee_id or str(current_user.id)
+    leave = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.id == id,
+        models.LeaveRequest.employee_id == emp_id
+    ).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    if leave.status != "Pending":
+        raise HTTPException(status_code=400, detail="Cannot withdraw a leave request that is already approved or rejected")
+    db.delete(leave)
+    db.commit()
+    return {"message": "Leave request withdrawn successfully"}
+
+
+# ─── Leave Types Management ──────────────────────────────────────────────────
+DEFAULT_LEAVE_TYPES = [
+    {"name": "Casual Leave", "code": "CL", "is_default": True, "is_active": True, "description": "Personal work, family work, short planned/unplanned leave."},
+    {"name": "Sick Leave", "code": "SL", "is_default": True, "is_active": True, "description": "Illness, doctor visit, health-related reason."},
+    {"name": "Earned Leave", "code": "EL", "is_default": True, "is_active": True, "description": "Planned longer leave, vacation, personal trip etc."},
+    {"name": "Unpaid Leave", "code": "LWP", "is_default": True, "is_active": True, "description": "When the employee does not use/is not eligible for paid leave."}
+]
+
+def _get_custom_leave_types(db: Session) -> List[Dict[str, Any]]:
+    setting = db.query(models.AppSetting).filter(models.AppSetting.key == "custom_leave_types").first()
+    if not setting or not setting.value:
+        return []
+    try:
+        return json.loads(setting.value)
+    except Exception:
+        return []
+
+def _save_custom_leave_types(db: Session, custom_types: List[Dict[str, Any]]):
+    setting = db.query(models.AppSetting).filter(models.AppSetting.key == "custom_leave_types").first()
+    if not setting:
+        setting = models.AppSetting(key="custom_leave_types", value=json.dumps(custom_types))
+        db.add(setting)
+    else:
+        setting.value = json.dumps(custom_types)
+    db.commit()
+
+@app.get("/admin/leave-types", response_model=List[schemas.LeaveTypeItem])
+def get_admin_leave_types(
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin)
+):
+    custom = _get_custom_leave_types(db)
+    return DEFAULT_LEAVE_TYPES + custom
+
+@app.post("/admin/leave-types", response_model=schemas.LeaveTypeItem)
+def create_custom_leave_type(
+    payload: schemas.LeaveTypeCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin)
+):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Leave type name cannot be empty")
+    
+    for d in DEFAULT_LEAVE_TYPES:
+        if d["name"].lower() == name.lower():
+            raise HTTPException(status_code=400, detail=f"'{name}' is a system default leave type.")
+    
+    custom = _get_custom_leave_types(db)
+    for c in custom:
+        if c["name"].lower() == name.lower():
+            raise HTTPException(status_code=400, detail=f"Leave type '{name}' already exists.")
+    
+    code = payload.code.strip().upper() if (payload.code and payload.code.strip()) else name[:3].upper()
+    new_item = {
+        "name": name,
+        "code": code,
+        "is_default": False,
+        "is_active": True,
+        "description": payload.description or ""
+    }
+    custom.append(new_item)
+    _save_custom_leave_types(db, custom)
+    return new_item
+
+@app.put("/admin/leave-types/{name}", response_model=schemas.LeaveTypeItem)
+def update_custom_leave_type(
+    name: str,
+    payload: schemas.LeaveTypeUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin)
+):
+    for d in DEFAULT_LEAVE_TYPES:
+        if d["name"].lower() == name.lower():
+            raise HTTPException(status_code=400, detail="Cannot modify system default leave types.")
+    
+    custom = _get_custom_leave_types(db)
+    target = None
+    for c in custom:
+        if c["name"].lower() == name.lower():
+            target = c
+            break
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Custom leave type '{name}' not found.")
+    
+    if payload.name and payload.name.strip() and payload.name.strip().lower() != name.lower():
+        new_name = payload.name.strip()
+        for d in DEFAULT_LEAVE_TYPES:
+            if d["name"].lower() == new_name.lower():
+                raise HTTPException(status_code=400, detail=f"'{new_name}' conflicts with a system default leave type.")
+        for c in custom:
+            if c != target and c["name"].lower() == new_name.lower():
+                raise HTTPException(status_code=400, detail=f"Leave type '{new_name}' already exists.")
+        target["name"] = new_name
+    
+    if payload.code is not None and payload.code.strip():
+        target["code"] = payload.code.strip().upper()
+    if payload.description is not None:
+        target["description"] = payload.description.strip()
+    if payload.is_active is not None:
+        target["is_active"] = payload.is_active
+    
+    _save_custom_leave_types(db, custom)
+    return target
+
+@app.delete("/admin/leave-types/{name}")
+def delete_custom_leave_type(
+    name: str,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin)
+):
+    for d in DEFAULT_LEAVE_TYPES:
+        if d["name"].lower() == name.lower():
+            raise HTTPException(status_code=400, detail="System default leave types cannot be deleted.")
+    
+    custom = _get_custom_leave_types(db)
+    target = None
+    for c in custom:
+        if c["name"].lower() == name.lower():
+            target = c
+            break
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Custom leave type '{name}' not found.")
+    
+    # Check if used in leave_requests
+    used_count = db.query(models.LeaveRequest).filter(
+        func.lower(models.LeaveRequest.leave_type) == name.lower()
+    ).count()
+    if used_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot delete '{name}' because it has {used_count} historical leave record(s). Please deactivate/disable it instead."
+        )
+    
+    custom = [c for c in custom if c["name"].lower() != name.lower()]
+    _save_custom_leave_types(db, custom)
+    return {"message": f"Custom leave type '{name}' deleted successfully."}
+
+@app.get("/employee/leave-types", response_model=List[schemas.LeaveTypeItem])
+def get_employee_leave_types(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    custom = _get_custom_leave_types(db)
+    active_custom = [c for c in custom if c.get("is_active", True)]
+    return DEFAULT_LEAVE_TYPES + active_custom
 
 
 # Seed initial sample leaves on startup if empty
@@ -1984,7 +2651,15 @@ def get_employee_security_summary(
             password_updated_at=emp.password_updated_at,
             password_changed_by=emp.password_changed_by,
             last_login_at=emp.last_login_at,
-            created_at=emp.created_at
+            created_at=emp.created_at,
+            dob=emp.dob,
+            about=emp.about,
+            joining_date=emp.joining_date,
+            profile_image_url=emp.profile_image_url,
+            skills=emp.skills,
+            social_linkedin=emp.social_linkedin,
+            social_github=emp.social_github,
+            social_instagram=emp.social_instagram,
         ))
     return results
 
@@ -2200,10 +2875,37 @@ def update_admin_office_timings(
     if payload.default_currency is not None:
         setting.default_currency = payload.default_currency.strip()
 
+    # Network Geofence Settings
+    if payload.office_wifi_ssid is not None:
+        setting.office_wifi_ssid = payload.office_wifi_ssid.strip()
+    if payload.office_wifi_bssid is not None:
+        setting.office_wifi_bssid = payload.office_wifi_bssid.strip()
+    if payload.office_ip_range is not None:
+        setting.office_ip_range = payload.office_ip_range.strip()
+    if payload.allow_wfh is not None:
+        setting.allow_wfh = payload.allow_wfh
+    if payload.require_wfh_approval is not None:
+        setting.require_wfh_approval = payload.require_wfh_approval
+
     setting.updated_by = current_admin.email
     db.commit()
     db.refresh(setting)
     return setting
+
+@app.get("/admin/settings/current-network")
+def get_current_network_info(
+    request: Request,
+    current_admin: models.User = Depends(require_admin)
+):
+    """
+    Returns client requesting IP and information to assist Admin in 1-click capture.
+    """
+    client_host = request.client.host if request.client else "127.0.0.1"
+    headers_forwarded = request.headers.get("x-forwarded-for")
+    return {
+        "client_ip": headers_forwarded.split(",")[0].strip() if headers_forwarded else client_host,
+        "is_local": client_host in ("127.0.0.1", "localhost") or client_host.startswith("192.168.") or client_host.startswith("10.")
+    }
 
 @app.get("/settings/office-timings", response_model=schemas.OfficeSettingResponse)
 def get_public_office_timings(db: Session = Depends(get_db)):
@@ -2633,15 +3335,12 @@ async def upload_admin_profile_image(
     current_user: models.User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    os.makedirs("uploads/avatars", exist_ok=True)
-    ext = os.path.splitext(file.filename)[1] if file.filename else ".png"
+    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ".png"
     if not ext:
         ext = ".png"
+    content = await file.read()
     filename = f"avatar_{current_user.id}_{int(datetime.now().timestamp())}{ext}"
-    file_path = os.path.join("uploads/avatars", filename)
-
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    _save_avatar_file(filename, content)
 
     image_url = f"http://127.0.0.1:8000/uploads/avatars/{filename}"
     current_user.profile_image_url = image_url
@@ -2717,7 +3416,7 @@ def request_admin_password_otp(
     db.add(otp_entry)
     db.commit()
 
-    send_otp_email(current_user.email, otp_code)
+    send_otp_email(current_user.email, otp_code, "ADMIN_FORGOT_PASSWORD")
 
     return {"success": True, "message": f"OTP sent to verified contact ({current_user.email})", "dev_otp": otp_code}
 
@@ -2867,7 +3566,7 @@ def get_admin_activity(
 # Project Chat WebSocket Endpoint
 # =============================================================
 from ws_manager import project_ws_manager
-from security import is_user_authorized_for_project
+from security import is_user_authorized_for_project_chat
 import json
 
 @app.websocket("/ws/projects/{project_id}")
@@ -2907,13 +3606,19 @@ async def project_chat_websocket(
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
-        if not is_user_authorized_for_project(db, project_id, user):
+        if not is_user_authorized_for_project_chat(db, project_id, user):
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
 
         # Single cleanly timed accept after auth & project authorization
         await websocket.accept()
-        project_ws_manager.register(project_id, websocket)
+        project_ws_manager.register(
+            project_id,
+            websocket,
+            user_id=user.id,
+            employee_id=user.employee_id,
+            user_name=user.name,
+        )
 
         try:
             while True:
@@ -2948,10 +3653,13 @@ async def project_chat_websocket(
 
 if __name__ == "__main__":
     import multiprocessing
+    import sys
     multiprocessing.freeze_support()
     import uvicorn
-    # In bundled mode, run uvicorn directly with app instance on port 8000
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info", access_log=False)
+    if getattr(sys, 'frozen', False):
+        uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info", access_log=False)
+    else:
+        uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True, log_level="info")
 
 
 

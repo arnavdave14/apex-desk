@@ -26,7 +26,10 @@ class CurrentUserNotifier extends StateNotifier<AsyncValue<UserModel?>> {
 
   CurrentUserNotifier(this._authService) : super(const AsyncValue.loading()) {
     _streamSubscription = _authService.authStateChanges.listen((user) {
-      state = AsyncValue.data(user);
+      final current = state.asData?.value;
+      if (current == null || current != user) {
+        state = AsyncValue.data(user);
+      }
       if (user != null) {
         _startAutoSync();
       } else {
@@ -38,7 +41,7 @@ class CurrentUserNotifier extends StateNotifier<AsyncValue<UserModel?>> {
 
   void _startAutoSync() {
     _syncTimer?.cancel();
-    _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _syncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       fetchCurrentUser(silent: true);
     });
   }
@@ -66,7 +69,10 @@ class CurrentUserNotifier extends StateNotifier<AsyncValue<UserModel?>> {
       }
       final user = await _authService.getUserDetails('');
       if (user != null) {
-        state = AsyncValue.data(user);
+        final current = state.asData?.value;
+        if (current == null || current != user) {
+          state = AsyncValue.data(user);
+        }
         if (_syncTimer == null) {
           _startAutoSync();
         }

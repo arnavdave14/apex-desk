@@ -1,8 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../providers/notification_provider.dart';
-import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../widgets/premium/premium_search_field.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/notification_handler.dart';
@@ -19,9 +20,105 @@ class _AdminNotificationsScreenState extends ConsumerState<AdminNotificationsScr
   String _selectedFilter = 'All';
   String? _expandedNotificationId;
 
+  final ScrollController _chipScrollController = ScrollController();
+  final FocusNode _searchFocusNode = FocusNode();
+  late final Map<String, GlobalKey> _chipKeys;
+
   final List<String> _filters = [
     'All', 'Unread', 'Attendance', 'Leave', 'Leads', 'Payments', 'Tasks', 'Documents', 'System'
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _chipKeys = {for (final f in _filters) f: GlobalKey()};
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(notificationProvider.notifier).loadLiveNotifications();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    _chipScrollController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is KeyDownEvent) {
+      if (_searchFocusNode.hasFocus) {
+        return false;
+      }
+      final key = event.logicalKey;
+      final char = event.character;
+
+      // Left / Previous:
+      // 1. Arrow Left (←)
+      // 2. Normal ',' (comma key where '<' is printed)
+      // 3. Shift + '<' (less than)
+      // 4. Bracket '['
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.comma ||
+          key == LogicalKeyboardKey.less ||
+          key == LogicalKeyboardKey.bracketLeft ||
+          char == ',' ||
+          char == '<' ||
+          char == '[') {
+        _navigateFilter(-1);
+        return true;
+      }
+
+      // Right / Next:
+      // 1. Arrow Right (→)
+      // 2. Normal '.' (period key where '>' is printed)
+      // 3. Shift + '>' (greater than)
+      // 4. Bracket ']'
+      if (key == LogicalKeyboardKey.arrowRight ||
+          key == LogicalKeyboardKey.period ||
+          key == LogicalKeyboardKey.greater ||
+          key == LogicalKeyboardKey.bracketRight ||
+          char == '.' ||
+          char == '>' ||
+          char == ']') {
+        _navigateFilter(1);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _navigateFilter(int delta) {
+    final currentIndex = _filters.indexOf(_selectedFilter);
+    final newIndex = (currentIndex + delta).clamp(0, _filters.length - 1);
+    if (newIndex != currentIndex) {
+      _selectFilter(_filters[newIndex]);
+    }
+  }
+
+  void _selectFilter(String filter) {
+    if (_selectedFilter != filter) {
+      setState(() => _selectedFilter = filter);
+    }
+    _scrollToFilter(filter);
+  }
+
+  void _scrollToFilter(String filter) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final key = _chipKeys[filter];
+      if (key?.currentContext != null) {
+        Scrollable.ensureVisible(
+          key!.currentContext!,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: 0.5,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -171,49 +268,88 @@ class _AdminNotificationsScreenState extends ConsumerState<AdminNotificationsScr
               isDark: isDark,
               height: 36,
               borderRadius: 999,
+              focusNode: _searchFocusNode,
               onChanged: (val) => setState(() => _searchQuery = val),
             ),
           ),
           const SizedBox(width: 12),
-          // Filters
+          // Filters with Smooth Scroll, Touchpad gestures, and Keyboard Navigation
           Expanded(
             flex: 4,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: _filters.map((filter) {
-                  final isSelected = _selectedFilter == filter;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: SizedBox(
-                      height: 36,
-                      child: ChoiceChip(
-                        label: Text(filter),
-                        selected: isSelected,
-                        onSelected: (val) {
-                          if (val) setState(() => _selectedFilter = filter);
-                        },
-                        labelStyle: TextStyle(
-                          color: isSelected
-                              ? Colors.white
-                              : (isDark ? Colors.white70 : Colors.black87),
-                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                          fontSize: 13,
-                        ),
-                        selectedColor: AppColors.primary,
-                        backgroundColor: Theme.of(context).cardColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          side: BorderSide(
-                            color: isSelected ? AppColors.primary : (isDark ? Colors.white10 : Colors.black12),
+            child: Listener(
+              onPointerSignal: (pointerSignal) {
+                if (pointerSignal is PointerScrollEvent) {
+                  final delta = pointerSignal.scrollDelta.dx != 0
+                      ? pointerSignal.scrollDelta.dx
+                      : pointerSignal.scrollDelta.dy;
+                  if (delta != 0 && _chipScrollController.hasClients) {
+                    final target = (_chipScrollController.offset + delta * 1.5)
+                        .clamp(0.0, _chipScrollController.position.maxScrollExtent);
+                    _chipScrollController.animateTo(
+                      target,
+                      duration: const Duration(milliseconds: 140),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                }
+              },
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  dragDevices: {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.trackpad,
+                    PointerDeviceKind.stylus,
+                  },
+                ),
+                child: SingleChildScrollView(
+                  controller: _chipScrollController,
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  child: Row(
+                    children: _filters.map((filter) {
+                      final isSelected = _selectedFilter == filter;
+                      return Padding(
+                        key: _chipKeys[filter],
+                        padding: const EdgeInsets.only(right: 8),
+                        child: SizedBox(
+                          height: 36,
+                          child: ChoiceChip(
+                            label: Text(filter),
+                            selected: isSelected,
+                            onSelected: (val) {
+                              if (val) _selectFilter(filter);
+                            },
+                            labelStyle: TextStyle(
+                              color: isSelected
+                                  ? (isDark ? Colors.white : AppColors.primary)
+                                  : (isDark ? Colors.white70 : Colors.black87),
+                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                              fontSize: 13,
+                              height: 1.15,
+                              leadingDistribution: TextLeadingDistribution.even,
+                            ),
+                            selectedColor: AppColors.primary.withValues(alpha: isDark ? 0.12 : 0.05),
+                            backgroundColor: Theme.of(context).cardColor,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              side: BorderSide(
+                                color: isSelected
+                                    ? AppColors.primary.withValues(alpha: isDark ? 0.55 : 0.38)
+                                    : (isDark ? Colors.white10 : Colors.black12),
+                                width: 1.0,
+                              ),
+                            ),
+                            showCheckmark: false,
                           ),
                         ),
-                        showCheckmark: false,
-                      ),
-                    ),
-                  );
-                }).toList(),
+                      );
+                    }).toList(),
+                  ),
+                ),
               ),
             ),
           ),
@@ -524,18 +660,9 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                           _buildHoverAction(
                             LucideIcons.trash2,
                             'Delete',
-                            () async {
+                            () {
                               if (widget.isExpanded) widget.onToggleExpand();
-                              
-                              final confirmed = await showDeleteConfirmationDialog(
-                                context,
-                                title: 'Delete Notification',
-                                message: 'Are you sure you want to delete this notification?',
-                              );
-
-                              if (confirmed == true) {
-                                ref.read(notificationProvider.notifier).deleteNotification(n.id);
-                              }
+                              ref.read(notificationProvider.notifier).deleteNotification(n.id);
                             },
                             widget.isDark,
                           ),

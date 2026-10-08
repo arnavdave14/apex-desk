@@ -54,19 +54,18 @@ class DocumentAIService:
                 except Exception as e:
                     logger.debug(f"pypdf extraction error: {e}")
 
-            # If digital PDF text is empty or very short (< 50 chars), run PyMuPDF OCR
-            if len(text.strip()) < 50:
-                try:
-                    pdf_results = OcrEngine.ocr_pdf(file_path, max_pages=10)
-                    pdf_texts = []
-                    for pr in pdf_results:
-                        p_txt = pr.to_flat_text() or pr.raw_text
-                        if p_txt.strip():
-                            pdf_texts.append(f"--- Page {pr.page} ---\n{p_txt.strip()}")
-                    if pdf_texts:
-                        text = "\n\n".join(pdf_texts)
-                except Exception as pdf_ocr_err:
-                    logger.warning(f"Scanned PDF OCR failed: {pdf_ocr_err}")
+            # Page-aware OCR & Hybrid PDF handling via OcrEngine
+            try:
+                pdf_results = OcrEngine.ocr_pdf(file_path, max_pages=10)
+                pdf_texts = []
+                for pr in pdf_results:
+                    p_txt = pr.to_flat_text() or pr.raw_text
+                    if p_txt.strip():
+                        pdf_texts.append(f"--- Page {pr.page} ---\n{p_txt.strip()}")
+                if pdf_texts:
+                    text = "\n\n".join(pdf_texts)
+            except Exception as pdf_ocr_err:
+                logger.warning(f"PDF OCR extraction failed: {pdf_ocr_err}")
 
         # 2. Image Text / Scanned Document Handling (OcrEngine + WinOCR fallback)
         is_image = mime_type.startswith("image/") or file_path.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.webp', '.tiff'))

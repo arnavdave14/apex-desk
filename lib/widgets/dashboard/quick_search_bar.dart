@@ -6,6 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import '../dashboard_shell.dart' show heroSearchFocusTriggerProvider;
+import '../../services/search_service.dart';
+import '../../services/search_history_service.dart';
+import '../../services/local_omnisearch_engine.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/employees_provider.dart';
+import '../../models/user_model.dart';
+import '../../utils/workspace_utils.dart';
+import '../dialogs/employee_profile_modal.dart';
 
 // ─────────────────────────────────────────────────────────────
 // Desktop Command Palette Quick Search Bar
@@ -41,11 +49,15 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
   bool _isHovered = false;
   int _selectedIndex = -1;
   bool _isLoading = false;
+  bool _isPopupOpen = false;
+  bool _wasOpenOnPointerDown = false;
 
   // ── Search Engine State ──
   Timer? _debounce;
-  List<Map<String, dynamic>> _sqLiteResults = [];
-  List<String> _recentSearchesLive = [];
+  int _searchGeneration = 0;
+  List<Map<String, dynamic>> _localResults = [];
+  List<Map<String, dynamic>> _backendResults = [];
+  List<String> _recentSearches = [];
 
   late final AnimationController _suffixAnimController;
   late final Animation<double> _chipFadeAnim;
@@ -59,15 +71,10 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
 
   static const Color _accent = Color(0xFF4F46E5);
   static const double _pillWidth = 580;
-  static const Duration _panelDuration = Duration(milliseconds: 750);
-  static const Duration _pillDuration = Duration(milliseconds: 500);
+  static const Duration _panelDuration = Duration(milliseconds: 400);
+  static const Duration _pillDuration = Duration(milliseconds: 300);
 
-  // Recent searches — hydrated from sqflite via SearchHistoryRepository
-  List<String> get _recentSearches => _recentSearchesLive.isNotEmpty
-      ? _recentSearchesLive
-      : ['Dashboard', 'Employees', 'Attendance', 'Projects'];
-
-  final List<Map<String, dynamic>> _quickActions = [
+  final List<Map<String, dynamic>> _adminQuickActions = [
     {
       'label': 'Add Employee',
       'icon': LucideIcons.userPlus,
@@ -84,9 +91,32 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
       'route': '/admin/projects',
     },
     {
-      'label': 'Generate Report',
-      'icon': LucideIcons.fileSpreadsheet,
-      'route': '/admin/settings',
+      'label': 'View Tasks',
+      'icon': LucideIcons.checkSquare,
+      'route': '/admin/tasks',
+    },
+  ];
+
+  final List<Map<String, dynamic>> _employeeQuickActions = [
+    {
+      'label': 'My Tasks',
+      'icon': LucideIcons.checkSquare,
+      'route': '/employee/tasks',
+    },
+    {
+      'label': 'My Projects',
+      'icon': LucideIcons.folder,
+      'route': '/employee/projects',
+    },
+    {
+      'label': 'My Leads',
+      'icon': LucideIcons.userCheck,
+      'route': '/employee/leads',
+    },
+    {
+      'label': 'Apply Leave',
+      'icon': LucideIcons.calendarOff,
+      'route': '/employee/leave',
     },
   ];
 
@@ -96,7 +126,7 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
     widget.searchFocusNode.addListener(_onFocusChange);
     _loadRecentSearches();
 
-    // ── Panel Animation Controller (750ms duration) ──
+    // ── Panel Animation Controller ──
     _panelController = AnimationController(
       vsync: this,
       duration: _panelDuration,
@@ -111,15 +141,14 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
 
     _panelSizeAnim = panelCurve;
     _panelSlideAnim = Tween<Offset>(
-      begin: const Offset(0, -0.08),
+      begin: const Offset(0, -0.06),
       end: Offset.zero,
     ).animate(panelCurve);
 
-    _panelScaleAnim = Tween<double>(begin: 0.94, end: 1.0).animate(panelCurve);
-
+    _panelScaleAnim = Tween<double>(begin: 0.96, end: 1.0).animate(panelCurve);
     _panelFadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(panelCurve);
 
-    // ── Suffix Icon Controller (500ms duration) ──
+    // ── Suffix Icon Controller ──
     _suffixAnimController = AnimationController(
       vsync: this,
       duration: _pillDuration,
@@ -137,8 +166,11 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
 
   void _onFocusChange() {
     if (mounted) {
+      if (widget.searchFocusNode.hasFocus && !_isPopupOpen) {
+        _isPopupOpen = true;
+      }
       setState(() {
-        if (!_hasFocus) _selectedIndex = -1;
+        if (!widget.searchFocusNode.hasFocus) _selectedIndex = -1;
       });
       _syncAnimations();
     }
@@ -148,12 +180,10 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
   void didUpdateWidget(QuickSearchBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.searchQuery != widget.searchQuery) {
-      setState(() {
-        _selectedIndex = -1;
-        if (widget.searchQuery.length == 1) {
-          _simulateLoading();
-        }
-      });
+      if (widget.searchQuery.isNotEmpty && !_isPopupOpen) {
+        _isPopupOpen = true;
+      }
+      _executeSearch(widget.searchQuery);
       _syncAnimations();
     }
   }
@@ -168,13 +198,6 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
     }
   }
 
-  void _simulateLoading() {
-    setState(() => _isLoading = true);
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => _isLoading = false);
-    });
-  }
-
   @override
   void dispose() {
     _debounce?.cancel();
@@ -184,163 +207,132 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
     super.dispose();
   }
 
-  // ── Load recent searches from sqflite ──
+  // ── Load recent searches from SharedPreferences ──
   Future<void> _loadRecentSearches() async {
-    // Recent searches to be loaded from SharedPreferences or Backend
+    final history = await SearchHistoryService().getRecentSearches();
     if (mounted) {
       setState(() {
-        _recentSearchesLive = ['Dashboard', 'Employees', 'Attendance', 'Projects'];
+        _recentSearches = history;
       });
     }
   }
 
   // ── Save search to history ──
   Future<void> _saveSearchHistory(String query) async {
-    if (query.trim().length < 2) return;
-    // History saving to be re-implemented with SharedPreferences or Backend
-  }
-
-  // ── Fuzzy match score (higher = better match) ──
-  // 0 = no match, >0 = match
-  int _fuzzyScore(String text, String query) {
-    final t = text.toLowerCase();
-    final q = query.toLowerCase();
-    if (t == q) return 100;
-    if (t.startsWith(q)) return 80;
-    if (t.contains(q)) return 60;
-    // Levenshtein distance ≤ 2 (typo tolerance)
-    if (q.length >= 3 && _levenshtein(t, q) <= 2) return 30;
-    return 0;
-  }
-
-  int _levenshtein(String s, String t) {
-    if (s == t) return 0;
-    if (s.isEmpty) return t.length;
-    if (t.isEmpty) return s.length;
-    final d = List.generate(
-      s.length + 1,
-      (i) => List.generate(t.length + 1, (j) => j == 0 ? i : (i == 0 ? j : 0)),
-    );
-    for (int i = 1; i <= s.length; i++) {
-      for (int j = 1; j <= t.length; j++) {
-        final cost = s[i - 1] == t[j - 1] ? 0 : 1;
-        d[i][j] = [
-          d[i - 1][j] + 1,
-          d[i][j - 1] + 1,
-          d[i - 1][j - 1] + cost,
-        ].reduce((a, b) => a < b ? a : b);
-      }
+    final updated = await SearchHistoryService().addSearch(query);
+    if (mounted) {
+      setState(() {
+        _recentSearches = updated;
+      });
     }
-    return d[s.length][t.length];
   }
 
-  // ── Debounced SQLite search ──
-  void _onSearchChanged(String q) {
-    _debounce?.cancel();
-    final trimmed = q.trim();
+  // ── Remove single search item ──
+  Future<void> _removeRecentSearch(String term) async {
+    if (mounted) {
+      setState(() {
+        _recentSearches = _recentSearches.where((s) => s != term).toList();
+      });
+    }
+    await SearchHistoryService().removeSearch(term);
+    if (mounted && !widget.searchFocusNode.hasFocus) {
+      widget.searchFocusNode.requestFocus();
+    }
+  }
 
-    // 2-character minimum — clear results immediately below threshold
-    if (trimmed.length < 2) {
-      if (mounted) setState(() => _sqLiteResults = []);
+  // ── Clear all search history ──
+  Future<void> _clearAllRecentSearches() async {
+    if (mounted) {
+      setState(() {
+        _recentSearches = [];
+      });
+    }
+    await SearchHistoryService().clearAllSearches();
+    if (mounted && !widget.searchFocusNode.hasFocus) {
+      widget.searchFocusNode.requestFocus();
+    }
+  }
+
+  // ── Hybrid Instant Local Search + Debounced Server Query ──
+  void _executeSearch(String q) {
+    final trimmed = q.trim();
+    if (trimmed.isEmpty) {
+      _debounce?.cancel();
+      if (mounted) {
+        setState(() {
+          _localResults = [];
+          _backendResults = [];
+          _isLoading = false;
+          _selectedIndex = -1;
+        });
+      }
       return;
     }
 
-    _debounce = Timer(const Duration(milliseconds: 300), () {
-      _fetchSQLiteResults(trimmed);
+    final user = ref.read(currentUserProvider).asData?.value;
+    final isAdmin = (user?.role ?? '').toUpperCase() == 'ADMIN';
+
+    // 1. Instant local search (0ms latency from Riverpod state)
+    final local = LocalOmnisearchEngine.search(
+      ref: ref,
+      query: trimmed,
+      isAdmin: isAdmin,
+    );
+
+    if (mounted) {
+      setState(() {
+        _localResults = local;
+        _isLoading = true;
+        _selectedIndex = -1;
+      });
+    }
+
+    // 2. Debounced query to backend (250ms) to enrich with deeper server database data
+    _debounce?.cancel();
+    final generation = ++_searchGeneration;
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      _fetchBackendResults(trimmed, isAdmin, generation);
     });
   }
 
-  Future<void> _fetchSQLiteResults(String q) async {
+  Future<void> _fetchBackendResults(
+      String q, bool isAdmin, int generation) async {
     if (!mounted) return;
-    final results = <Map<String, dynamic>>[];
 
     try {
-      // 1. Employees from dummy array (No SQLite anymore)
-      // Fallback: Dummy/Sample Employees list to ensure search always works even if DB users table is unpopulated
-      final dummyEmployees = [
-        {
-          'name': 'Aman Sharma',
-          'email': 'aman@office.com',
-          'position': 'Senior Developer',
-          'department': 'Engineering',
-        },
-        {
-          'name': 'Priya Singh',
-          'email': 'priya@office.com',
-          'position': 'UI/UX Designer',
-          'department': 'Design',
-        },
-        {
-          'name': 'Rohit Verma',
-          'email': 'rohit@office.com',
-          'position': 'Sales Manager',
-          'department': 'Sales',
-        },
-        {
-          'name': 'Neha Gupta',
-          'email': 'neha@office.com',
-          'position': 'HR Manager',
-          'department': 'HR',
-        },
-        {
-          'name': 'Vikram Patel',
-          'email': 'vikram@office.com',
-          'position': 'QA Engineer',
-          'department': 'Engineering',
-        },
-        {
-          'name': 'Anjali Mehta',
-          'email': 'anjali@office.com',
-          'position': 'Product Manager',
-          'department': 'Product',
-        },
-        {
-          'name': 'Rahul Sharma',
-          'email': 'rahul@office.com',
-          'position': 'Backend Developer',
-          'department': 'Engineering',
-        },
-      ];
+      final results = await SearchService().search(q, isAdmin: isAdmin);
 
-      for (final emp in dummyEmployees) {
-        final name = emp['name']!;
-        final pos = emp['position']!;
-        final email = emp['email']!;
-        // Check if not already added from DB
-        final alreadyAdded = results.any(
-          (r) => (r['title'] as String).toLowerCase() == name.toLowerCase(),
-        );
-        if (!alreadyAdded) {
-          final score = _fuzzyScore(name, q) > 0
-              ? _fuzzyScore(name, q)
-              : (_fuzzyScore(pos, q) > 0
-                    ? _fuzzyScore(pos, q)
-                    : _fuzzyScore(email, q));
-          if (score > 0) {
-            results.add({
-              'title': name,
-              'subtitle': 'Employee • $pos',
-              'icon': LucideIcons.user,
-              'route': '/admin/employees',
-              'category': 'EMPLOYEES',
-              'score': score,
-            });
-          }
-        }
+      // Stale response guard
+      if (!mounted || generation != _searchGeneration) return;
+
+      setState(() {
+        _backendResults = results;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (mounted && generation == _searchGeneration) {
+        setState(() {
+          _isLoading = false;
+        });
       }
-
-      // 2. Projects (Mocked/Disabled temporarily)
-      // 3. Leads (Mocked/Disabled temporarily)
-    } catch (_) {}
-
-    // Sort by fuzzy score descending
-    results.sort((a, b) => (b['score'] as int).compareTo(a['score'] as int));
-
-    if (mounted) setState(() => _sqLiteResults = results);
+    }
   }
 
-  bool get _hasFocus => widget.searchFocusNode.hasFocus;
-  bool get _isOpen => _hasFocus || widget.searchQuery.isNotEmpty;
+  bool get _isOpen => _isPopupOpen;
+
+  void _openSearch() {
+    if (!_isPopupOpen) {
+      if (mounted) {
+        setState(() {
+          _isPopupOpen = true;
+        });
+        _syncAnimations();
+      }
+    }
+    if (!widget.searchFocusNode.hasFocus) {
+      widget.searchFocusNode.requestFocus();
+    }
+  }
 
   // ── Keyboard Navigation Handler ──
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
@@ -377,48 +369,166 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
     return KeyEventResult.ignored;
   }
 
+  List<Map<String, dynamic>> _getVisibleQuickActions(bool isAdmin) {
+    return isAdmin ? _adminQuickActions : _employeeQuickActions;
+  }
+
   List<Map<String, dynamic>> _getFlattenedSelectableItems() {
     if (widget.searchQuery.isEmpty) {
-      return _quickActions
+      final user = ref.read(currentUserProvider).asData?.value;
+      final isAdmin = (user?.role ?? '').toUpperCase() == 'ADMIN';
+      return _getVisibleQuickActions(isAdmin)
           .map((a) => {'title': a['label'], 'route': a['route']})
           .toList();
     } else {
-      final q = widget.searchQuery.toLowerCase();
-      // Combine static page matches + SQLite results
+      final q = widget.searchQuery.toLowerCase().trim();
       final staticMatches = widget.searchItems.where((item) {
         final title = (item['title'] as String).toLowerCase();
-        final sub = (item['subtitle'] as String).toLowerCase();
-        return _fuzzyScore(title, q) > 0 || _fuzzyScore(sub, q) > 0;
+        final sub = (item['subtitle'] as String? ?? '').toLowerCase();
+        return title.contains(q) || sub.contains(q);
       }).toList();
-      return [...staticMatches, ..._sqLiteResults];
+
+      final combined = <Map<String, dynamic>>[...staticMatches];
+      final seenKeys = <String>{};
+
+      for (final item in [..._localResults, ..._backendResults]) {
+        final key = '${item['category']}_${item['title']}_${item['route']}';
+        if (!seenKeys.contains(key)) {
+          seenKeys.add(key);
+          combined.add(item);
+        }
+      }
+
+      return combined;
     }
   }
 
-  void _onSelectRoute(String route) {
+  Future<void> _onSelectRoute(String route) async {
+    if (widget.searchController.text.trim().isNotEmpty) {
+      _saveSearchHistory(widget.searchController.text.trim());
+    }
     _closeSearch();
-    context.go(route);
+
+    if (route.startsWith('employee_modal:')) {
+      final empId = route.replaceFirst('employee_modal:', '');
+      final employees = ref.read(employeesProvider);
+      final emp = employees.where((e) => e.id == empId).firstOrNull;
+
+      UserModel? fullUser;
+      if (empId.isNotEmpty) {
+        try {
+          fullUser = await ref.read(authServiceProvider).getUserDetails(empId);
+        } catch (_) {}
+      }
+
+      final String resolvedEmpId = (emp?.employeeId != null && emp!.employeeId.trim().isNotEmpty)
+          ? emp.employeeId.trim()
+          : (empId.toUpperCase().startsWith('EMP')
+              ? empId
+              : 'EMP-');
+
+      final fallbackUser = UserModel(
+        uid: empId,
+        employeeId: resolvedEmpId,
+        name: emp?.name ?? 'Teammate',
+        email: emp?.email ?? '',
+        phone: emp?.phone ?? '',
+        role: emp?.role ?? 'Employee',
+        department: emp?.department ?? '',
+        designation: emp?.designation ?? '',
+        joiningDate: emp?.joinDate.toIso8601String() ?? '',
+        dob: emp?.dob,
+        about: emp?.about,
+        profileImageUrl: emp?.profileImageUrl,
+        skills: emp?.skills ?? const [],
+        socialLinkedin: emp?.socialLinkedin,
+        socialGithub: emp?.socialGithub,
+        socialInstagram: emp?.socialInstagram,
+      );
+
+      final modalUser = (fullUser != null &&
+              fullUser.employeeId != null &&
+              fullUser.employeeId!.trim().isNotEmpty &&
+              fullUser.employeeId!.trim() != '—')
+          ? fullUser
+          : (fullUser != null
+              ? UserModel(
+                  uid: fullUser.uid,
+                  employeeId: resolvedEmpId,
+                  name: fullUser.name,
+                  email: fullUser.email,
+                  phone: fullUser.phone,
+                  role: fullUser.role,
+                  department: fullUser.department,
+                  designation: fullUser.designation,
+                  joiningDate: fullUser.joiningDate,
+                  dob: fullUser.dob,
+                  about: fullUser.about,
+                  education: fullUser.education,
+                  experience: fullUser.experience,
+                  profileImageUrl: fullUser.profileImageUrl,
+                  skills: fullUser.skills,
+                  socialLinkedin: fullUser.socialLinkedin,
+                  socialGithub: fullUser.socialGithub,
+                  socialInstagram: fullUser.socialInstagram,
+                  status: fullUser.status,
+                )
+              : fallbackUser);
+
+      if (mounted) {
+        showWorkspaceDialog(
+          context: context,
+          builder: (_) => EmployeeProfileModal(user: modalUser),
+        );
+      }
+      return;
+    }
+
+    // Role-safe navigation: if employee, never allow /admin routes
+    final user = ref.read(currentUserProvider).asData?.value;
+    final isAdmin = (user?.role ?? '').toUpperCase() == 'ADMIN';
+    if (!isAdmin && route.startsWith('/admin/')) {
+      return;
+    }
+
+    if (mounted) {
+      context.go(route);
+    }
   }
 
   void _closeSearch() {
-    widget.searchFocusNode.unfocus();
+    _debounce?.cancel();
+    _searchGeneration++;
+    if (_isPopupOpen) {
+      if (mounted) {
+        setState(() {
+          _isPopupOpen = false;
+          _selectedIndex = -1;
+          _localResults = [];
+          _backendResults = [];
+          _isLoading = false;
+        });
+        _syncAnimations();
+      }
+    }
+    if (widget.searchFocusNode.hasFocus) {
+      widget.searchFocusNode.unfocus();
+    }
     if (widget.searchQuery.isNotEmpty) {
       widget.onClear();
-    }
-    if (mounted) {
-      setState(() {
-        _selectedIndex = -1;
-      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final user = ref.watch(currentUserProvider).asData?.value;
+    final isAdmin = (user?.role ?? '').toUpperCase() == 'ADMIN';
 
     // Listen to global Ctrl+K focus trigger
     ref.listen<int>(heroSearchFocusTriggerProvider, (prev, next) {
       if (next > 0) {
-        widget.searchFocusNode.requestFocus();
+        _openSearch();
       }
     });
 
@@ -428,11 +538,10 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // ── Search Pill ──
+          // ── Search Pill (100% Unchanged Design) ──
           _buildSearchPill(context, isDark),
 
           // ── Inline Animated Command Palette Recommendation Panel ──
-          // Top-to-bottom opening & bottom-to-top closing with explicit 750ms animation controller
           AnimatedBuilder(
             animation: _panelController,
             builder: (context, child) {
@@ -467,22 +576,24 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
             child: SearchRecommendationPanel(
               width: _pillWidth,
               isDark: isDark,
-              isLoading: _isLoading,
+              isAdmin: isAdmin,
+              isLoading: _isLoading && _localResults.isEmpty,
               searchQuery: widget.searchQuery,
               searchItems: widget.searchItems,
               recentSearches: _recentSearches,
-              quickActions: _quickActions,
-              sqLiteResults: _sqLiteResults,
+              quickActions: _getVisibleQuickActions(isAdmin),
+              localResults: _localResults,
+              backendResults: _backendResults,
               selectedIndex: _selectedIndex,
-              onSelectRoute: (route) {
-                _saveSearchHistory(widget.searchController.text);
-                _onSelectRoute(route);
-              },
+              onSelectRoute: _onSelectRoute,
+              onClearSearch: _closeSearch,
               onSelectRecent: (term) {
                 widget.searchController.text = term;
                 widget.onChanged(term);
-                _onSearchChanged(term);
+                _executeSearch(term);
               },
+              onRemoveRecent: _removeRecentSearch,
+              onClearAllRecent: _clearAllRecentSearches,
             ),
           ),
         ],
@@ -490,191 +601,213 @@ class _QuickSearchBarState extends ConsumerState<QuickSearchBar>
     );
   }
 
-  bool _wasFocusedOnPointerDown = false;
-
   Widget _buildSearchPill(BuildContext context, bool isDark) {
     return Listener(
+      behavior: HitTestBehavior.translucent,
       onPointerDown: (_) {
-        _wasFocusedOnPointerDown = _hasFocus;
+        _wasOpenOnPointerDown = _isPopupOpen;
       },
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOutCubic,
-              width: _pillWidth,
-              height: 50,
-              decoration: BoxDecoration(
-                // Theme-aware search pill: Pure solid white (Colors.white) in light mode, dark navy glass in dark mode
-                color: isDark
-                    ? const Color(0xFF0F172A).withValues(
-                        alpha: _hasFocus ? 0.75 : (_isHovered ? 0.68 : 0.60),
-                      )
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: _hasFocus
-                      ? (isDark
+        onEnter: (_) {
+          if (mounted) setState(() => _isHovered = true);
+        },
+        onExit: (_) {
+          if (mounted) setState(() => _isHovered = false);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (_wasOpenOnPointerDown) {
+              if (widget.searchQuery.isEmpty) {
+                _closeSearch();
+              }
+            } else {
+              _openSearch();
+            }
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOutCubic,
+                width: _pillWidth,
+                height: 50,
+                decoration: BoxDecoration(
+                  // Theme-aware search pill: Pure solid white (Colors.white) in light mode, dark navy glass in dark mode
+                  color: isDark
+                      ? const Color(0xFF0F172A).withValues(
+                          alpha: _isOpen ? 0.75 : (_isHovered ? 0.68 : 0.60),
+                        )
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: _isOpen
+                        ? (isDark
                             ? Colors.white.withValues(alpha: 0.65)
                             : _accent)
-                      : (isDark
+                        : (isDark
                             ? Colors.white.withValues(alpha: 0.22)
                             : Colors.grey.withValues(alpha: 0.25)),
-                  width: _hasFocus ? 1.5 : 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: _hasFocus ? 0.16 : (_isHovered ? 0.12 : 0.08),
-                    ),
-                    blurRadius: _hasFocus ? 20 : (_isHovered ? 14 : 8),
-                    spreadRadius: _hasFocus ? 0 : -1,
-                    offset: const Offset(0, 4),
+                    width: _isOpen ? 1.5 : 1.0,
                   ),
-                  if (_hasFocus)
+                  boxShadow: [
                     BoxShadow(
-                      color: _accent.withValues(alpha: 0.25),
-                      blurRadius: 18,
-                      spreadRadius: -2,
-                      offset: const Offset(0, 2),
-                    ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  mainAxisSize: MainAxisSize.max,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // Search Icon with smooth color transition
-                    GestureDetector(
-                      onTap: () {
-                        if (_isOpen) {
-                          _closeSearch();
-                        } else {
-                          widget.searchFocusNode.requestFocus();
-                        }
-                      },
-                      child: Icon(
-                        LucideIcons.search,
-                        size: 18,
-                        color: _hasFocus
-                            ? _accent
-                            : (isDark
-                                  ? Colors.white70
-                                  : const Color(0xFF475569)),
+                      color: Colors.black.withValues(
+                        alpha: _isOpen ? 0.16 : (_isHovered ? 0.12 : 0.08),
                       ),
+                      blurRadius: _isOpen ? 20 : (_isHovered ? 14 : 8),
+                      spreadRadius: _isOpen ? 0 : -1,
+                      offset: const Offset(0, 4),
                     ),
-
-                    const SizedBox(width: 12),
-
-                    // TextField (Fills full vertical height of the search pill)
-                    Expanded(
-                      child: TextField(
-                        controller: widget.searchController,
-                        focusNode: widget.searchFocusNode,
-                        onChanged: (val) {
-                          widget.onChanged(val);
-                          _onSearchChanged(val);
-                        },
-                        scrollPadding: EdgeInsets.zero,
+                    if (_isOpen)
+                      BoxShadow(
+                        color: _accent.withValues(alpha: 0.25),
+                        blurRadius: 18,
+                        spreadRadius: -2,
+                        offset: const Offset(0, 2),
+                      ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.max,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Search Icon with smooth color transition
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
                         onTap: () {
-                          if (_wasFocusedOnPointerDown) {
+                          if (_isPopupOpen) {
                             _closeSearch();
+                          } else {
+                            _openSearch();
                           }
                         },
-                        style: TextStyle(
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF1E293B),
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.1,
+                        child: Icon(
+                          LucideIcons.search,
+                          size: 18,
+                          color: _isOpen
+                              ? _accent
+                              : (isDark
+                                  ? Colors.white70
+                                  : const Color(0xFF475569)),
                         ),
-                        cursorColor: isDark ? Colors.white : _accent,
-                        cursorWidth: 1.5,
-                        decoration: InputDecoration(
-                          filled: false,
-                          fillColor: Colors.transparent,
-                          hoverColor: Colors.transparent,
-                          focusColor: Colors.transparent,
-                          hintText: 'Search employees, leads, projects...',
-                          hintStyle: TextStyle(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.60)
-                                : const Color(0xFF64748B),
+                      ),
+
+                      const SizedBox(width: 12),
+
+                      // TextField (Fills full vertical height of the search pill)
+                      Expanded(
+                        child: TextField(
+                          controller: widget.searchController,
+                          focusNode: widget.searchFocusNode,
+                          onChanged: (val) {
+                            if (!_isPopupOpen) {
+                              setState(() => _isPopupOpen = true);
+                              _syncAnimations();
+                            }
+                            widget.onChanged(val);
+                            _executeSearch(val);
+                          },
+                          scrollPadding: EdgeInsets.zero,
+                          onTap: () {
+                            if (_wasOpenOnPointerDown) {
+                              if (widget.searchQuery.isEmpty) {
+                                _closeSearch();
+                              }
+                            } else {
+                              _openSearch();
+                            }
+                          },
+                          style: TextStyle(
+                            color:
+                                isDark ? Colors.white : const Color(0xFF1E293B),
                             fontSize: 14.5,
-                            fontWeight: FontWeight.w400,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.1,
                           ),
-                          border: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          isDense: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 14,
+                          cursorColor: isDark ? Colors.white : _accent,
+                          cursorWidth: 1.5,
+                          decoration: InputDecoration(
+                            filled: false,
+                            fillColor: Colors.transparent,
+                            hoverColor: Colors.transparent,
+                            focusColor: Colors.transparent,
+                            hintText: 'Search employees, leads, projects...',
+                            hintStyle: TextStyle(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.60)
+                                  : const Color(0xFF64748B),
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w400,
+                            ),
+                            border: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            isDense: false,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 14,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                      const SizedBox(width: 8),
 
-                    // Suffix Stack: Synchronized Ctrl+K FadeOut & Close Button FadeIn/ScaleIn
-                    SizedBox(
-                      height: 30,
-                      child: Stack(
-                        alignment: Alignment.centerRight,
-                        children: [
-                          // Ctrl + K Badge (Fades out on focus/query)
-                          FadeTransition(
-                            opacity: _chipFadeAnim,
-                            child: const KeyboardShortcutChip(
-                              label: 'Ctrl + K',
-                            ),
-                          ),
-
-                          // Close (X) Button (Fades & Scales in on focus/query)
-                          FadeTransition(
-                            opacity: _closeScaleFadeAnim,
-                            child: ScaleTransition(
-                              scale: _closeScaleFadeAnim,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'ESC',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark
-                                          ? Colors.white54
-                                          : const Color(0xFF94A3B8),
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _CloseButton(onTap: _closeSearch),
-                                ],
+                      // Suffix Stack: Synchronized Ctrl+K FadeOut & Close Button FadeIn/ScaleIn
+                      SizedBox(
+                        height: 30,
+                        child: Stack(
+                          alignment: Alignment.centerRight,
+                          children: [
+                            // Ctrl + K Badge (Fades out on focus/query)
+                            FadeTransition(
+                              opacity: _chipFadeAnim,
+                              child: const KeyboardShortcutChip(
+                                label: 'Ctrl + K',
                               ),
                             ),
-                          ),
-                        ],
+
+                            // Close (X) Button (Fades & Scales in on focus/query)
+                            FadeTransition(
+                              opacity: _closeScaleFadeAnim,
+                              child: ScaleTransition(
+                                scale: _closeScaleFadeAnim,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'ESC',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark
+                                            ? Colors.white54
+                                            : const Color(0xFF94A3B8),
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _CloseButton(onTap: _closeSearch),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    );
-  }
+    );  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -739,8 +872,12 @@ class _CloseButtonState extends State<_CloseButton> {
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        if (mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted) setState(() => _isHovered = false);
+      },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
@@ -750,11 +887,11 @@ class _CloseButtonState extends State<_CloseButton> {
           decoration: BoxDecoration(
             color: _isHovered
                 ? (isDark
-                      ? Colors.white.withValues(alpha: 0.20)
-                      : Colors.black.withValues(alpha: 0.12))
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : Colors.black.withValues(alpha: 0.12))
                 : (isDark
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : Colors.black.withValues(alpha: 0.06)),
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.black.withValues(alpha: 0.06)),
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -777,41 +914,50 @@ class _CloseButtonState extends State<_CloseButton> {
 class SearchRecommendationPanel extends StatelessWidget {
   final double width;
   final bool isDark;
+  final bool isAdmin;
   final bool isLoading;
   final String searchQuery;
   final List<Map<String, dynamic>> searchItems;
   final List<String> recentSearches;
   final List<Map<String, dynamic>> quickActions;
-  final List<Map<String, dynamic>> sqLiteResults;
+  final List<Map<String, dynamic>> localResults;
+  final List<Map<String, dynamic>> backendResults;
   final int selectedIndex;
   final ValueChanged<String> onSelectRoute;
+  final VoidCallback onClearSearch;
   final ValueChanged<String> onSelectRecent;
+  final ValueChanged<String> onRemoveRecent;
+  final VoidCallback onClearAllRecent;
 
   const SearchRecommendationPanel({
     super.key,
     required this.width,
     required this.isDark,
+    required this.isAdmin,
     required this.isLoading,
     required this.searchQuery,
     required this.searchItems,
     required this.recentSearches,
     required this.quickActions,
-    required this.sqLiteResults,
+    required this.localResults,
+    required this.backendResults,
     required this.selectedIndex,
     required this.onSelectRoute,
+    required this.onClearSearch,
     required this.onSelectRecent,
+    required this.onRemoveRecent,
+    required this.onClearAllRecent,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: width,
-      constraints: const BoxConstraints(maxHeight: 380),
+      constraints: const BoxConstraints(maxHeight: 400),
       decoration: BoxDecoration(
-        // Theme-aware translucent glass effect: white 85% in light mode, navy 75% in dark mode
         color: isDark
-            ? const Color(0xFF0F172A).withValues(alpha: 0.75)
-            : Colors.white.withValues(alpha: 0.85),
+            ? const Color(0xFF0F172A).withValues(alpha: 0.80)
+            : Colors.white.withValues(alpha: 0.90),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isDark
@@ -820,7 +966,7 @@ class SearchRecommendationPanel extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.10),
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.12),
             blurRadius: 24,
             spreadRadius: -2,
             offset: const Offset(0, 8),
@@ -834,8 +980,8 @@ class SearchRecommendationPanel extends StatelessWidget {
           child: isLoading
               ? const SearchLoadingSkeleton()
               : searchQuery.isEmpty
-              ? _buildDefaultState()
-              : _buildLiveResultsState(context),
+                  ? _buildDefaultState()
+                  : _buildLiveResultsState(context),
         ),
       ),
     );
@@ -848,24 +994,28 @@ class SearchRecommendationPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Recent Searches Section
+          // Recent Searches Section with Clear All
           RecentSearchSection(
             isDark: isDark,
             recentItems: recentSearches,
             onSelect: onSelectRecent,
+            onRemove: onRemoveRecent,
+            onClearAll: onClearAllRecent,
           ),
 
-          const SizedBox(height: 16),
-          Divider(
-            height: 1,
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : const Color(0xFFF1F5F9),
-          ),
-          const SizedBox(height: 16),
+          if (recentSearches.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Divider(
+              height: 1,
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFF1F5F9),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Quick Actions Section
-          QuickActionsSection(
+          _QuickActionsSection(
             isDark: isDark,
             actions: quickActions,
             selectedIndex: selectedIndex,
@@ -879,34 +1029,56 @@ class SearchRecommendationPanel extends StatelessWidget {
   // ── 2. Live Results State (Grouped Results or Empty State) ──
   Widget _buildLiveResultsState(BuildContext context) {
     final query = searchQuery.toLowerCase().trim();
+    final tokens =
+        query.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
 
-    // Combine static page results + SQLite dynamic results
+    // Grouping
     final Map<String, List<Map<String, dynamic>>> grouped = {};
 
-    // Static navigation pages (fuzzy matched)
+    // Static Navigation Pages
     for (final item in searchItems) {
       final title = (item['title'] as String).toLowerCase();
-      final sub = item.containsKey('subtitle')
-          ? (item['subtitle'] as String).toLowerCase()
-          : '';
-      final score = _fuzzyScoreStatic(title, sub, query);
-      if (score > 0) {
+      final sub = (item['subtitle'] as String? ?? '').toLowerCase();
+      bool matches = tokens.isNotEmpty &&
+          tokens.every((t) => title.contains(t) || sub.contains(t));
+      if (matches) {
         grouped.putIfAbsent('PAGES', () => []).add(item);
       }
     }
 
-    // SQLite dynamic results (already grouped by category)
-    for (final item in sqLiteResults) {
-      final cat = item['category'] as String? ?? 'RESULTS';
-      grouped.putIfAbsent(cat, () => []).add(item);
+    // Merge Local results + Backend results with deduplication
+    final seen = <String>{};
+    for (final item in [...localResults, ...backendResults]) {
+      final key = '${item['category']}_${item['title']}_${item['route']}';
+      if (!seen.contains(key)) {
+        seen.add(key);
+        final cat = item['category'] as String? ?? 'RESULTS';
+        grouped.putIfAbsent(cat, () => []).add(item);
+      }
     }
 
     if (grouped.isEmpty) {
-      return SearchEmptyState(query: searchQuery, isDark: isDark);
+      return SearchEmptyState(
+        query: searchQuery,
+        isDark: isDark,
+        onClear: onClearSearch,
+      );
     }
 
-    // Preferred category order
-    const order = ['EMPLOYEES', 'PROJECTS', 'LEADS', 'PAGES', 'RESULTS'];
+    // Preferred category display order
+    const order = [
+      'PAGES',
+      'EMPLOYEES',
+      'PROJECTS',
+      'LEADS',
+      'TASKS',
+      'PAYMENTS & CLIENTS',
+      'LEAVES',
+      'DOCUMENTS & FILES',
+      'NOTIFICATIONS',
+      'RESULTS',
+    ];
+
     final sortedEntries = grouped.entries.toList()
       ..sort((a, b) {
         final ai = order.indexOf(a.key);
@@ -921,21 +1093,23 @@ class SearchRecommendationPanel extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       children: sortedEntries.map((entry) {
         final groupTitle = entry.key;
-        final items = entry.value;
+        final allCategoryItems = entry.value;
+        // Limit items per category to top 4 for neat, compact layout
+        final items = allCategoryItems.take(4).toList();
 
         return SearchResultGroup(
-          title: groupTitle,
+          title: '$groupTitle (${allCategoryItems.length})',
           isDark: isDark,
           children: items.map((item) {
             final itemIndex = currentIndexTracker++;
             final isSelected = itemIndex == selectedIndex;
 
             return SearchResultTile(
-              icon: item['icon'] as IconData,
+              icon: item['icon'] as IconData? ?? LucideIcons.chevronRight,
               title: item['title'] as String,
-              subtitle: item.containsKey('subtitle')
-                  ? item['subtitle'] as String
-                  : '',
+              subtitle: item['subtitle'] as String? ?? '',
+              category: item['category'] as String?,
+              query: query,
               isSelected: isSelected,
               isDark: isDark,
               onTap: () => onSelectRoute(item['route'] as String),
@@ -945,53 +1119,93 @@ class SearchRecommendationPanel extends StatelessWidget {
       }).toList(),
     );
   }
-
-  // Static fuzzy scorer for SearchRecommendationPanel (stateless context)
-  static int _fuzzyScoreStatic(String title, String sub, String query) {
-    if (title == query) return 100;
-    if (title.startsWith(query)) return 80;
-    if (title.contains(query)) return 60;
-    if (sub.contains(query)) return 40;
-    return 0;
-  }
 }
 
 // ─────────────────────────────────────────────────────────────
-// Recent Search Section
+// Recent Search Section (With Clear All + Individual Remove)
 // ─────────────────────────────────────────────────────────────
 
 class RecentSearchSection extends StatelessWidget {
   final bool isDark;
   final List<String> recentItems;
   final ValueChanged<String> onSelect;
+  final ValueChanged<String> onRemove;
+  final VoidCallback onClearAll;
 
   const RecentSearchSection({
     super.key,
     required this.isDark,
     required this.recentItems,
     required this.onSelect,
+    required this.onRemove,
+    required this.onClearAll,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    if (recentItems.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
           children: [
             Icon(
               LucideIcons.history,
               size: 13,
               color: isDark ? Colors.white54 : const Color(0xFF64748B),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Text(
-              'RECENT SEARCHES',
+              'No recent searches. Try searching for projects, employees, or leads.',
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+                fontSize: 12,
                 color: isDark ? Colors.white54 : const Color(0xFF64748B),
-                letterSpacing: 0.8,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.history,
+                  size: 13,
+                  color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'RECENT SEARCHES',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ],
+            ),
+            // Clear All Button
+            GestureDetector(
+              onTap: onClearAll,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Text(
+                  'Clear all',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFF818CF8)
+                        : const Color(0xFF4F46E5),
+                  ),
+                ),
               ),
             ),
           ],
@@ -1005,6 +1219,7 @@ class RecentSearchSection extends StatelessWidget {
               label: term,
               isDark: isDark,
               onTap: () => onSelect(term),
+              onRemove: () => onRemove(term),
             );
           }).toList(),
         ),
@@ -1017,11 +1232,13 @@ class _RecentChip extends StatefulWidget {
   final String label;
   final bool isDark;
   final VoidCallback onTap;
+  final VoidCallback onRemove;
 
   const _RecentChip({
     required this.label,
     required this.isDark,
     required this.onTap,
+    required this.onRemove,
   });
 
   @override
@@ -1035,26 +1252,30 @@ class _RecentChipState extends State<_RecentChip> {
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        if (mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted) setState(() => _isHovered = false);
+      },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.only(left: 10, right: 6, top: 4, bottom: 4),
           decoration: BoxDecoration(
             color: _isHovered
                 ? const Color(0xFF4F46E5).withValues(alpha: 0.12)
                 : (widget.isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : const Color(0xFFF1F5F9)),
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : const Color(0xFFF1F5F9)),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: _isHovered
                   ? const Color(0xFF4F46E5).withValues(alpha: 0.40)
                   : (widget.isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : const Color(0xFFE2E8F0)),
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE2E8F0)),
             ),
           ),
           child: Row(
@@ -1062,14 +1283,14 @@ class _RecentChipState extends State<_RecentChip> {
             children: [
               Icon(
                 LucideIcons.arrowUpLeft,
-                size: 12,
+                size: 11,
                 color: _isHovered
                     ? const Color(0xFF4F46E5)
                     : (widget.isDark
-                          ? Colors.white60
-                          : const Color(0xFF64748B)),
+                        ? Colors.white60
+                        : const Color(0xFF64748B)),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Text(
                 widget.label,
                 style: TextStyle(
@@ -1078,8 +1299,30 @@ class _RecentChipState extends State<_RecentChip> {
                   color: _isHovered
                       ? const Color(0xFF4F46E5)
                       : (widget.isDark
-                            ? Colors.white
-                            : const Color(0xFF1E293B)),
+                          ? Colors.white
+                          : const Color(0xFF1E293B)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              // Remove Single Search Item
+              GestureDetector(
+                onTap: widget.onRemove,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: widget.isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.black.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      LucideIcons.x,
+                      size: 10,
+                      color: widget.isDark ? Colors.white70 : Colors.black54,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1094,14 +1337,13 @@ class _RecentChipState extends State<_RecentChip> {
 // Quick Actions Section
 // ─────────────────────────────────────────────────────────────
 
-class QuickActionsSection extends StatelessWidget {
+class _QuickActionsSection extends StatelessWidget {
   final bool isDark;
   final List<Map<String, dynamic>> actions;
   final int selectedIndex;
   final ValueChanged<String> onSelectAction;
 
-  const QuickActionsSection({
-    super.key,
+  const _QuickActionsSection({
     required this.isDark,
     required this.actions,
     required this.selectedIndex,
@@ -1122,7 +1364,7 @@ class QuickActionsSection extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Text(
-              'QUICK ACTIONS',
+              'QUICK SHORTCUTS',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
@@ -1141,7 +1383,7 @@ class QuickActionsSection extends StatelessWidget {
           return SearchResultTile(
             icon: action['icon'] as IconData,
             title: action['label'] as String,
-            subtitle: 'Quick Navigation',
+            subtitle: 'Quick navigation shortcut',
             isSelected: isSelected,
             isDark: isDark,
             onTap: () => onSelectAction(action['route'] as String),
@@ -1174,32 +1416,34 @@ class SearchResultGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 8, top: 8, bottom: 4),
+          padding: const EdgeInsets.only(left: 8, top: 10, bottom: 4),
           child: Text(
             title,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+              color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
               letterSpacing: 0.8,
             ),
           ),
         ),
         ...children,
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
       ],
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────
-// Search Result Tile
+// Search Result Tile with Matched Text Highlighting
 // ─────────────────────────────────────────────────────────────
 
 class SearchResultTile extends StatefulWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+  final String? category;
+  final String query;
   final bool isSelected;
   final bool isDark;
   final VoidCallback onTap;
@@ -1209,6 +1453,8 @@ class SearchResultTile extends StatefulWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.category,
+    this.query = '',
     required this.isSelected,
     required this.isDark,
     required this.onTap,
@@ -1223,70 +1469,179 @@ class _SearchResultTileState extends State<SearchResultTile> {
 
   static const Color _accent = Color(0xFF4F46E5);
 
+  Widget _buildHighlightedText({
+    required String text,
+    required TextStyle baseStyle,
+    required TextStyle highlightStyle,
+  }) {
+    if (widget.query.isEmpty) {
+      return Text(text,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: baseStyle);
+    }
+
+    final queryLower = widget.query.toLowerCase().trim();
+    final tokens =
+        queryLower.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+    if (tokens.isEmpty) {
+      return Text(text,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: baseStyle);
+    }
+
+    // Split text into spans based on query matches
+    final spans = <TextSpan>[];
+    String remaining = text;
+
+    while (remaining.isNotEmpty) {
+      int firstMatchIndex = -1;
+      int matchLength = 0;
+
+      for (final token in tokens) {
+        final idx = remaining.toLowerCase().indexOf(token);
+        if (idx != -1 && (firstMatchIndex == -1 || idx < firstMatchIndex)) {
+          firstMatchIndex = idx;
+          matchLength = token.length;
+        }
+      }
+
+      if (firstMatchIndex == -1) {
+        spans.add(TextSpan(text: remaining, style: baseStyle));
+        break;
+      }
+
+      if (firstMatchIndex > 0) {
+        spans.add(TextSpan(
+          text: remaining.substring(0, firstMatchIndex),
+          style: baseStyle,
+        ));
+      }
+
+      spans.add(TextSpan(
+        text: remaining.substring(
+            firstMatchIndex, firstMatchIndex + matchLength),
+        style: highlightStyle,
+      ));
+
+      remaining = remaining.substring(firstMatchIndex + matchLength);
+    }
+
+    return RichText(
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(children: spans),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = widget.isSelected || _isHovered;
 
+    final titleBaseStyle = TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize: 13,
+      color: widget.isDark ? Colors.white : const Color(0xFF1E293B),
+    );
+
+    final titleHighlightStyle = TextStyle(
+      fontWeight: FontWeight.w700,
+      fontSize: 13,
+      color: widget.isDark ? const Color(0xFF818CF8) : _accent,
+    );
+
+    final subBaseStyle = TextStyle(
+      fontSize: 11,
+      color: widget.isDark ? Colors.white54 : const Color(0xFF64748B),
+    );
+
+    final subHighlightStyle = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      color: widget.isDark ? const Color(0xFF818CF8) : _accent,
+    );
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) {
+        if (mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (mounted) setState(() => _isHovered = false);
+      },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: const Duration(milliseconds: 140),
           margin: const EdgeInsets.symmetric(vertical: 2),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: active
-                ? _accent.withValues(alpha: 0.08)
-                : Colors.transparent,
+            color: active ? _accent.withValues(alpha: 0.08) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            border: Border(
-              left: BorderSide(
-                color: active ? _accent : Colors.transparent,
-                width: 3,
-              ),
+            border: Border.all(
+              color:
+                  active ? _accent.withValues(alpha: 0.35) : Colors.transparent,
+              width: 1,
             ),
           ),
           child: Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: _accent.withValues(alpha: active ? 0.18 : 0.10),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(widget.icon, color: _accent, size: 15),
+                child: Icon(widget.icon, color: _accent, size: 16),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                        color: widget.isDark
-                            ? Colors.white
-                            : const Color(0xFF1E293B),
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: _buildHighlightedText(
+                            text: widget.title,
+                            baseStyle: titleBaseStyle,
+                            highlightStyle: titleHighlightStyle,
+                          ),
+                        ),
+                        if (widget.category != null &&
+                            widget.category != 'PAGES') ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _accent.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              widget.category!,
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: _accent,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    Text(
-                      widget.subtitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: widget.isDark
-                            ? Colors.white54
-                            : const Color(0xFF64748B),
-                      ),
+                    const SizedBox(height: 2),
+                    _buildHighlightedText(
+                      text: widget.subtitle,
+                      baseStyle: subBaseStyle,
+                      highlightStyle: subHighlightStyle,
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Icon(
                 LucideIcons.arrowRight,
                 size: 14,
@@ -1303,37 +1658,39 @@ class _SearchResultTileState extends State<SearchResultTile> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Search Empty State
+// Search Empty State (With Helpful Guidance and Clear Action)
 // ─────────────────────────────────────────────────────────────
 
 class SearchEmptyState extends StatelessWidget {
   final String query;
   final bool isDark;
+  final VoidCallback onClear;
 
   const SearchEmptyState({
     super.key,
     required this.query,
     required this.isDark,
+    required this.onClear,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 48,
-              height: 48,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: const Color(0xFF4F46E5).withValues(alpha: 0.10),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 LucideIcons.searchX,
-                size: 22,
+                size: 20,
                 color: Color(0xFF4F46E5),
               ),
             ),
@@ -1348,11 +1705,28 @@ class SearchEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Try searching for another keyword or page.',
+              'Try searching by Name, Phone, Project Code, or Status.',
               style: TextStyle(
                 fontSize: 12,
                 color: isDark ? Colors.white54 : const Color(0xFF64748B),
               ),
+            ),
+            const SizedBox(height: 14),
+            TextButton.icon(
+              onPressed: onClear,
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF4F46E5),
+                backgroundColor:
+                    const Color(0xFF4F46E5).withValues(alpha: 0.08),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              icon: const Icon(LucideIcons.x, size: 14),
+              label: const Text('Clear Search',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
             ),
           ],
         ),

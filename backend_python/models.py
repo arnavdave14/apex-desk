@@ -1,5 +1,7 @@
 # pyrefly: ignore [missing-import]
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, UniqueConstraint, ForeignKey, Text, Index
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, Float, UniqueConstraint, ForeignKey, Text, Index
+# pyrefly: ignore [missing-import]
+from sqlalchemy.orm import validates
 # pyrefly: ignore [missing-import]
 from sqlalchemy.sql import func
 from database import Base
@@ -40,6 +42,8 @@ class User(Base):
     social_linkedin = Column(String, nullable=True)
     social_github = Column(String, nullable=True)
     social_instagram = Column(String, nullable=True)
+    shift_type = Column(String, default="FULL_TIME")  # FULL_TIME, PART_TIME, CUSTOM
+    target_hours = Column(Float, default=8.0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -79,6 +83,11 @@ class AttendanceLog(Base):
     was_holiday = Column(Boolean, default=False, nullable=True)
     status = Column(String, default="WORKING")
     source = Column(String, default="APP")
+    work_mode = Column(String, default="OFFICE")  # OFFICE, WFH
+    work_summary = Column(String, nullable=True)
+    wfh_status = Column(String, default="APPROVED")  # PENDING, APPROVED, REJECTED
+    target_hours = Column(Float, default=8.0)
+    is_auto_clocked_out = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -121,6 +130,13 @@ class OfficeSetting(Base):
     office_address = Column(String, nullable=True)
     gstin_tax_id = Column(String, nullable=True)
     default_currency = Column(String, nullable=True, default="INR ₹")
+    
+    # Office Network & Wi-Fi Geofence
+    office_wifi_ssid = Column(String, nullable=True)
+    office_wifi_bssid = Column(String, nullable=True)
+    office_ip_range = Column(String, nullable=True)
+    allow_wfh = Column(Boolean, nullable=False, default=True)
+    require_wfh_approval = Column(Boolean, nullable=False, default=False)
 
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
@@ -139,6 +155,7 @@ class AttendanceBreak(Base):
     start_time = Column(DateTime(timezone=True), nullable=False)
     end_time = Column(DateTime(timezone=True), nullable=True)
     duration_minutes = Column(Integer, nullable=True)
+    break_type = Column(String, default="GENERAL")  # LUNCH, TEA, GENERAL
 
 class AttendanceCorrection(Base):
     __tablename__ = "attendance_corrections"
@@ -202,6 +219,11 @@ class Task(Base):
     due_date = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+    created_by = Column(String, nullable=True) # employee_id who created this task
+    task_date = Column(Date, nullable=True, index=True) # Intended work date (YYYY-MM-DD)
+    assigned_at = Column(DateTime(timezone=True), nullable=True) # Timestamp when assigned/reassigned
+    completed_at = Column(DateTime(timezone=True), nullable=True) # Timestamp of latest completion
+    is_deleted = Column(Boolean, default=False, nullable=False) # Soft-delete flag
 
 
 class Inquiry(Base):
@@ -236,6 +258,12 @@ class Inquiry(Base):
     is_visible_to_employee = Column(Boolean, default=True)
     created_by = Column(String, nullable=True)
     archived_at = Column(DateTime(timezone=True), nullable=True)
+    conversion_status = Column(String, nullable=True)  # PENDING, APPROVED, REJECTED
+    conversion_notes = Column(Text, nullable=True)
+    conversion_requested_by = Column(String, nullable=True)
+    conversion_requested_at = Column(DateTime(timezone=True), nullable=True)
+    conversion_rejection_reason = Column(Text, nullable=True)
+    quoted_budget = Column(Float, nullable=True, default=0.0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -433,6 +461,7 @@ class Announcement(Base):
     description = Column(String, nullable=True)
     priority = Column(String, default="NORMAL")
     published_date = Column(DateTime, nullable=False, server_default=func.now())
+    expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class UserSocialProfile(Base):
@@ -464,12 +493,17 @@ class ProjectMessage(Base):
     reply_to_sender = Column(String, nullable=True)
     is_edited = Column(Boolean, default=False, nullable=False)
     is_deleted = Column(Boolean, default=False, nullable=False)
+    is_pinned = Column(Boolean, default=False, nullable=False)
+    pinned_at = Column(DateTime(timezone=True), nullable=True)
+    pinned_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    pinned_by_name = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
     __table_args__ = (
         Index('ix_project_messages_proj_created', 'project_id', 'created_at'),
         Index('ix_project_messages_proj_id', 'project_id', 'id'),
+        Index('ix_project_messages_proj_pinned', 'project_id', 'is_pinned'),
     )
 
 class ProjectChatRead(Base):
@@ -485,21 +519,36 @@ class ProjectChatRead(Base):
         UniqueConstraint('project_id', 'user_id', name='uq_project_user_read'),
     )
 
+class ProjectMessageReaction(Base):
+    __tablename__ = "project_message_reactions"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    message_id = Column(Integer, ForeignKey("project_messages.id", ondelete="CASCADE"), index=True, nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_name = Column(String, nullable=False)
+    employee_id = Column(String, nullable=True)
+    reaction = Column(String(16), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('message_id', 'user_id', 'reaction', name='uq_message_user_reaction'),
+        Index('ix_proj_msg_reaction_msg', 'message_id'),
+        Index('ix_proj_msg_reaction_proj', 'project_id'),
+    )
+
 # =============================================================
 # Document Management System (AI-Powered DMS)
 # =============================================================
 # Dialect-aware JSON type:
 # - PostgreSQL → JSONB (binary JSON, faster querying)
 # - SQLite → JSON (standard text-based JSON)
-import os as _os
-_db_url = _os.getenv("DATABASE_URL", "sqlite")
-if _db_url.startswith("postgresql"):
-    try:
-        from sqlalchemy.dialects.postgresql import JSONB
-    except ImportError:
-        from sqlalchemy import JSON as JSONB
-else:
-    from sqlalchemy import JSON as JSONB
+from sqlalchemy import JSON
+try:
+    from sqlalchemy.dialects.postgresql import JSONB
+    PortableJSON = JSON().with_variant(JSONB, "postgresql")
+except ImportError:
+    PortableJSON = JSON
 
 
 class DocumentType(Base):
@@ -546,9 +595,12 @@ class ProjectDocument(Base):
     file_size_bytes = Column(Integer, nullable=False, default=0)
     mime_type = Column(String, nullable=False)
     thumbnail_path = Column(String, nullable=True)
-    extracted_data = Column(JSONB, nullable=True, default=dict)
+    extracted_data = Column(PortableJSON, nullable=True, default=dict)
     raw_ocr_text = Column(Text, nullable=True)
-    status = Column(String, nullable=False, default="Processing")  # Processing, Completed, Failed
+    document_date = Column(Date, nullable=True)
+    expiry_date = Column(Date, nullable=True)
+    status = Column(String, nullable=False, default="Processing")  # Processing, Completed, Needs Review, Failed
+    is_pending = Column(Boolean, nullable=False, default=False, server_default='0')
     error_message = Column(Text, nullable=True)
     uploaded_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     uploaded_by_name = Column(String, nullable=False, default="Admin")
@@ -557,7 +609,17 @@ class ProjectDocument(Base):
 
     __table_args__ = (
         Index('ix_project_documents_created_at', 'created_at'),
+        Index('ix_project_documents_document_date', 'document_date'),
+        Index('ix_project_documents_expiry_date', 'expiry_date'),
+        Index('ix_project_documents_doc_type_id', 'document_type_id'),
+        Index('ix_project_documents_status', 'status'),
+        Index('ix_project_documents_is_pending', 'is_pending'),
     )
+
+    @validates("document_date", "expiry_date")
+    def validate_date_fields(self, key, value):
+        from services.canonical_date_resolver import to_python_date
+        return to_python_date(value)
 
 class Party(Base):
     __tablename__ = "parties"
@@ -565,6 +627,10 @@ class Party(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     name = Column(String, index=True, nullable=False)
     phone = Column(String, nullable=True)
+    company_name = Column(String, nullable=True)
+    email = Column(String, nullable=True)
+    party_type = Column(String, default="CUSTOMER")  # "CUSTOMER" or "SUPPLIER"
+    project_id = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
@@ -578,8 +644,32 @@ class LedgerTransaction(Base):
     description = Column(String, nullable=True)
     attachment_url = Column(String, nullable=True)
     transaction_date = Column(DateTime(timezone=True), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    invoice_reference = Column(String, nullable=True, index=True)
+    payment_mode = Column(String, nullable=True)  # 'Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Card'
+    reference_no = Column(String, nullable=True, index=True)  # UTR / Reference ID
+    created_by_id = Column(Integer, nullable=True)
+    created_by_name = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+class DocumentFollowup(Base):
+    __tablename__ = "document_followups"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    document_id = Column(Integer, ForeignKey("project_documents.id", ondelete="CASCADE"), index=True, nullable=False)
+    client_response = Column(Text, nullable=False)
+    followup_date = Column(DateTime(timezone=True), nullable=False)
+    created_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by_name = Column(String, nullable=False, default="Admin")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+    __table_args__ = (
+        Index('ix_document_followups_doc_id', 'document_id'),
+        Index('ix_document_followups_date', 'followup_date'),
+    )
+
 
 
 

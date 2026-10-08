@@ -9,6 +9,9 @@ class PremiumDataTable extends StatefulWidget {
   final List<int>? columnFlexes;
   final double minWidth;
   final int fixedLeftColumns;
+  final double horizontalMargin;
+  final double columnSpacing;
+  final ScrollController? horizontalScrollController;
 
   const PremiumDataTable({
     super.key,
@@ -18,6 +21,9 @@ class PremiumDataTable extends StatefulWidget {
     this.columnFlexes,
     this.minWidth = 600.0,
     this.fixedLeftColumns = 1,
+    this.horizontalMargin = 24.0,
+    this.columnSpacing = 24.0,
+    this.horizontalScrollController,
   });
 
   @override
@@ -26,17 +32,31 @@ class PremiumDataTable extends StatefulWidget {
 
 class _PremiumDataTableState extends State<PremiumDataTable> {
   final ScrollController _verticalController = ScrollController();
-  final ScrollController _horizontalController = ScrollController();
+  late final ScrollController _horizontalController =
+      widget.horizontalScrollController ?? ScrollController();
 
   @override
   void dispose() {
     _verticalController.dispose();
-    _horizontalController.dispose();
+    if (widget.horizontalScrollController == null) {
+      _horizontalController.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    double totalFixed = 0;
+    for (final col in widget.columns) {
+      if (col is DataColumn2 && col.fixedWidth != null) {
+        totalFixed += col.fixedWidth!;
+      }
+    }
+    final spacingNeeded = (widget.horizontalMargin * 2) +
+        (widget.columnSpacing * (widget.columns.isNotEmpty ? widget.columns.length - 1 : 0));
+    final calculatedMin = totalFixed + spacingNeeded + 32.0;
+    final effectiveMinWidth = widget.minWidth > calculatedMin ? widget.minWidth : calculatedMin;
+
     return Container(
       width: double.infinity,
       height: double.infinity,
@@ -99,17 +119,24 @@ class _PremiumDataTableState extends State<PremiumDataTable> {
                 fontSize: 14,
                 color: widget.isDark ? Colors.white : Colors.black87,
               ),
-              horizontalMargin: 24,
-              columnSpacing: 24,
+              horizontalMargin: widget.horizontalMargin,
+              columnSpacing: widget.columnSpacing,
             ),
           ),
           child: DataTable2(
             showCheckboxColumn: false,
             columns: widget.columns,
             rows: widget.rows,
-            minWidth: widget.minWidth,
+            minWidth: effectiveMinWidth,
             fixedLeftColumns: widget.fixedLeftColumns,
+            fixedColumnsColor:
+                widget.isDark ? const Color(0xFF1E293B) : Colors.white,
+            fixedCornerColor:
+                widget.isDark ? const Color(0xFF1E293B) : Colors.white,
+            horizontalMargin: widget.horizontalMargin,
+            columnSpacing: widget.columnSpacing,
             scrollController: _verticalController,
+            horizontalScrollController: _horizontalController,
           ),
         ),
       ),

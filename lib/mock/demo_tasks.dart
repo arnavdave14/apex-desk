@@ -233,7 +233,7 @@ class DemoTasksData {
     final now = DateTime.now();
     return [
       TodayTask(
-        id: 'tt_1',
+        id: 1,
         title: 'Review Biometric Hardware Driver Pull Request',
         description: 'Check ZKTeco packet parsing logic and latency benchmarks.',
         priority: 'High',
@@ -249,7 +249,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_2',
+        id: 2,
         title: 'Approve Pending Leave Requests for Engineering Team',
         description: 'Verify casual leave allowances for Priya Verma & Mayank Chouhan.',
         priority: 'Medium',
@@ -265,7 +265,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_3',
+        id: 3,
         title: 'Sign-off GST Invoicing PDF & QR Code Verification',
         description: 'Verify IRN tax invoice QR readability on test mobile devices.',
         priority: 'High',
@@ -281,7 +281,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_4',
+        id: 4,
         title: 'Client Demo Preparation with ApexDesk Suite Dataset',
         description: 'Run through all Admin and Employee workflows for today demonstration.',
         priority: 'High',
@@ -297,7 +297,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_5',
+        id: 5,
         title: 'Review Monthly Attendance CSV Export Report',
         description: 'Audit 30-day punctuality and biometric punch timestamps.',
         priority: 'Medium',
@@ -313,7 +313,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_6',
+        id: 6,
         title: 'Verify Offline SQLite Cache Persistence Across Restarts',
         description: 'Test cold launch without network connection and ensure all providers load gracefully.',
         priority: 'High',
@@ -329,7 +329,7 @@ class DemoTasksData {
         updatedAt: now,
       ),
       TodayTask(
-        id: 'tt_7',
+        id: 7,
         title: 'Follow up with TechCorp India on Enterprise Quotation',
         description: 'Send updated commercial quote with 1-year annual maintenance warranty.',
         priority: 'Medium',

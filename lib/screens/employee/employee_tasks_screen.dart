@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/task_model.dart';
 
+import '../../providers/auth_provider.dart';
 import '../../providers/task_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/glass_styles.dart';
@@ -23,11 +24,12 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final mockEmployeeName = 'vishu'; // Mock current employee
+    final currentUser = ref.watch(currentUserProvider).value;
+    final employeeName = currentUser?.name ?? 'Employee';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: _buildKanbanBoard(context, mockEmployeeName, isDark),
+      body: _buildKanbanBoard(context, employeeName, isDark),
     );
   }
 

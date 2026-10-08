@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../providers/notification_provider.dart';
 import '../dashboard/desktop_scroll_propagator.dart';
@@ -31,7 +32,10 @@ class _NotificationDrawerState extends ConsumerState<NotificationDrawer> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusNode.requestFocus();
+      if (mounted) {
+        _focusNode.requestFocus();
+        ref.read(notificationProvider.notifier).loadLiveNotifications();
+      }
     });
   }
 
@@ -105,7 +109,7 @@ class _NotificationDrawerState extends ConsumerState<NotificationDrawer> {
               : Colors.white,
           borderRadius: widget.isEmployee
               ? BorderRadius.circular(20)
-              : BorderRadius.zero,
+              : null,
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
@@ -374,6 +378,47 @@ class _NotificationDrawerState extends ConsumerState<NotificationDrawer> {
                         ),
                       ),
               ),
+
+              // Footer: View All Notifications
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
+                    ),
+                  ),
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      widget.onClose();
+                      final currentUri = GoRouterState.of(context).uri.toString();
+                      if (currentUri.startsWith('/employee') || widget.isEmployee) {
+                        context.go('/employee/notifications');
+                      } else {
+                        context.go('/admin/notifications');
+                      }
+                    },
+                    icon: const Icon(LucideIcons.externalLink, size: 14),
+                    label: const Text(
+                      'View All Notifications',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF6366F1),
+                      side: const BorderSide(color: Color(0xFF6366F1), width: 1.2),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -447,8 +492,8 @@ class _NotificationDrawerCardState extends State<_NotificationDrawerCard>
     final catColor = widget.categoryColor;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _hovered = false); }); },
       child: GestureDetector(
         onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) {

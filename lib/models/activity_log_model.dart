@@ -15,12 +15,22 @@ class ActivityLogModel {
   });
 
   factory ActivityLogModel.fromMap(Map<String, dynamic> data) {
+    DateTime parseDate(dynamic val) {
+      if (val == null) return DateTime.now();
+      if (val is DateTime) return val;
+      try {
+        return DateTime.parse(val.toString());
+      } catch (_) {
+        return DateTime.now();
+      }
+    }
+
     return ActivityLogModel(
-      id: data['id'] as String,
-      module: data['module'] as String,
-      description: data['description'] as String,
-      performedBy: data['performedBy'] as String,
-      timestamp: DateTime.parse(data['timestamp'] as String),
+      id: data['id']?.toString() ?? '',
+      module: data['module'] as String? ?? data['action'] as String? ?? 'General',
+      description: data['description'] as String? ?? data['details'] as String? ?? '',
+      performedBy: data['performedBy'] as String? ?? data['performed_by'] as String? ?? 'System',
+      timestamp: parseDate(data['timestamp'] ?? data['created_at']),
     );
   }
 

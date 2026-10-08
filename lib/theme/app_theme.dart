@@ -17,6 +17,9 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.backgroundLight,
       cardColor: AppColors.cardLight,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       textTheme: _buildTextTheme(Brightness.light),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -107,6 +110,9 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.backgroundDark,
       cardColor: AppColors.cardDark,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       textTheme: _buildTextTheme(Brightness.dark),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,

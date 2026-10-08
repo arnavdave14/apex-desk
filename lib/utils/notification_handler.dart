@@ -44,9 +44,15 @@ class NotificationHandler {
         break;
 
       case 'payment':
-        context.go('/admin/payments?targetId=$entityId');
+        if (isEmployeePath) {
+          context.go('/employee/salary');
+        } else {
+          context.go('/admin/payments?targetId=$entityId');
+        }
         break;
 
+      case 'project_chat':
+      case 'chat':
       case 'project':
       case 'task':
         if (isEmployeePath) {

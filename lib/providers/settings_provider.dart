@@ -68,6 +68,11 @@ class CompanySettings {
   final bool autoApproveLeaveRequests;
   final bool overtimeEnabled;
   final bool weekoffOvertimeEnabled;
+  final String? officeWifiSsid;
+  final String? officeWifiBssid;
+  final String? officeIpRange;
+  final bool allowWfh;
+  final bool requireWfhApproval;
   final String dateFormat;
   final String primaryAccentColor;
   final String appThemeMode; // "light", "dark", "system"
@@ -98,6 +103,11 @@ class CompanySettings {
     required this.autoApproveLeaveRequests,
     this.overtimeEnabled = true,
     this.weekoffOvertimeEnabled = true,
+    this.officeWifiSsid,
+    this.officeWifiBssid,
+    this.officeIpRange,
+    this.allowWfh = true,
+    this.requireWfhApproval = false,
     required this.dateFormat,
     required this.primaryAccentColor,
     required this.appThemeMode,
@@ -129,6 +139,11 @@ class CompanySettings {
     bool? autoApproveLeaveRequests,
     bool? overtimeEnabled,
     bool? weekoffOvertimeEnabled,
+    String? officeWifiSsid,
+    String? officeWifiBssid,
+    String? officeIpRange,
+    bool? allowWfh,
+    bool? requireWfhApproval,
     String? dateFormat,
     String? primaryAccentColor,
     String? appThemeMode,
@@ -164,6 +179,11 @@ class CompanySettings {
       overtimeEnabled: overtimeEnabled ?? this.overtimeEnabled,
       weekoffOvertimeEnabled:
           weekoffOvertimeEnabled ?? this.weekoffOvertimeEnabled,
+      officeWifiSsid: officeWifiSsid ?? this.officeWifiSsid,
+      officeWifiBssid: officeWifiBssid ?? this.officeWifiBssid,
+      officeIpRange: officeIpRange ?? this.officeIpRange,
+      allowWfh: allowWfh ?? this.allowWfh,
+      requireWfhApproval: requireWfhApproval ?? this.requireWfhApproval,
       dateFormat: dateFormat ?? this.dateFormat,
       primaryAccentColor: primaryAccentColor ?? this.primaryAccentColor,
       appThemeMode: appThemeMode ?? this.appThemeMode,
@@ -197,6 +217,16 @@ class CompanySettings {
       'autoApproveLeaveRequests': autoApproveLeaveRequests,
       'overtimeEnabled': overtimeEnabled,
       'weekoffOvertimeEnabled': weekoffOvertimeEnabled,
+      'officeWifiSsid': officeWifiSsid,
+      'officeWifiBssid': officeWifiBssid,
+      'officeIpRange': officeIpRange,
+      'office_wifi_ssid': officeWifiSsid,
+      'office_wifi_bssid': officeWifiBssid,
+      'office_ip_range': officeIpRange,
+      'allowWfh': allowWfh,
+      'allow_wfh': allowWfh,
+      'requireWfhApproval': requireWfhApproval,
+      'require_wfh_approval': requireWfhApproval,
       'dateFormat': dateFormat,
       'primaryAccentColor': primaryAccentColor,
       'appThemeMode': appThemeMode,
@@ -256,7 +286,7 @@ class CompanySettings {
       gracePeriodMins: parseInt(map['gracePeriodMins'] ?? map['late_grace_minutes'], 15),
       weeklyOff: parseList(map['weeklyOff'] ?? map['weekly_off_days'], ["Sunday"]),
       halfDayThresholdHours: parseDouble(map['halfDayThresholdHours'] ?? map['half_day_minimum_hours'], 4.0),
-      defaultPaidLeaves: parseDouble(map['defaultPaidLeaves'], 1.5),
+      defaultPaidLeaves: parseDouble(map['defaultPaidLeaves'], 2.0).roundToDouble(),
       carryForwardLeaves: parseBool(map['carryForwardLeaves'], false),
       autoApproveLeaveRequests: parseBool(
         map['autoApproveLeaveRequests'],
@@ -264,6 +294,11 @@ class CompanySettings {
       ),
       overtimeEnabled: parseBool(map['overtimeEnabled'] ?? map['overtime_enabled'], true),
       weekoffOvertimeEnabled: parseBool(map['weekoffOvertimeEnabled'] ?? map['weekoff_overtime_enabled'], true),
+      officeWifiSsid: map['officeWifiSsid']?.toString() ?? map['office_wifi_ssid']?.toString(),
+      officeWifiBssid: map['officeWifiBssid']?.toString() ?? map['office_wifi_bssid']?.toString(),
+      officeIpRange: map['officeIpRange']?.toString() ?? map['office_ip_range']?.toString(),
+      allowWfh: parseBool(map['allowWfh'] ?? map['allow_wfh'], true),
+      requireWfhApproval: parseBool(map['requireWfhApproval'] ?? map['require_wfh_approval'], false),
       dateFormat: map['dateFormat']?.toString() ?? "DD-MM-YYYY",
       primaryAccentColor: map['primaryAccentColor']?.toString() ?? "0xFF4F46E5",
       appThemeMode: map['appThemeMode']?.toString() ?? "light",
@@ -301,7 +336,7 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
           gracePeriodMins: 15,
           weeklyOff: ["Sunday"],
           halfDayThresholdHours: 4.0,
-          defaultPaidLeaves: 1.5,
+          defaultPaidLeaves: 2.0,
           carryForwardLeaves: false,
           autoApproveLeaveRequests: false,
           dateFormat: "DD-MM-YYYY",
@@ -363,9 +398,11 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
         state = newSettings.copyWith(isLoading: false);
       }
 
+      final prefs = await SharedPreferences.getInstance();
       if (state.companyLogoUrl.isNotEmpty) {
-        final prefs = await SharedPreferences.getInstance();
         await prefs.setString('cached_company_logo_url', state.companyLogoUrl);
+      } else {
+        await prefs.remove('cached_company_logo_url');
       }
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
@@ -395,7 +432,7 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
         gracePeriodMins: 15,
         weeklyOff: ["Sunday"],
         halfDayThresholdHours: 4.0,
-        defaultPaidLeaves: 1.5,
+        defaultPaidLeaves: 2.0,
         carryForwardLeaves: false,
         autoApproveLeaveRequests: false,
         dateFormat: "DD-MM-YYYY",

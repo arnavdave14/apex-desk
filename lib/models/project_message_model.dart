@@ -18,6 +18,11 @@ class ProjectMessageModel {
   final bool isEdited;
   final bool isDeleted;
   final bool isRead;
+  final bool isPinned;
+  final DateTime? pinnedAt;
+  final String? pinnedByName;
+  final Map<String, List<String>> reactions;
+  final List<String> userReactions;
   final DateTime createdAt;
   final DateTime? updatedAt;
   final bool isSending;
@@ -41,6 +46,11 @@ class ProjectMessageModel {
     this.isEdited = false,
     this.isDeleted = false,
     this.isRead = false,
+    this.isPinned = false,
+    this.pinnedAt,
+    this.pinnedByName,
+    this.reactions = const {},
+    this.userReactions = const [],
     required this.createdAt,
     this.updatedAt,
     this.isSending = false,
@@ -89,6 +99,11 @@ class ProjectMessageModel {
     bool? isEdited,
     bool? isDeleted,
     bool? isRead,
+    bool? isPinned,
+    DateTime? pinnedAt,
+    String? pinnedByName,
+    Map<String, List<String>>? reactions,
+    List<String>? userReactions,
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isSending,
@@ -112,6 +127,11 @@ class ProjectMessageModel {
       isEdited: isEdited ?? this.isEdited,
       isDeleted: isDeleted ?? this.isDeleted,
       isRead: isRead ?? this.isRead,
+      isPinned: isPinned ?? this.isPinned,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
+      pinnedByName: pinnedByName ?? this.pinnedByName,
+      reactions: reactions ?? this.reactions,
+      userReactions: userReactions ?? this.userReactions,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isSending: isSending ?? this.isSending,
@@ -120,6 +140,22 @@ class ProjectMessageModel {
   }
 
   factory ProjectMessageModel.fromJson(Map<String, dynamic> json) {
+    Map<String, List<String>> parsedReactions = {};
+    if (json['reactions'] is Map) {
+      (json['reactions'] as Map).forEach((k, v) {
+        if (v is List) {
+          parsedReactions[k.toString()] = v.map((e) => e.toString()).toList();
+        }
+      });
+    }
+
+    List<String> parsedUserReactions = [];
+    if (json['user_reactions'] is List) {
+      parsedUserReactions = (json['user_reactions'] as List)
+          .map((e) => e.toString())
+          .toList();
+    }
+
     return ProjectMessageModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       projectId: (json['project_id'] as num?)?.toInt() ?? 0,
@@ -138,6 +174,13 @@ class ProjectMessageModel {
       isEdited: json['is_edited'] as bool? ?? false,
       isDeleted: json['is_deleted'] as bool? ?? false,
       isRead: json['is_read'] as bool? ?? false,
+      isPinned: json['is_pinned'] as bool? ?? false,
+      pinnedAt: json['pinned_at'] != null
+          ? DateTime.tryParse(json['pinned_at'].toString())
+          : null,
+      pinnedByName: json['pinned_by_name']?.toString(),
+      reactions: parsedReactions,
+      userReactions: parsedUserReactions,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.now(),
       updatedAt: json['updated_at'] != null
@@ -145,7 +188,6 @@ class ProjectMessageModel {
           : null,
     );
   }
-
 
   Map<String, dynamic> toJson() {
     return {

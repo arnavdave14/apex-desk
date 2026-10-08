@@ -58,18 +58,22 @@ class ActivityLogNotifier extends StateNotifier<List<ActivityLogModel>> {
     required String description,
     required String performedBy,
   }) async {
+    final tempId = const Uuid().v4();
     final newLog = ActivityLogModel(
-      id: const Uuid().v4(),
+      id: tempId,
       module: module,
       description: description,
       performedBy: performedBy,
       timestamp: DateTime.now(),
     );
 
+    // Optimistic UI update
+    state = [newLog, ...state];
+
     try {
       final token = await _getToken();
       if (token != null) {
-        await http.post(
+        final response = await http.post(
           Uri.parse('${ApiConfig.baseUrl}/core/activity-logs'),
           headers: {
             'Content-Type': 'application/json',
@@ -81,11 +85,20 @@ class ActivityLogNotifier extends StateNotifier<List<ActivityLogModel>> {
             'performed_by': performedBy,
           }),
         );
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          final Map<String, dynamic> data = jsonDecode(response.body);
+          final persistedLog = ActivityLogModel.fromMap(data);
+          // Reconcile optimistic log with persisted server record
+          state = [
+            persistedLog,
+            ...state.where((l) => l.id != tempId),
+          ];
+        }
       }
     } catch (e) {
       debugPrint("Error adding activity log to API: $e");
     }
-
-    state = [newLog, ...state];
   }
+
+  Future<void> refresh() => _loadLogs();
 }

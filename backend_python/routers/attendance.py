@@ -63,16 +63,106 @@ def _parse_hh_mm(time_str: str) -> tuple[int, int]:
     except Exception:
         return 9, 0
 
+def _to_naive_dt(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        try:
+            return dt.astimezone(zoneinfo.ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
+        except Exception:
+            return dt.replace(tzinfo=None)
+    return dt
+
+def _diff_seconds(t_end: Optional[datetime], t_start: Optional[datetime]) -> int:
+    d_end = _to_naive_dt(t_end)
+    d_start = _to_naive_dt(t_start)
+    if d_end is None or d_start is None:
+        return 0
+    return max(0, int((d_end - d_start).total_seconds()))
+
+def _compute_multi_session_working_seconds(
+    db: Session,
+    log_id: Optional[int],
+    employee_id: str,
+    target_date: date,
+    current_now: datetime
+) -> tuple[int, int, bool, Optional[models.AttendanceBreak]]:
+    """
+    Safely computes from immutable AttendancePunchLog and AttendanceBreak:
+    - net_worked_seconds (sum of completed/active sessions minus breaks)
+    - total_break_seconds
+    - is_currently_clocked_in
+    - active_open_break (if currently on break)
+    """
+    start_of_day = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0)
+    end_of_day = datetime(target_date.year, target_date.month, target_date.day, 23, 59, 59)
+
+    punches = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == employee_id,
+        models.AttendancePunchLog.punch_time >= start_of_day,
+        models.AttendancePunchLog.punch_time <= end_of_day
+    ).order_by(models.AttendancePunchLog.punch_time.asc()).all()
+
+    breaks = []
+    open_break = None
+    if log_id:
+        breaks = db.query(models.AttendanceBreak).filter(
+            models.AttendanceBreak.attendance_log_id == log_id
+        ).all()
+        for b in breaks:
+            if b.end_time is None:
+                open_break = b
+
+    total_break_sec = 0
+    for b in breaks:
+        if b.end_time:
+            dur = (b.duration_minutes or 0) * 60
+            if dur <= 0 and b.start_time:
+                dur = _diff_seconds(b.end_time, b.start_time)
+            total_break_sec += dur
+        elif open_break and b.id == open_break.id:
+            total_break_sec += _diff_seconds(current_now, open_break.start_time)
+
+    completed_session_sec = 0
+    current_in = None
+    for p in punches:
+        if p.punch_type == "CLOCK_IN":
+            current_in = p.punch_time
+        elif p.punch_type == "CLOCK_OUT" and current_in:
+            completed_session_sec += _diff_seconds(p.punch_time, current_in)
+            current_in = None
+
+    is_clocked_in = (current_in is not None)
+    active_session_sec = 0
+    if is_clocked_in and current_in:
+        active_session_sec = _diff_seconds(current_now, current_in)
+
+    total_gross_sec = completed_session_sec + active_session_sec
+    net_worked_sec = max(0, total_gross_sec - total_break_sec)
+
+    return net_worked_sec, total_break_sec, is_clocked_in, open_break
+
 
 @router.post("/punch-in", response_model=schemas.AttendancePunchResponse)
-def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(require_employee)):
+def punch_in(
+    payload: Optional[schemas.AttendancePunchInRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
     """
-    Employee punches in for the day.
-    Enforces work_day_start, grace period, weekly-off behavior, and first clock-in preservation.
-    Snapshots active policy settings on the record.
+    Employee punches in for work.
+    Supports:
+    - Multiple work sessions in a day (Re-punch in without erasing previous hours).
+    - Early clock-in (removed hard 400 rejection before office hours).
+    - Dynamic work mode (OFFICE / WFH).
+    - Dynamic employee-specific target hours (Full-Time 8h, Part-Time 4h, Custom).
     """
     if not current_user.employee_id:
         raise HTTPException(status_code=400, detail="User does not have an assigned Employee ID.")
+
+    work_mode = (payload.work_mode.upper().strip() if payload and payload.work_mode else "OFFICE")
+    if work_mode not in ("OFFICE", "WFH"):
+        work_mode = "OFFICE"
 
     settings = get_active_office_settings(db)
     now_local = _get_local_now(settings)
@@ -88,14 +178,29 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
     ).first()
     is_holiday = holiday_entry is not None
 
-    # Check if record already exists for today
     existing = db.query(models.AttendanceLog).filter(
         models.AttendanceLog.employee_id == current_user.employee_id,
         models.AttendanceLog.attendance_date == today_date
     ).first()
 
-    if existing and existing.punch_in:
-        raise HTTPException(status_code=400, detail="You have already clocked in today.")
+    # Prevent clock-in if an active break is currently open
+    if existing:
+        open_break = db.query(models.AttendanceBreak).filter(
+            models.AttendanceBreak.attendance_log_id == existing.id,
+            models.AttendanceBreak.end_time.is_(None)
+        ).first()
+        if open_break:
+            raise HTTPException(status_code=400, detail="Please end your active break before starting work session.")
+
+    # Concurrency / Duplicate active session check via latest punch
+    start_of_day = datetime(today_date.year, today_date.month, today_date.day, 0, 0, 0)
+    latest_punch = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == current_user.employee_id,
+        models.AttendancePunchLog.punch_time >= start_of_day
+    ).order_by(models.AttendancePunchLog.punch_time.desc()).first()
+
+    if latest_punch and latest_punch.punch_type == "CLOCK_IN":
+        raise HTTPException(status_code=400, detail="Already clocked in. An active session is currently running.")
 
     now_time_mins = now_local.hour * 60 + now_local.minute
     late_minutes = 0
@@ -103,21 +208,12 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
     if is_holiday:
         status_val = "WORKED_ON_HOLIDAY"
     elif is_weekoff:
-        # Clock in on Weekly-Off is allowed at any time
         status_val = "WORKED_ON_WEEKOFF"
     else:
         start_h, start_m = _parse_hh_mm(settings.work_day_start)
         start_time_mins = start_h * 60 + start_m
-
-        # Rule: Do NOT allow clock-in before configured Work Day Start
-        if now_time_mins < start_time_mins:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Clock-in is not allowed before office start time ({settings.work_day_start})."
-            )
-
-        # Late Arrival Rule using dynamic Late Grace Period
         grace_cutoff_mins = start_time_mins + settings.late_grace_minutes
+
         if now_time_mins > grace_cutoff_mins:
             late_minutes = now_time_mins - start_time_mins
             status_val = "LATE"
@@ -126,12 +222,15 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
             status_val = "PRESENT"
 
     punch_in_naive = now_local.replace(tzinfo=None)
+    emp_target_hours = float(current_user.target_hours or 8.0)
+    initial_wfh_status = "PENDING" if (work_mode == "WFH" and settings.require_wfh_approval) else "APPROVED"
 
     if not existing:
         new_record = models.AttendanceLog(
             employee_id=current_user.employee_id,
             attendance_date=today_date,
             punch_in=punch_in_naive,
+            punch_out=None,
             status=status_val,
             late_minutes=late_minutes,
             working_minutes=0,
@@ -142,6 +241,10 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
             grace_minutes=settings.late_grace_minutes,
             was_weekoff=is_weekoff,
             was_holiday=is_holiday,
+            work_mode=work_mode,
+            wfh_status=initial_wfh_status,
+            target_hours=emp_target_hours,
+            is_auto_clocked_out=False,
             source="APP"
         )
         db.add(new_record)
@@ -149,31 +252,33 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
         db.refresh(new_record)
         record = new_record
     else:
-        existing.punch_in = punch_in_naive
-        existing.status = status_val
-        existing.late_minutes = late_minutes
-        existing.scheduled_start = settings.work_day_start
-        existing.scheduled_end = settings.work_day_end
-        existing.grace_minutes = settings.late_grace_minutes
-        existing.was_weekoff = is_weekoff
-        existing.was_holiday = is_holiday
-        db.commit()
-        db.refresh(existing)
+        # Multi-session Re-Punch In: Keep first punch_in intact, clear punch_out for active session
         record = existing
-
-    # Preserve punch event in punch history table
-    try:
-        punch_log = models.AttendancePunchLog(
-            attendance_id=record.id,
-            employee_id=current_user.employee_id,
-            punch_type="CLOCK_IN",
-            punch_time=now_local,
-            source="APP"
-        )
-        db.add(punch_log)
+        record.punch_out = None
+        record.work_mode = work_mode
+        if work_mode == "WFH" and settings.require_wfh_approval:
+            record.wfh_status = record.wfh_status if (record.wfh_status == "APPROVED") else "PENDING"
+        else:
+            record.wfh_status = "APPROVED"
+        record.is_auto_clocked_out = False
+        if not record.target_hours:
+            record.target_hours = emp_target_hours
         db.commit()
-    except Exception:
-        pass
+        db.refresh(record)
+
+    # Save immutable audit event
+    punch_log = models.AttendancePunchLog(
+        attendance_id=record.id,
+        employee_id=current_user.employee_id,
+        punch_type="CLOCK_IN",
+        punch_time=now_local,
+        source="APP"
+    )
+    db.add(punch_log)
+    db.commit()
+
+    target_h = float(record.target_hours or emp_target_hours)
+    remaining_mins = max(0, int(target_h * 60) - (record.working_minutes or 0))
 
     return schemas.AttendancePunchResponse(
         success=True,
@@ -181,20 +286,30 @@ def punch_in(db: Session = Depends(get_db), current_user: models.User = Depends(
         attendance_date=str(record.attendance_date.date()) if hasattr(record.attendance_date, 'date') else str(record.attendance_date),
         punch_in=str(record.punch_in),
         punch_out=None,
-        working_hours=None,
-        working_minutes=0,
+        working_hours=record.working_hours,
+        working_minutes=record.working_minutes or 0,
         late_minutes=record.late_minutes or 0,
-        overtime_minutes=0,
+        overtime_minutes=record.overtime_minutes or 0,
         status=record.status,
+        work_mode=record.work_mode or "OFFICE",
+        work_summary=record.work_summary,
+        wfh_status=record.wfh_status or "APPROVED",
+        target_hours=target_h,
+        remaining_minutes=remaining_mins,
         message="Clock-in recorded successfully."
     )
 
 
 @router.post("/punch-out", response_model=schemas.AttendancePunchResponse)
-def punch_out(db: Session = Depends(get_db), current_user: models.User = Depends(require_employee)):
+def punch_out(
+    payload: Optional[schemas.AttendancePunchOutRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
     """
-    Employee punches out for the day.
-    Calculates final working hours, overtime, and sets the LAST Clock Out.
+    Employee punches out for work.
+    Calculates multi-session cumulative working duration minus breaks,
+    evaluates status against employee target hours (8h vs 4h), and records audit event.
     """
     if not current_user.employee_id:
         raise HTTPException(status_code=400, detail="User does not have an assigned Employee ID.")
@@ -215,66 +330,87 @@ def punch_out(db: Session = Depends(get_db), current_user: models.User = Depends
     if not record or not record.punch_in:
         raise HTTPException(status_code=400, detail="Please clock in first.")
 
-    punch_out_naive = now_local.replace(tzinfo=None)
-    punch_in_naive = record.punch_in
+    # Check active break: must end break before clocking out
+    open_break = db.query(models.AttendanceBreak).filter(
+        models.AttendanceBreak.attendance_log_id == record.id,
+        models.AttendanceBreak.end_time.is_(None)
+    ).first()
+    if open_break:
+        raise HTTPException(status_code=400, detail="Please end your active break before clocking out.")
 
-    # Update punch_out (LAST clock out rule)
-    record.punch_out = punch_out_naive
+    # Concurrency check: must be in active session
+    start_of_day = datetime(today_date.year, today_date.month, today_date.day, 0, 0, 0)
+    latest_punch = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == current_user.employee_id,
+        models.AttendancePunchLog.punch_time >= start_of_day
+    ).order_by(models.AttendancePunchLog.punch_time.desc()).first()
 
-    # Calculate actual worked duration
-    duration = punch_out_naive - punch_in_naive
-    working_seconds = max(0, int(duration.total_seconds()))
-    working_minutes = working_seconds // 60
+    if not latest_punch or latest_punch.punch_type != "CLOCK_IN":
+        raise HTTPException(status_code=400, detail="Not currently clocked in.")
+
+    # Add CLOCK_OUT punch log first
+    punch_log = models.AttendancePunchLog(
+        attendance_id=record.id,
+        employee_id=current_user.employee_id,
+        punch_type="CLOCK_OUT",
+        punch_time=now_local,
+        source="APP"
+    )
+    db.add(punch_log)
+    db.commit()
+
+    # Recalculate working minutes across all sessions today
+    net_sec, break_sec, _, _ = _compute_multi_session_working_seconds(
+        db, record.id, current_user.employee_id, today_date, now_local
+    )
+
+    working_minutes = net_sec // 60
+    record.punch_out = now_local.replace(tzinfo=None)
     record.working_minutes = working_minutes
-    record.working_hours = _format_duration(duration)
+    record.working_hours = _format_duration(timedelta(seconds=net_sec))
+    record.break_minutes = break_sec // 60
 
-    # Overtime Calculation
+    if payload and payload.work_summary:
+        record.work_summary = payload.work_summary.strip()
+
+    if record.work_mode == "WFH" and settings.require_wfh_approval:
+        if record.wfh_status != "APPROVED":
+            record.wfh_status = "PENDING"
+    else:
+        record.wfh_status = "APPROVED"
+
+    # Target & Overtime calculation
+    target_hours = float(record.target_hours or current_user.target_hours or 8.0)
+    target_mins = int(target_hours * 60)
+
     overtime_minutes = 0
     if settings.overtime_enabled:
         if (is_weekoff or record.was_weekoff) and settings.weekoff_overtime_enabled:
-            # 100% of worked time on week-off day counts as overtime
             overtime_minutes = working_minutes
             record.status = "WORKED_ON_WEEKOFF"
         elif record.was_holiday:
             overtime_minutes = working_minutes
             record.status = "WORKED_ON_HOLIDAY"
         else:
-            sched_end = record.scheduled_end or settings.work_day_end
-            end_h, end_m = _parse_hh_mm(sched_end)
-            work_end_dt = datetime(today_date.year, today_date.month, today_date.day, end_h, end_m, 0)
-            if punch_out_naive > work_end_dt:
-                ot_duration = (punch_out_naive - work_end_dt).total_seconds()
-                ot_mins = max(0, int(ot_duration // 60))
-                overtime_minutes = min(working_minutes, ot_mins)
-    
+            # Regular day: overtime is worked minutes beyond target
+            overtime_minutes = max(0, working_minutes - target_mins)
+            
+            # Proportional half day: half of target hours or settings minimum
+            half_day_hours = min(float(settings.half_day_minimum_hours or 4.0), target_hours / 2.0)
+            half_day_mins = int(half_day_hours * 60)
+
+            if working_minutes >= target_mins:
+                record.status = "LATE" if (record.late_minutes and record.late_minutes > 0) else "PRESENT"
+            elif working_minutes >= half_day_mins:
+                record.status = "HALF_DAY"
+            else:
+                record.status = "UNDER_HOURS"
+
     record.overtime_minutes = overtime_minutes
-
-    # Determine status if not week-off / holiday
-    if not (is_weekoff or record.was_weekoff or record.was_holiday):
-        half_day_mins = int(settings.half_day_minimum_hours * 60)
-        if working_minutes < half_day_mins:
-            record.status = "HALF_DAY"
-        elif record.late_minutes and record.late_minutes > 0:
-            record.status = "LATE"
-        else:
-            record.status = "PRESENT"
-
     db.commit()
     db.refresh(record)
 
-    # Preserve punch event in punch history table
-    try:
-        punch_log = models.AttendancePunchLog(
-            attendance_id=record.id,
-            employee_id=current_user.employee_id,
-            punch_type="CLOCK_OUT",
-            punch_time=now_local,
-            source="APP"
-        )
-        db.add(punch_log)
-        db.commit()
-    except Exception:
-        pass
+    remaining_mins = max(0, target_mins - working_minutes)
 
     return schemas.AttendancePunchResponse(
         success=True,
@@ -287,8 +423,447 @@ def punch_out(db: Session = Depends(get_db), current_user: models.User = Depends
         late_minutes=record.late_minutes or 0,
         overtime_minutes=record.overtime_minutes or 0,
         status=record.status,
+        work_mode=record.work_mode or "OFFICE",
+        work_summary=record.work_summary,
+        wfh_status=record.wfh_status or "APPROVED",
+        target_hours=target_hours,
+        remaining_minutes=remaining_mins,
         message="Clock-out recorded successfully."
     )
+
+
+@router.post("/break-start", response_model=schemas.AttendanceBreakResponse)
+def break_start(
+    payload: Optional[schemas.AttendanceBreakStartRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    """
+    Starts an active break (LUNCH, TEA, GENERAL).
+    Pauses working session and prevents multiple open breaks.
+    """
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today_date = now_local.date()
+
+    record = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.employee_id == current_user.employee_id,
+        models.AttendanceLog.attendance_date == today_date
+    ).first()
+    if not record or not record.punch_in:
+        raise HTTPException(status_code=400, detail="Cannot start break while clocked out.")
+
+    start_of_day = datetime(today_date.year, today_date.month, today_date.day, 0, 0, 0)
+    latest_punch = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == current_user.employee_id,
+        models.AttendancePunchLog.punch_time >= start_of_day
+    ).order_by(models.AttendancePunchLog.punch_time.desc()).first()
+
+    if not latest_punch or latest_punch.punch_type != "CLOCK_IN":
+        raise HTTPException(status_code=400, detail="Cannot start break while clocked out.")
+
+    open_break = db.query(models.AttendanceBreak).filter(
+        models.AttendanceBreak.attendance_log_id == record.id,
+        models.AttendanceBreak.end_time.is_(None)
+    ).first()
+    if open_break:
+        raise HTTPException(status_code=400, detail="Already on break. Please end the current break first.")
+
+    b_type = (payload.break_type.upper().strip() if payload and payload.break_type else "GENERAL")
+    if b_type not in ("LUNCH", "TEA", "GENERAL"):
+        b_type = "GENERAL"
+
+    new_break = models.AttendanceBreak(
+        attendance_log_id=record.id,
+        start_time=now_local,
+        break_type=b_type
+    )
+    db.add(new_break)
+    db.commit()
+    db.refresh(new_break)
+    return new_break
+
+
+@router.post("/break-end", response_model=schemas.AttendanceBreakResponse)
+def break_end(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    """
+    Ends the current active break and updates cumulative break duration.
+    """
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today_date = now_local.date()
+
+    record = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.employee_id == current_user.employee_id,
+        models.AttendanceLog.attendance_date == today_date
+    ).first()
+    if not record:
+        raise HTTPException(status_code=400, detail="No active attendance record found for today.")
+
+    open_break = db.query(models.AttendanceBreak).filter(
+        models.AttendanceBreak.attendance_log_id == record.id,
+        models.AttendanceBreak.end_time.is_(None)
+    ).first()
+    if not open_break:
+        raise HTTPException(status_code=400, detail="No active break found to end.")
+
+    open_break.end_time = now_local
+    dur_sec = max(0, int((now_local - open_break.start_time).total_seconds()))
+    open_break.duration_minutes = dur_sec // 60
+    db.commit()
+    db.refresh(open_break)
+
+    all_breaks = db.query(models.AttendanceBreak).filter(
+        models.AttendanceBreak.attendance_log_id == record.id
+    ).all()
+    record.break_minutes = sum(b.duration_minutes or 0 for b in all_breaks)
+    db.commit()
+
+    return open_break
+
+
+def _parse_flex_datetime(val, base_date: Optional[date] = None) -> Optional[datetime]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val
+    if isinstance(val, date):
+        return datetime.combine(val, time.min)
+    if isinstance(val, str):
+        val_str = val.strip()
+        if not val_str or val_str.lower() in ("--:--", "--", "null", "none"):
+            return None
+        # Try ISO format
+        try:
+            return datetime.fromisoformat(val_str.replace("Z", "+00:00"))
+        except Exception:
+            pass
+        b_date = base_date or date.today()
+        for fmt in (
+            "%I:%M %p", "%I:%M%p", "%I:%M %P", "%I:%M%P",
+            "%H:%M", "%H:%M:%S",
+            "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"
+        ):
+            try:
+                t = datetime.strptime(val_str, fmt)
+                if fmt in ("%I:%M %p", "%I:%M%p", "%I:%M %P", "%I:%M%P", "%H:%M", "%H:%M:%S"):
+                    return datetime.combine(b_date, t.time())
+                return t
+            except Exception:
+                continue
+    return None
+
+
+@router.post("/corrections", response_model=schemas.AttendanceCorrectionResponse)
+def create_correction(
+    payload: schemas.AttendanceCorrectionCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    """
+    Employee submits an attendance regularization request for missed/wrong punches.
+    """
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today_date = now_local.date()
+
+    target_dt = _parse_flex_datetime(payload.attendance_date)
+    if not target_dt:
+        raise HTTPException(status_code=400, detail="Invalid attendance date provided.")
+    target_date = target_dt.date()
+
+    if target_date > today_date:
+        raise HTTPException(status_code=400, detail="Cannot request regularization for future dates.")
+
+    req_in = _parse_flex_datetime(payload.requested_punch_in, base_date=target_date)
+    req_out = _parse_flex_datetime(payload.requested_punch_out, base_date=target_date)
+
+    existing_pending = db.query(models.AttendanceCorrection).filter(
+        models.AttendanceCorrection.employee_id == current_user.employee_id,
+        func.date(models.AttendanceCorrection.attendance_date) == target_date,
+        models.AttendanceCorrection.status == "PENDING"
+    ).first()
+    if existing_pending:
+        raise HTTPException(status_code=400, detail="A pending correction request already exists for this date.")
+
+    correction = models.AttendanceCorrection(
+        employee_id=current_user.employee_id,
+        attendance_date=target_dt,
+        requested_punch_in=req_in,
+        requested_punch_out=req_out,
+        reason=payload.reason.strip(),
+        status="PENDING"
+    )
+    db.add(correction)
+    db.commit()
+    db.refresh(correction)
+    return correction
+
+
+@router.get("/corrections", response_model=schemas.AttendanceCorrectionListResponse)
+def list_corrections(
+    status: Optional[str] = Query(None),
+    employee_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    List attendance regularization requests.
+    Employees see only their own requests; Admins can see all or filter.
+    """
+    query = db.query(models.AttendanceCorrection)
+    if current_user.role.upper() != "ADMIN":
+        query = query.filter(models.AttendanceCorrection.employee_id == current_user.employee_id)
+    else:
+        if employee_id:
+            query = query.filter(models.AttendanceCorrection.employee_id == employee_id)
+
+    if status and status.upper() != "ALL":
+        query = query.filter(func.upper(models.AttendanceCorrection.status) == status.upper())
+
+    corrections = query.order_by(models.AttendanceCorrection.created_at.desc()).all()
+    return schemas.AttendanceCorrectionListResponse(success=True, corrections=corrections)
+
+
+@router.post("/corrections/{id}/review", response_model=schemas.AttendanceCorrectionResponse)
+def review_correction(
+    id: int,
+    payload: schemas.AttendanceCorrectionReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin)
+):
+    """
+    Admin reviews (APPROVE / REJECT) a regularization request.
+    On approval, recalculates AttendanceLog and records audit events.
+    """
+    correction = db.query(models.AttendanceCorrection).filter(models.AttendanceCorrection.id == id).first()
+    if not correction:
+        raise HTTPException(status_code=404, detail="Correction request not found.")
+
+    if correction.status != "PENDING":
+        raise HTTPException(status_code=400, detail="This correction request has already been reviewed.")
+
+    action = payload.action.upper().strip()
+    if action not in ("APPROVE", "REJECT"):
+        raise HTTPException(status_code=400, detail="Invalid action. Must be APPROVE or REJECT.")
+
+    admin_name = current_user.name or current_user.employee_id or "Admin"
+
+    if action == "REJECT":
+        correction.status = "REJECTED"
+        correction.reviewed_by = admin_name
+        db.commit()
+        db.refresh(correction)
+        return correction
+
+    # Action is APPROVE:
+    correction.status = "APPROVED"
+    correction.reviewed_by = admin_name
+
+    corr_date = correction.attendance_date.date() if hasattr(correction.attendance_date, 'date') else correction.attendance_date
+    att_log = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.employee_id == correction.employee_id,
+        models.AttendanceLog.attendance_date == corr_date
+    ).first()
+
+    settings = get_active_office_settings(db)
+    req_in = correction.requested_punch_in
+    req_out = correction.requested_punch_out
+
+    worked_mins = 0
+    if req_in and req_out:
+        in_dt = req_in.replace(tzinfo=None) if req_in.tzinfo else req_in
+        out_dt = req_out.replace(tzinfo=None) if req_out.tzinfo else req_out
+        worked_mins = max(0, int((out_dt - in_dt).total_seconds() // 60))
+
+    emp_user = db.query(models.User).filter(models.User.employee_id == correction.employee_id).first()
+    target_hours = float(emp_user.target_hours if emp_user and emp_user.target_hours else 8.0)
+    target_mins = int(target_hours * 60)
+
+    ot_mins = max(0, worked_mins - target_mins)
+    half_day_mins = int(settings.half_day_minimum_hours * 60)
+    new_status = "PRESENT" if worked_mins >= target_mins else ("HALF_DAY" if worked_mins >= half_day_mins else "UNDER_HOURS")
+
+    if not att_log:
+        att_log = models.AttendanceLog(
+            employee_id=correction.employee_id,
+            attendance_date=corr_date,
+            punch_in=req_in.replace(tzinfo=None) if req_in and req_in.tzinfo else req_in,
+            punch_out=req_out.replace(tzinfo=None) if req_out and req_out.tzinfo else req_out,
+            working_minutes=worked_mins,
+            working_hours=_format_duration(timedelta(minutes=worked_mins)),
+            status=new_status,
+            overtime_minutes=ot_mins,
+            target_hours=target_hours,
+            source="MANUAL_CORRECTION"
+        )
+        db.add(att_log)
+    else:
+        if req_in:
+            att_log.punch_in = req_in.replace(tzinfo=None) if req_in.tzinfo else req_in
+        if req_out:
+            att_log.punch_out = req_out.replace(tzinfo=None) if req_out.tzinfo else req_out
+        att_log.working_minutes = worked_mins
+        att_log.working_hours = _format_duration(timedelta(minutes=worked_mins))
+        att_log.status = new_status
+        att_log.overtime_minutes = ot_mins
+        att_log.target_hours = target_hours
+        att_log.source = "MANUAL_CORRECTION"
+
+    db.commit()
+    db.refresh(att_log)
+
+    if req_in:
+        db.add(models.AttendancePunchLog(
+            attendance_id=att_log.id,
+            employee_id=correction.employee_id,
+            punch_type="CLOCK_IN",
+            punch_time=req_in,
+            source="MANUAL_CORRECTION"
+        ))
+    if req_out:
+        db.add(models.AttendancePunchLog(
+            attendance_id=att_log.id,
+            employee_id=correction.employee_id,
+            punch_type="CLOCK_OUT",
+            punch_time=req_out,
+            source="MANUAL_CORRECTION"
+        ))
+    db.commit()
+    db.refresh(correction)
+    return correction
+
+
+@router.delete("/corrections/{id}")
+def delete_correction_request(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin)
+):
+    """
+    Admin deletes a regularization/correction request by ID.
+    """
+    correction = db.query(models.AttendanceCorrection).filter(models.AttendanceCorrection.id == id).first()
+    if not correction:
+        raise HTTPException(status_code=404, detail="Correction request not found.")
+
+    db.delete(correction)
+    db.commit()
+    return {"success": True, "message": "Correction request deleted successfully."}
+
+
+@router.get("/wfh-requests", response_model=schemas.WfhRequestListResponse)
+def list_wfh_requests(
+    status: Optional[str] = Query(None),
+    employee_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """
+    List WFH attendance records for admin approval/monitoring.
+    """
+    query = db.query(models.AttendanceLog).filter(models.AttendanceLog.work_mode == "WFH")
+    if current_user.role.upper() != "ADMIN":
+        query = query.filter(models.AttendanceLog.employee_id == current_user.employee_id)
+    elif employee_id:
+        query = query.filter(models.AttendanceLog.employee_id == employee_id)
+
+    if status and status.upper() != "ALL":
+        query = query.filter(func.upper(models.AttendanceLog.wfh_status) == status.upper())
+
+    logs = query.order_by(models.AttendanceLog.attendance_date.desc()).all()
+
+    emp_ids = {l.employee_id for l in logs}
+    users = db.query(models.User).filter(models.User.employee_id.in_(emp_ids)).all() if emp_ids else []
+    user_map = {u.employee_id: u for u in users}
+
+    requests = []
+    for l in logs:
+        u = user_map.get(l.employee_id)
+        requests.append(schemas.WfhRequestResponse(
+            id=l.id,
+            employee_id=l.employee_id,
+            employee_name=u.name if u else l.employee_id,
+            department=u.department if u else "General",
+            attendance_date=str(l.attendance_date.date()) if hasattr(l.attendance_date, 'date') else str(l.attendance_date),
+            punch_in=l.punch_in.strftime("%I:%M %p") if l.punch_in else None,
+            punch_out=l.punch_out.strftime("%I:%M %p") if l.punch_out else None,
+            working_hours=l.working_hours or "0h 00m",
+            working_minutes=l.working_minutes or 0,
+            work_summary=l.work_summary,
+            wfh_status=l.wfh_status or "APPROVED",
+            status=l.status or "PRESENT",
+            created_at=l.created_at
+        ))
+    return schemas.WfhRequestListResponse(success=True, requests=requests)
+
+
+@router.post("/wfh-requests/{id}/review", response_model=schemas.WfhRequestResponse)
+def review_wfh_request(
+    id: int,
+    payload: schemas.WfhReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin)
+):
+    """
+    Admin reviews (APPROVE / REJECT) a WFH attendance session.
+    """
+    log = db.query(models.AttendanceLog).filter(models.AttendanceLog.id == id).first()
+    if not log:
+        raise HTTPException(status_code=404, detail="WFH attendance record not found.")
+
+    action = payload.action.upper().strip()
+    if action not in ("APPROVE", "REJECT"):
+        raise HTTPException(status_code=400, detail="Invalid action. Must be APPROVE or REJECT.")
+
+    if action == "APPROVE":
+        log.wfh_status = "APPROVED"
+        if log.status not in ("PRESENT", "LATE"):
+            log.status = "PRESENT"
+    else:
+        log.wfh_status = "REJECTED"
+        log.status = "REJECTED_WFH"
+
+    db.commit()
+    db.refresh(log)
+
+    u = db.query(models.User).filter(models.User.employee_id == log.employee_id).first()
+    return schemas.WfhRequestResponse(
+        id=log.id,
+        employee_id=log.employee_id,
+        employee_name=u.name if u else log.employee_id,
+        department=u.department if u else "General",
+        attendance_date=str(log.attendance_date.date()) if hasattr(log.attendance_date, 'date') else str(log.attendance_date),
+        punch_in=log.punch_in.strftime("%I:%M %p") if log.punch_in else None,
+        punch_out=log.punch_out.strftime("%I:%M %p") if log.punch_out else None,
+        working_hours=log.working_hours or "0h 00m",
+        working_minutes=log.working_minutes or 0,
+        work_summary=log.work_summary,
+        wfh_status=log.wfh_status or "APPROVED",
+        status=log.status or "PRESENT",
+        created_at=log.created_at
+    )
+
+
+@router.delete("/wfh-requests/{id}")
+def delete_wfh_request(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin)
+):
+    """
+    Admin deletes a WFH attendance request by ID.
+    """
+    log = db.query(models.AttendanceLog).filter(models.AttendanceLog.id == id).first()
+    if not log:
+        raise HTTPException(status_code=404, detail="WFH request record not found.")
+
+    db.delete(log)
+    db.commit()
+    return {"success": True, "message": "WFH request deleted successfully."}
 
 
 @router.get("/dashboard", response_model=schemas.AttendanceDashboardResponse)
@@ -352,14 +927,16 @@ def get_attendance_dashboard(
     # 3. Fetch Approved Leaves for the target month
     approved_leaves = db.query(models.LeaveRequest).filter(
         models.LeaveRequest.employee_id == effective_emp_id,
-        models.LeaveRequest.status == "APPROVED"
+        func.lower(models.LeaveRequest.status) == "approved"
     ).all()
 
     leave_dates = set()
     for lr in approved_leaves:
-        if lr.start_date and lr.end_date:
-            curr_l = lr.start_date.date() if hasattr(lr.start_date, 'date') else lr.start_date
-            end_l = lr.end_date.date() if hasattr(lr.end_date, 'date') else lr.end_date
+        f_date = getattr(lr, 'from_date', None) or getattr(lr, 'start_date', None)
+        t_date = getattr(lr, 'to_date', None) or getattr(lr, 'end_date', None)
+        if f_date and t_date:
+            curr_l = f_date.date() if hasattr(f_date, 'date') else f_date
+            end_l = t_date.date() if hasattr(t_date, 'date') else t_date
             while curr_l <= end_l:
                 if curr_l.year == target_year and curr_l.month == target_month:
                     leave_dates.add(curr_l)
@@ -388,45 +965,84 @@ def get_attendance_dashboard(
     today_is_weekoff = today_day_name.lower() in weekly_offs
     today_holiday = db.query(models.Holiday).filter(func.date(models.Holiday.date) == today_date).first()
 
-    is_clocked_in = False
-    is_clocked_out = False
-    working_sec = 0
-    today_status = "NOT_STARTED"
-    today_punch_in_str = None
-    today_punch_out_str = None
+    # Query all punch logs for today to determine session counts and active status
+    start_of_today = datetime(today_date.year, today_date.month, today_date.day, 0, 0, 0)
+    end_of_today = datetime(today_date.year, today_date.month, today_date.day, 23, 59, 59)
+    today_punches = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == effective_emp_id,
+        models.AttendancePunchLog.punch_time >= start_of_today,
+        models.AttendancePunchLog.punch_time <= end_of_today
+    ).order_by(models.AttendancePunchLog.punch_time.asc()).all()
 
-    if today_log:
-        today_status = today_log.status or "NOT_STARTED"
-        if today_log.punch_in:
-            today_punch_in_str = today_log.punch_in.strftime("%I:%M %p")
-            if today_log.punch_out:
-                is_clocked_out = True
-                today_punch_out_str = today_log.punch_out.strftime("%I:%M %p")
-                working_sec = max(0, int((today_log.punch_out - today_log.punch_in).total_seconds()))
-            else:
-                is_clocked_in = True
-                # Live timer calculated from server punch_in timestamp
-                now_naive = now_local.replace(tzinfo=None)
-                working_sec = max(0, int((now_naive - today_log.punch_in).total_seconds()))
+    sessions_count = sum(1 for p in today_punches if p.punch_type == "CLOCK_IN")
+
+    net_sec, break_sec, is_clocked_in, open_break = _compute_multi_session_working_seconds(
+        db, today_log.id if today_log else None, effective_emp_id, today_date, now_local
+    )
+
+    is_clocked_out = (not is_clocked_in and today_log is not None and today_log.punch_out is not None)
+    is_on_break = (open_break is not None)
+    current_break_id = open_break.id if open_break else None
+    current_break_type = open_break.break_type if open_break else None
+    break_duration_seconds = max(0, int((now_local - open_break.start_time).total_seconds())) if open_break else 0
+
+    today_status = today_log.status if today_log else "NOT_STARTED"
+    today_punch_in_str = today_log.punch_in.strftime("%I:%M %p") if (today_log and today_log.punch_in) else None
+    today_punch_out_str = today_log.punch_out.strftime("%I:%M %p") if (today_log and today_log.punch_out and not is_clocked_in) else None
+
+    # Target calculation
+    emp_user = db.query(models.User).filter(models.User.employee_id == effective_emp_id).first()
+    target_hours = float(today_log.target_hours if (today_log and today_log.target_hours) else ((emp_user.target_hours if emp_user else None) or 8.0))
+    target_seconds = int(target_hours * 3600)
+    remaining_seconds = max(0, target_seconds - net_sec)
+
+    estimated_finish_time = None
+    if is_clocked_in:
+        if remaining_seconds > 0:
+            finish_dt = now_local + timedelta(seconds=remaining_seconds)
+            estimated_finish_time = finish_dt.strftime("%I:%M %p")
+        else:
+            estimated_finish_time = "Completed"
+
+    shift_completed = (not is_clocked_in and is_clocked_out and net_sec >= target_seconds)
+    session_limit_reached = (not is_clocked_in and sessions_count >= 2)
+    can_resume_day = (not is_clocked_in and is_clocked_out and not shift_completed and not session_limit_reached)
+
+    if shift_completed:
+        today_status = "COMPLETED"
 
     today_state = schemas.TodayAttendanceState(
         is_clocked_in=is_clocked_in,
         is_clocked_out=is_clocked_out,
-        is_on_break=False,
+        is_on_break=is_on_break,
         status=today_status,
         today_date=today_date.strftime("%Y-%m-%d"),
         punch_in=today_punch_in_str,
         punch_out=today_punch_out_str,
-        working_duration_str=_format_duration_hms(timedelta(seconds=working_sec)),
-        working_duration_seconds=working_sec,
-        working_minutes=working_sec // 60,
+        working_duration_str=_format_duration_hms(timedelta(seconds=net_sec)),
+        working_duration_seconds=net_sec,
+        working_minutes=net_sec // 60,
         late_minutes=today_log.late_minutes if today_log else 0,
         overtime_minutes=today_log.overtime_minutes if today_log else 0,
         scheduled_start=settings.work_day_start,
         scheduled_end=settings.work_day_end,
         is_weekoff=today_is_weekoff,
         is_holiday=today_holiday is not None,
-        holiday_name=today_holiday.name if today_holiday else None
+        holiday_name=today_holiday.name if today_holiday else None,
+        target_hours=target_hours,
+        target_seconds=target_seconds,
+        remaining_seconds=remaining_seconds,
+        work_mode=today_log.work_mode if today_log else "OFFICE",
+        work_summary=today_log.work_summary if today_log else None,
+        wfh_status=getattr(today_log, 'wfh_status', 'APPROVED') or 'APPROVED',
+        can_resume_day=can_resume_day,
+        current_break_id=current_break_id,
+        current_break_type=current_break_type,
+        break_duration_seconds=break_duration_seconds,
+        total_break_minutes=break_sec // 60,
+        sessions_count=sessions_count,
+        estimated_finish_time=estimated_finish_time,
+        is_auto_clocked_out=today_log.is_auto_clocked_out if today_log else False
     )
 
     # 6. Build Calendar Days and Monthly Totals
@@ -768,4 +1384,279 @@ def get_employee_attendance(
         employee_id=effective_emp_id,
         employee_name=target_user.name,
         records=records
+    )
+
+
+@router.get("/monthly-sheet", response_model=schemas.MonthlySheetResponse)
+def get_monthly_sheet(
+    month: Optional[str] = Query(None, description="Month in YYYY-MM format"),
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin)
+):
+    """
+    Admin endpoint to fetch complete company-wide monthly attendance sheet.
+    Computes exact real statuses (P, A, HD, L, LT, H, O, --), shift settings,
+    and KPI summaries in a single batch.
+    """
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today = now_local.date()
+
+    if month:
+        try:
+            parts = month.strip().split("-")
+            target_year = int(parts[0])
+            target_month = int(parts[1])
+        except Exception:
+            target_year = today.year
+            target_month = today.month
+    else:
+        target_year = today.year
+        target_month = today.month
+
+    _, days_in_month = calendar.monthrange(target_year, target_month)
+    month_start_dt = datetime(target_year, target_month, 1, 0, 0, 0)
+    month_end_dt = datetime(target_year, target_month, days_in_month, 23, 59, 59)
+
+    today_day = today.day if (today.year == target_year and today.month == target_month) else None
+
+    # Weekly offs from OfficeSetting
+    weekly_offs_raw = [d.strip().lower() for d in (settings.weekly_off_days or "Sunday").split(",") if d.strip()]
+
+    # Official Holidays in this month
+    holidays = db.query(models.Holiday).filter(
+        models.Holiday.date >= month_start_dt,
+        models.Holiday.date <= month_end_dt
+    ).all()
+    holiday_map = {}
+    holiday_days = []
+    for h in holidays:
+        if h.date:
+            h_d = h.date.date() if hasattr(h.date, 'date') else h.date
+            holiday_map[h_d] = getattr(h, 'name', None) or getattr(h, 'title', None) or "Holiday"
+            holiday_days.append(h_d.day)
+
+    # Approved Leaves in this month
+    approved_leaves = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.status == "APPROVED",
+        models.LeaveRequest.from_date <= month_end_dt,
+        models.LeaveRequest.to_date >= month_start_dt
+    ).all()
+    leaves_by_emp = {}
+    for lr in approved_leaves:
+        if lr.from_date and lr.to_date:
+            curr_l = lr.from_date.date() if hasattr(lr.from_date, 'date') else lr.from_date
+            end_l = lr.to_date.date() if hasattr(lr.to_date, 'date') else lr.to_date
+            while curr_l <= end_l:
+                if curr_l.year == target_year and curr_l.month == target_month:
+                    leaves_by_emp.setdefault(lr.employee_id, set()).add(curr_l)
+                curr_l += timedelta(days=1)
+
+    # All attendance logs for this month
+    all_logs = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.attendance_date >= month_start_dt,
+        models.AttendanceLog.attendance_date <= month_end_dt
+    ).all()
+    logs_by_emp_date = {}
+    for l in all_logs:
+        l_date = l.attendance_date.date() if hasattr(l.attendance_date, 'date') else l.attendance_date
+        logs_by_emp_date[(l.employee_id, l_date)] = l
+
+    # All Employees
+    employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").order_by(models.User.name.asc()).all()
+
+    emp_responses = []
+    total_company_present = 0.0
+    total_company_absent = 0
+    total_company_leave = 0
+    total_company_late = 0
+    total_company_half_day = 0
+    total_company_overtime = 0
+
+    half_day_min_mins = int(settings.half_day_minimum_hours * 60)
+
+    for emp in employees:
+        emp_id = emp.employee_id or f"EMP-{emp.id}"
+        emp_leaves = leaves_by_emp.get(emp_id, set())
+
+        # Determine joining date
+        join_dt = None
+        if emp.joining_date:
+            try:
+                join_dt = datetime.strptime(str(emp.joining_date).split('T')[0], "%Y-%m-%d").date()
+            except Exception:
+                pass
+        if not join_dt and emp.created_at:
+            join_dt = emp.created_at.date() if hasattr(emp.created_at, 'date') else emp.created_at
+
+        days_dict = {}
+        emp_present = 0.0
+        emp_absent = 0
+        emp_late = 0
+        emp_leave = 0
+        emp_half_day = 0
+        emp_overtime = 0
+        emp_scheduled_workdays = 0
+
+        for d in range(1, days_in_month + 1):
+            curr_date = date(target_year, target_month, d)
+            day_key = str(d)
+
+            # Future day check
+            is_future = False
+            if target_year > today.year:
+                is_future = True
+            elif target_year == today.year:
+                if target_month > today.month:
+                    is_future = True
+                elif target_month == today.month and d > today.day:
+                    is_future = True
+
+            # Pre-joining check
+            is_pre_joining = (join_dt is not None and curr_date < join_dt)
+
+            if is_pre_joining:
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="--",
+                    note=f"Joined on {join_dt.strftime('%d %b %Y')}" if join_dt else "Not yet joined"
+                )
+                continue
+
+            if is_future:
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="--",
+                    note="Upcoming day"
+                )
+                continue
+
+            is_weekend = (curr_date.strftime("%A").lower() in weekly_offs_raw)
+            is_holiday = (curr_date in holiday_map)
+            is_leave = (curr_date in emp_leaves)
+            att_log = logs_by_emp_date.get((emp_id, curr_date))
+
+            # Not weekend and not holiday -> regular scheduled workday
+            if not is_weekend and not is_holiday:
+                emp_scheduled_workdays += 1
+
+            if att_log:
+                p_in = att_log.punch_in.strftime("%I:%M %p") if att_log.punch_in else "--"
+                p_out = att_log.punch_out.strftime("%I:%M %p") if att_log.punch_out else "--"
+                w_hours = att_log.working_hours or (_format_duration(timedelta(minutes=att_log.working_minutes)) if att_log.working_minutes else "--")
+                late_m = att_log.late_minutes or 0
+                ot_m = att_log.overtime_minutes or 0
+                is_wfh = (att_log.work_mode == "WFH" or att_log.wfh_status == "APPROVED")
+                is_reg = (att_log.source == "MANUAL_CORRECTION")
+
+                status_str = "P"
+                note_parts = []
+                if is_reg:
+                    note_parts.append("Regularized by Admin")
+                if is_wfh:
+                    note_parts.append("Work From Home")
+
+                if att_log.status == "HALF_DAY" or (0 < (att_log.working_minutes or 0) < half_day_min_mins and curr_date != today):
+                    status_str = "HD"
+                    emp_present += 0.5
+                    emp_half_day += 1
+                    total_company_half_day += 1
+                    total_company_present += 0.5
+                    note_parts.append("Half Day")
+                elif late_m > 0 or att_log.status == "LATE":
+                    status_str = "LT"
+                    emp_present += 1.0
+                    emp_late += 1
+                    total_company_late += 1
+                    total_company_present += 1.0
+                    note_parts.append(f"Late by {late_m} mins" if late_m > 0 else "Late Arrival")
+                elif ot_m > 0 and (is_weekend or is_holiday or att_log.status == "OVERTIME"):
+                    status_str = "O"
+                    emp_present += 1.0
+                    emp_overtime += 1
+                    total_company_overtime += 1
+                    total_company_present += 1.0
+                    note_parts.append(f"+{ot_m} mins Overtime")
+                else:
+                    status_str = "P"
+                    emp_present += 1.0
+                    total_company_present += 1.0
+
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status=status_str,
+                    clock_in=p_in,
+                    clock_out=p_out,
+                    working_hours=w_hours,
+                    working_minutes=att_log.working_minutes or 0,
+                    late_minutes=late_m,
+                    overtime_minutes=ot_m,
+                    is_wfh=is_wfh,
+                    is_regularized=is_reg,
+                    note=" · ".join(note_parts) if note_parts else ("Present" if status_str == "P" else "")
+                )
+            else:
+                if is_holiday:
+                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                        status="H",
+                        note=holiday_map.get(curr_date, "Holiday")
+                    )
+                elif is_weekend:
+                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                        status="H",
+                        note="Weekly Off"
+                    )
+                elif is_leave:
+                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                        status="L",
+                        note="Approved Leave"
+                    )
+                    emp_leave += 1
+                    total_company_leave += 1
+                else:
+                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                        status="A",
+                        note="Absent"
+                    )
+                    emp_absent += 1
+                    total_company_absent += 1
+
+        effective_workdays = max(1, emp_scheduled_workdays - emp_leave) if emp_scheduled_workdays > 0 else 0
+        att_pct = round(min(100.0, (emp_present / effective_workdays) * 100.0)) if effective_workdays > 0 else 0
+
+        emp_responses.append(schemas.MonthlySheetEmployee(
+            employee_id=emp_id,
+            user_id=emp.id,
+            name=emp.name,
+            department=emp.department or "General",
+            joining_date=str(join_dt) if join_dt else None,
+            days=days_dict,
+            total_present=emp_present,
+            total_absent=emp_absent,
+            total_late=emp_late,
+            total_leave=emp_leave,
+            total_half_day=emp_half_day,
+            total_overtime=emp_overtime,
+            total_working_days=emp_scheduled_workdays,
+            attendance_percentage=att_pct
+        ))
+
+    summary = schemas.MonthlySheetSummary(
+        total_present=total_company_present,
+        total_absent=total_company_absent,
+        total_leave=total_company_leave,
+        total_late=total_company_late,
+        total_half_day=total_company_half_day,
+        total_overtime=total_company_overtime
+    )
+
+    return schemas.MonthlySheetResponse(
+        success=True,
+        month=f"{target_year}-{target_month:02d}",
+        days_in_month=days_in_month,
+        today_day=today_day,
+        shift_start=settings.work_day_start or "09:00",
+        shift_end=settings.work_day_end or "18:00",
+        grace_minutes=settings.late_grace_minutes or 15,
+        weekly_offs=[w.capitalize() for w in weekly_offs_raw],
+        holiday_days=holiday_days,
+        summary=summary,
+        employees=emp_responses
     )

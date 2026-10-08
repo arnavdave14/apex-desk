@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../theme/app_motion.dart';
 import '../../widgets/dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import '../../widgets/dashboard/hero_section.dart';
 import '../../widgets/employee/employee_today_tasks_widget.dart';
@@ -43,31 +44,43 @@ class _EmployeeDashboardScreenState
   final List<Map<String, dynamic>> _navigationSearchItems = [
     {
       'title': 'Dashboard',
-      'subtitle': 'Personal workspace overview',
+      'subtitle': 'Personal workspace overview • Click to open',
       'route': '/employee',
       'icon': LucideIcons.layoutDashboard,
     },
     {
+      'title': 'Today Tasks',
+      'subtitle': 'Assigned tasks & to-dos • Click to open',
+      'route': '/employee/tasks',
+      'icon': LucideIcons.checkSquare,
+    },
+    {
       'title': 'Attendance',
-      'subtitle': 'Clock in/out & history',
+      'subtitle': 'Clock in/out & history • Click to open',
       'route': '/employee/attendance',
       'icon': LucideIcons.clock,
     },
     {
       'title': 'My Projects',
-      'subtitle': 'Assigned project timelines',
+      'subtitle': 'Assigned project timelines • Click to open',
       'route': '/employee/projects',
       'icon': LucideIcons.briefcase,
     },
     {
+      'title': 'Employee Leads',
+      'subtitle': 'Manage assigned customer leads • Click to open',
+      'route': '/employee/leads',
+      'icon': LucideIcons.userCheck,
+    },
+    {
       'title': 'Apply Leave',
       'icon': LucideIcons.calendarOff,
-      'subtitle': 'Request & track leaves',
+      'subtitle': 'Request & track leaves • Click to open',
       'route': '/employee/leave',
     },
     {
       'title': 'Salary',
-      'subtitle': 'View slips & salary breakdown',
+      'subtitle': 'View slips & salary breakdown • Click to open',
       'route': '/employee/salary',
       'icon': LucideIcons.banknote,
     },
@@ -101,33 +114,34 @@ class _EmployeeDashboardScreenState
             },
           ),
         },
-        child: PrimaryScrollController(
+        child: SingleChildScrollView(
           controller: _scrollController,
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            child: Padding(
+          child: Padding(
               padding: const EdgeInsets.all(24.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── 1. Hero Section + Search Bar + Welcome Header ──────────
-                  HeroSection(
-                    searchController: _searchController,
-                    searchFocusNode: _searchFocusNode,
-                    searchQuery: _searchQuery,
-                    onSearchChanged: (val) {
-                      setState(() {
-                        _searchQuery = val.toLowerCase().trim();
-                      });
-                    },
-                    onSearchClear: () {
-                      _searchController.clear();
-                      _searchFocusNode.unfocus();
-                      setState(() {
-                        _searchQuery = '';
-                      });
-                    },
-                    searchItems: _navigationSearchItems,
+                  StaggeredEntrance(
+                    index: 0,
+                    child: HeroSection(
+                      searchController: _searchController,
+                      searchFocusNode: _searchFocusNode,
+                      searchQuery: _searchQuery,
+                      onSearchChanged: (val) {
+                        setState(() {
+                          _searchQuery = val.toLowerCase().trim();
+                        });
+                      },
+                      onSearchClear: () {
+                        _searchController.clear();
+                        _searchFocusNode.unfocus();
+                        setState(() {
+                          _searchQuery = '';
+                        });
+                      },
+                      searchItems: _navigationSearchItems,
+                    ),
                   ),
                   const SizedBox(height: 24),
 
@@ -139,39 +153,48 @@ class _EmployeeDashboardScreenState
                         return Column(
                           children: [
                             // Grid Row 1: Today's Tasks | Attendance Summary
-                            const Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: EmployeeTodayTasksWidget()),
-                                SizedBox(width: 24),
-                                Expanded(
-                                  child: EmployeeAttendanceSummaryWidget(),
-                                ),
-                              ],
+                            const StaggeredEntrance(
+                              index: 1,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: EmployeeTodayTasksWidget()),
+                                  SizedBox(width: 24),
+                                  Expanded(
+                                    child: EmployeeAttendanceSummaryWidget(),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 24),
 
                             // Grid Row 2: Recent Activity | My Projects
-                            const Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: EmployeeRecentActivityWidget()),
-                                SizedBox(width: 24),
-                                Expanded(child: EmployeeMyProjectsWidget()),
-                              ],
+                            const StaggeredEntrance(
+                              index: 2,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: EmployeeRecentActivityWidget()),
+                                  SizedBox(width: 24),
+                                  Expanded(child: EmployeeMyProjectsWidget()),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 24),
 
                             // Grid Row 3: Leave Summary | Performance Summary
-                            const Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: EmployeeLeaveSummaryWidget()),
-                                SizedBox(width: 24),
-                                Expanded(
-                                  child: EmployeePerformanceSummaryWidget(),
-                                ),
-                              ],
+                            const StaggeredEntrance(
+                              index: 3,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: EmployeeLeaveSummaryWidget()),
+                                  SizedBox(width: 24),
+                                  Expanded(
+                                    child: EmployeePerformanceSummaryWidget(),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         );
@@ -179,17 +202,17 @@ class _EmployeeDashboardScreenState
                         // Stacked Layout for narrow screens
                         return const Column(
                           children: [
-                            EmployeeTodayTasksWidget(),
+                            StaggeredEntrance(index: 1, child: EmployeeTodayTasksWidget()),
                             SizedBox(height: 20),
-                            EmployeeAttendanceSummaryWidget(),
+                            StaggeredEntrance(index: 2, child: EmployeeAttendanceSummaryWidget()),
                             SizedBox(height: 20),
-                            EmployeeRecentActivityWidget(),
+                            StaggeredEntrance(index: 3, child: EmployeeRecentActivityWidget()),
                             SizedBox(height: 20),
-                            EmployeeMyProjectsWidget(),
+                            StaggeredEntrance(index: 4, child: EmployeeMyProjectsWidget()),
                             SizedBox(height: 20),
-                            EmployeeLeaveSummaryWidget(),
+                            StaggeredEntrance(index: 5, child: EmployeeLeaveSummaryWidget()),
                             SizedBox(height: 20),
-                            EmployeePerformanceSummaryWidget(),
+                            StaggeredEntrance(index: 6, child: EmployeePerformanceSummaryWidget()),
                           ],
                         );
                       }
@@ -198,13 +221,15 @@ class _EmployeeDashboardScreenState
                   const SizedBox(height: 24),
 
                   // ── 3. Employee Work Status Bar (Bottom Summary) ───────────
-                  const EmployeeWorkStatusBar(),
+                  const StaggeredEntrance(
+                    index: 4,
+                    child: EmployeeWorkStatusBar(),
+                  ),
                 ],
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }

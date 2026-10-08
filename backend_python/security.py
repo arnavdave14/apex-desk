@@ -1,5 +1,5 @@
 # pyrefly: ignore [missing-import]
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Union
 import bcrypt
 from datetime import datetime, timedelta, timezone
 from jose import jwt, JWTError
@@ -188,35 +188,78 @@ def verify_temp_token(token: str, expected_purpose: str = "first_login") -> dict
     except JWTError:
         raise credentials_exception
 
+def is_user_project_manager_or_admin(
+    db: Session,
+    project_or_id: Any,
+    user: Optional[models.User]
+) -> bool:
+    """
+    Checks if a user is an Admin or the assigned Project Manager for a specific project.
+    - Admin has access to all projects.
+    - Assigned Project Manager matches via employee_id or manager_name for the specific project.
+    - Regular members and other users return False.
+    """
+    if not user:
+        return False
+    if (user.role or "").upper() == "ADMIN":
+        return True
+    if not project_or_id:
+        return False
+
+    if isinstance(project_or_id, models.Project):
+        project = project_or_id
+    else:
+        try:
+            proj_id_int = int(project_or_id)
+            project = db.query(models.Project).filter(models.Project.id == proj_id_int).first()
+        except (ValueError, TypeError):
+            return False
+
+    if not project:
+        return False
+
+    emp_id = (user.employee_id or "").strip().lower()
+    mgr_id = (project.manager_id or "").strip().lower()
+    if emp_id and mgr_id and emp_id == mgr_id:
+        return True
+
+    user_name = (user.name or "").strip().lower()
+    mgr_name = (project.manager_name or "").strip().lower()
+    if user_name and mgr_name:
+        if user_name == mgr_name or user_name.startswith(f"{mgr_name} ") or mgr_name.startswith(f"{user_name} "):
+            return True
+
+    return False
+
 def is_user_authorized_for_project(db: Session, project_id: int, user: models.User) -> bool:
     """
     Checks if a user is authorized to access a project and its chat.
     - Admin has access to all projects.
+    - Assigned Project Manager has access to their project.
     - Employee has access if:
-        1. They are in project_members
-        2. OR they are the project manager
+        1. They are the project manager or admin
+        2. OR they are in project_members
         3. OR they are assigned to any task in that project
     """
     if not user:
         return False
     if (user.role or "").upper() == "ADMIN":
         return True
-    
-    emp_id = user.employee_id
+
+    # 1. Check Project Manager or Admin
+    if is_user_project_manager_or_admin(db, project_id, user):
+        return True
+
+    emp_id = (user.employee_id or "").strip()
     if not emp_id:
         return False
-    
-    # 1. Check Project Membership
+
+    # 2. Check Project Membership
     is_member = db.query(models.ProjectMember).filter(
         models.ProjectMember.project_id == project_id,
         models.ProjectMember.employee_id == emp_id
     ).first()
     if is_member:
-        return True
-
-    # 2. Check Project Manager
-    project = db.query(models.Project).filter(models.Project.id == project_id).first()
-    if project and project.manager_id and project.manager_id == emp_id:
         return True
 
     # 3. Check Task Assignment in this Project
@@ -228,4 +271,37 @@ def is_user_authorized_for_project(db: Session, project_id: int, user: models.Us
         return True
 
     return False
+
+
+def is_user_authorized_for_project_chat(db: Session, project_id: int, user: models.User) -> bool:
+    """
+    Strict authorization check specifically for Project Chat.
+    Approved Rule:
+    Only ADMIN, Project Manager, or Project Member.
+    A task assignee who is NOT a project member must NOT receive Project Chat access.
+    """
+    if not user:
+        return False
+    if (user.role or "").upper() == "ADMIN":
+        return True
+
+    # 1. Check Project Manager or Admin
+    if is_user_project_manager_or_admin(db, project_id, user):
+        return True
+
+    emp_id = (user.employee_id or "").strip()
+    if not emp_id:
+        return False
+
+    # 2. Check Project Membership (ONLY project members have chat access)
+    is_member = db.query(models.ProjectMember).filter(
+        models.ProjectMember.project_id == project_id,
+        models.ProjectMember.employee_id == emp_id
+    ).first()
+    if is_member:
+        return True
+
+    return False
+
+
 

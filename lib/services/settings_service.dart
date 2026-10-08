@@ -90,6 +90,12 @@ class SettingsService {
 
         merged['overtimeEnabled'] = data['overtime_enabled'] ?? true;
         merged['weekoffOvertimeEnabled'] = data['weekoff_overtime_enabled'] ?? true;
+
+        if (data['office_wifi_ssid'] != null) merged['officeWifiSsid'] = data['office_wifi_ssid'];
+        if (data['office_wifi_bssid'] != null) merged['officeWifiBssid'] = data['office_wifi_bssid'];
+        if (data['office_ip_range'] != null) merged['officeIpRange'] = data['office_ip_range'];
+        merged['allowWfh'] = data['allow_wfh'] ?? true;
+        merged['requireWfhApproval'] = data['require_wfh_approval'] ?? false;
       }
     } catch (e) {
       debugPrint("Error fetching office timings & branding from backend: $e");
@@ -180,6 +186,11 @@ class SettingsService {
             'office_address': updatedSettings['officeAddress'],
             'gstin_tax_id': updatedSettings['gstinTaxId'],
             'default_currency': updatedSettings['defaultCurrency'],
+            'office_wifi_ssid': updatedSettings['officeWifiSsid'],
+            'office_wifi_bssid': updatedSettings['officeWifiBssid'],
+            'office_ip_range': updatedSettings['officeIpRange'],
+            'allow_wfh': updatedSettings['allowWfh'] ?? true,
+            'require_wfh_approval': updatedSettings['requireWfhApproval'] ?? false,
           };
 
           final response = await http.put(

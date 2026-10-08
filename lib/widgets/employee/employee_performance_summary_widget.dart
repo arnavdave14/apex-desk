@@ -1,81 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../providers/attendance_provider.dart';
+import '../../providers/projects_provider.dart';
+import '../../providers/today_tasks_provider.dart';
+import '../../theme/app_motion.dart';
 import '../dashboard/premium_content_card.dart';
 
-/// Employee Performance Summary Widget — Premium enterprise HRMS card.
-/// Overall score with count-up animation, animated per-metric progress bars,
-/// trend indicators, and compact bottom stat cards.
-class EmployeePerformanceSummaryWidget extends StatefulWidget {
+/// Employee Performance Summary Widget — Displays transparent, real productivity metrics
+/// derived from Attendance, Task Completion, and Active Projects.
+class EmployeePerformanceSummaryWidget extends ConsumerStatefulWidget {
   const EmployeePerformanceSummaryWidget({super.key});
 
   @override
-  State<EmployeePerformanceSummaryWidget> createState() =>
+  ConsumerState<EmployeePerformanceSummaryWidget> createState() =>
       _EmployeePerformanceSummaryWidgetState();
 }
 
 class _EmployeePerformanceSummaryWidgetState
-    extends State<EmployeePerformanceSummaryWidget>
+    extends ConsumerState<EmployeePerformanceSummaryWidget>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animCtrl;
-
-  // Static data (remains SQLite/API ready — replace with provider values)
-  static const double _overallScore = 0.94;
-  static const int _overallPct = 94;
-
-  static const _metrics = [
-    _MetricData(
-      label: 'Attendance',
-      pct: 0.98,
-      value: '98%',
-      trend: '+2%',
-      up: true,
-      color: Color(0xFF10B981),
-    ),
-    _MetricData(
-      label: 'Task Completion',
-      pct: 0.92,
-      value: '92%',
-      trend: '+5%',
-      up: true,
-      color: Color(0xFF6366F1),
-    ),
-    _MetricData(
-      label: 'Weekly Productivity',
-      pct: 0.95,
-      value: '95%',
-      trend: '-1%',
-      up: false,
-      color: Color(0xFF8B5CF6),
-    ),
-  ];
-
-  static const _stats = [
-    _StatData(
-      icon: LucideIcons.briefcase,
-      label: 'Running Projects',
-      value: '03 Active',
-      accent: Color(0xFF6366F1),
-    ),
-    _StatData(
-      icon: LucideIcons.star,
-      label: 'Quality Rating',
-      value: '4.9 / 5',
-      accent: Color(0xFFF59E0B),
-    ),
-    _StatData(
-      icon: LucideIcons.clock,
-      label: 'Avg. Hours',
-      value: '8h 20m',
-      accent: Color(0xFF10B981),
-    ),
-  ];
 
   @override
   void initState() {
     super.initState();
     _animCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
+      duration: AppMotion.progress,
     )..forward();
   }
 
@@ -85,116 +37,278 @@ class _EmployeePerformanceSummaryWidgetState
     super.dispose();
   }
 
+  _BadgeData _getBadgeData(double? scorePct, bool isLoading) {
+    if (isLoading) {
+      return const _BadgeData(
+        label: 'Loading...',
+        colors: [Color(0xFF64748B), Color(0xFF94A3B8)],
+      );
+    }
+    if (scorePct == null) {
+      return const _BadgeData(
+        label: 'No Data',
+        colors: [Color(0xFF64748B), Color(0xFF94A3B8)],
+      );
+    }
+    if (scorePct >= 90) {
+      return const _BadgeData(
+        label: 'Excellent',
+        colors: [Color(0xFF10B981), Color(0xFF34D399)],
+      );
+    }
+    if (scorePct >= 75) {
+      return const _BadgeData(
+        label: 'Good',
+        colors: [Color(0xFF3B82F6), Color(0xFF60A5FA)],
+      );
+    }
+    if (scorePct >= 50) {
+      return const _BadgeData(
+        label: 'Average',
+        colors: [Color(0xFFF59E0B), Color(0xFFFBBF24)],
+      );
+    }
+    return const _BadgeData(
+      label: 'Needs Focus',
+      colors: [Color(0xFFEF4444), Color(0xFFF87171)],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // ── Riverpod Subscriptions ──────────────────────────────────────
+    final attendanceState = ref.watch(attendanceProvider);
+    final todayTasks = ref.watch(todayTasksProvider);
+    final employeeProjects = ref.watch(employeeProjectsProvider);
+
+    // ── Metric Computations ──────────────────────────────────────────
+    final monthlySummary = attendanceState.dashboardData?.monthlySummary;
+    final weeklyAnalytics = attendanceState.dashboardData?.weeklyAnalytics;
+
+    // 1. Attendance Rate
+    final bool hasAttendanceData = monthlySummary != null &&
+        (monthlySummary.scheduledWorkingDays > 0 ||
+            monthlySummary.presentCount > 0);
+    final double? attendancePct = hasAttendanceData
+        ? monthlySummary.attendancePercentage.clamp(0.0, 100.0)
+        : null;
+
+    // 2. Task Completion Rate (Active Selected Work Date Tasks)
+    final int totalTasks = todayTasks.length;
+    final int completedTasks = todayTasks.where((t) => t.isCompleted).length;
+    final bool hasTaskData = totalTasks > 0;
+    final double? taskCompletionPct = hasTaskData
+        ? ((completedTasks / totalTasks) * 100.0).clamp(0.0, 100.0)
+        : null;
+
+    // 3. Weekly Attendance Rate
+    final double? weeklyAttendancePct =
+        (weeklyAnalytics != null && weeklyAnalytics.days.isNotEmpty)
+            ? weeklyAnalytics.attendancePercentage.clamp(0.0, 100.0)
+            : null;
+
+    // 4. Overall Derived Summary Score
+    double? overallScorePct;
+    if (attendancePct != null && taskCompletionPct != null) {
+      overallScorePct = (attendancePct + taskCompletionPct) / 2.0;
+    } else if (attendancePct != null) {
+      overallScorePct = attendancePct;
+    } else if (taskCompletionPct != null) {
+      overallScorePct = taskCompletionPct;
+    }
+
+    final double overallScoreFactor = (overallScorePct != null)
+        ? (overallScorePct / 100.0).clamp(0.0, 1.0)
+        : 0.0;
+    final int overallDisplayPct =
+        (overallScorePct != null) ? overallScorePct.round() : 0;
+
+    final badge = _getBadgeData(overallScorePct, attendanceState.isLoading);
+
+    final metrics = [
+      _MetricData(
+        label: 'Monthly Attendance',
+        pct: attendancePct != null
+            ? (attendancePct / 100.0).clamp(0.0, 1.0)
+            : 0.0,
+        value: attendancePct != null ? '${attendancePct.round()}%' : 'N/A',
+        color: const Color(0xFF10B981),
+      ),
+      _MetricData(
+        label: 'Today Task Completion',
+        pct: taskCompletionPct != null
+            ? (taskCompletionPct / 100.0).clamp(0.0, 1.0)
+            : 0.0,
+        value: hasTaskData && taskCompletionPct != null
+            ? '$completedTasks/$totalTasks (${taskCompletionPct.round()}%)'
+            : 'No tasks',
+        color: const Color(0xFF6366F1),
+      ),
+      _MetricData(
+        label: 'Weekly Attendance',
+        pct: weeklyAttendancePct != null
+            ? (weeklyAttendancePct / 100.0).clamp(0.0, 1.0)
+            : 0.0,
+        value: weeklyAttendancePct != null
+            ? '${weeklyAttendancePct.round()}%'
+            : 'N/A',
+        color: const Color(0xFF8B5CF6),
+      ),
+    ];
+
+    final int activeProjectsCount = employeeProjects
+        .where((p) =>
+            p.status.toLowerCase() != 'done' &&
+            p.status.toLowerCase() != 'completed')
+        .length;
+
+    final String presentDaysStr = (monthlySummary != null &&
+            monthlySummary.scheduledWorkingDays > 0)
+        ? '${monthlySummary.presentCount}/${monthlySummary.scheduledWorkingDays} Days'
+        : (monthlySummary != null
+            ? '${monthlySummary.presentCount} Days'
+            : 'N/A');
+
+    final String avgHoursStr = monthlySummary?.avgWorkingHoursStr ?? '--';
+
+    final stats = [
+      _StatData(
+        icon: LucideIcons.briefcase,
+        label: 'Active Projects',
+        value: '$activeProjectsCount Active',
+        accent: const Color(0xFF6366F1),
+      ),
+      _StatData(
+        icon: LucideIcons.calendarCheck,
+        label: 'Present Days',
+        value: presentDaysStr,
+        accent: const Color(0xFFF59E0B),
+      ),
+      _StatData(
+        icon: LucideIcons.clock,
+        label: 'Avg. Daily Hours',
+        value: avgHoursStr,
+        accent: const Color(0xFF10B981),
+      ),
+    ];
+
     return SizedBox(
-      height: 320,
+      height: 340,
       child: PremiumContentCard(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header ─────────────────────────────────────────────────
-          PremiumCardHeader(
-            icon: const Icon(
-              LucideIcons.trendingUp,
-              color: Color(0xFF10B981),
-              size: 16,
-            ),
-            title: 'Performance Summary',
-            iconBackgroundColor: const Color(
-              0xFF10B981,
-            ).withValues(alpha: 0.12),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF10B981), Color(0xFF34D399)],
-                ),
-                borderRadius: BorderRadius.circular(20),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Header ─────────────────────────────────────────────────
+            PremiumCardHeader(
+              icon: const Icon(
+                LucideIcons.trendingUp,
+                color: Color(0xFF10B981),
+                size: 16,
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
+              title: 'Performance Summary',
+              iconBackgroundColor: const Color(
+                0xFF10B981,
+              ).withValues(alpha: 0.12),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: badge.colors,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(LucideIcons.trophy,
+                        size: 10, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Text(
+                      badge.label,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // ── Score + Metrics Row ────────────────────────────────────
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(LucideIcons.trophy, size: 10, color: Colors.white),
-                  SizedBox(width: 4),
-                  Text(
-                    'Excellent',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: 0.2,
+                  // Overall Score Column
+                  _OverallScoreSection(
+                    animCtrl: _animCtrl,
+                    overallPct: overallDisplayPct,
+                    overallScore: overallScoreFactor,
+                    hasData: overallScorePct != null,
+                    isDark: isDark,
+                  ),
+                  const SizedBox(width: 16),
+                  // Metrics Breakdown
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: metrics
+                          .map(
+                            (m) => _MetricRow(
+                              data: m,
+                              isDark: isDark,
+                              animCtrl: _animCtrl,
+                            ),
+                          )
+                          .toList(),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 10),
 
-          // ── Score + Metrics Row ────────────────────────────────────
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Overall Score Column
-                _OverallScoreSection(
-                  animCtrl: _animCtrl,
-                  overallPct: _overallPct,
-                  overallScore: _overallScore,
-                  isDark: isDark,
-                ),
-                const SizedBox(width: 16),
-                // Metrics Breakdown
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: _metrics
-                        .map(
-                          (m) => _MetricRow(
-                            data: m,
-                            isDark: isDark,
-                            animCtrl: _animCtrl,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-              ],
+            // ── Bottom Stat Cards ──────────────────────────────────────
+            Row(
+              children: stats.expand((s) sync* {
+                yield Expanded(
+                  child: _StatCard(data: s, isDark: isDark),
+                );
+                if (s != stats.last) yield const SizedBox(width: 8);
+              }).toList(),
             ),
-          ),
-          const SizedBox(height: 10),
-
-          // ── Bottom Stat Cards ──────────────────────────────────────
-          Row(
-            children: _stats.expand((s) sync* {
-              yield Expanded(
-                child: _StatCard(data: s, isDark: isDark),
-              );
-              if (s != _stats.last) yield const SizedBox(width: 8);
-            }).toList(),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
 }
 
-// ─── Overall Score Section ───────────────────────────────────────────────────
+class _BadgeData {
+  final String label;
+  final List<Color> colors;
+  const _BadgeData({required this.label, required this.colors});
+}
+
 class _OverallScoreSection extends StatelessWidget {
   final AnimationController animCtrl;
   final int overallPct;
   final double overallScore;
+  final bool hasData;
   final bool isDark;
 
   const _OverallScoreSection({
     required this.animCtrl,
     required this.overallPct,
     required this.overallScore,
+    required this.hasData,
     required this.isDark,
   });
 
@@ -205,7 +319,6 @@ class _OverallScoreSection extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Circular gauge
           SizedBox(
             width: 72,
             height: 72,
@@ -220,9 +333,8 @@ class _OverallScoreSection extends StatelessWidget {
                 return Stack(
                   alignment: Alignment.center,
                   children: [
-                    // Outer track
                     CircularProgressIndicator(
-                      value: animValue,
+                      value: hasData ? animValue : 0.0,
                       strokeWidth: 7,
                       strokeCap: StrokeCap.round,
                       backgroundColor: isDark
@@ -232,18 +344,16 @@ class _OverallScoreSection extends StatelessWidget {
                         Color(0xFF10B981),
                       ),
                     ),
-                    // Center text
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          '$displayPct%',
+                          hasData ? '$displayPct%' : 'N/A',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: hasData ? 16 : 14,
                             fontWeight: FontWeight.w800,
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF0F172A),
+                            color:
+                                isDark ? Colors.white : const Color(0xFF0F172A),
                             height: 1.0,
                           ),
                         ),
@@ -275,7 +385,7 @@ class _OverallScoreSection extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            'Performance',
+            'Summary',
             style: TextStyle(
               fontSize: 9,
               color: isDark ? Colors.white38 : Colors.black45,
@@ -287,26 +397,20 @@ class _OverallScoreSection extends StatelessWidget {
   }
 }
 
-// ─── Metric Data Model ───────────────────────────────────────────────────────
 class _MetricData {
   final String label;
   final double pct;
   final String value;
-  final String trend;
-  final bool up;
   final Color color;
 
   const _MetricData({
     required this.label,
     required this.pct,
     required this.value,
-    required this.trend,
-    required this.up,
     required this.color,
   });
 }
 
-// ─── Metric Row ──────────────────────────────────────────────────────────────
 class _MetricRow extends StatelessWidget {
   final _MetricData data;
   final bool isDark;
@@ -334,61 +438,17 @@ class _MetricRow extends StatelessWidget {
                 color: isDark ? Colors.white60 : Colors.black54,
               ),
             ),
-            Row(
-              children: [
-                Text(
-                  data.value,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: data.color,
-                  ),
-                ),
-                const SizedBox(width: 5),
-                // Trend chip
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: data.up
-                        ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                        : const Color(0xFFEF4444).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        data.up
-                            ? LucideIcons.trendingUp
-                            : LucideIcons.trendingDown,
-                        size: 8,
-                        color: data.up
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444),
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        data.trend,
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          color: data.up
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFFEF4444),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            Text(
+              data.value,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: data.color,
+              ),
             ),
           ],
         ),
         const SizedBox(height: 4),
-        // Animated progress bar
         AnimatedBuilder(
           animation: CurvedAnimation(
             parent: animCtrl,
@@ -407,7 +467,7 @@ class _MetricRow extends StatelessWidget {
                           : Colors.black.withValues(alpha: 0.06),
                     ),
                     FractionallySizedBox(
-                      widthFactor: animCtrl.value * data.pct,
+                      widthFactor: (animCtrl.value * data.pct).clamp(0.0, 1.0),
                       child: Container(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -431,7 +491,6 @@ class _MetricRow extends StatelessWidget {
   }
 }
 
-// ─── Stat Data Model ─────────────────────────────────────────────────────────
 class _StatData {
   final IconData icon;
   final String label;
@@ -446,7 +505,6 @@ class _StatData {
   });
 }
 
-// ─── Stat Card ───────────────────────────────────────────────────────────────
 class _StatCard extends StatefulWidget {
   final _StatData data;
   final bool isDark;
@@ -464,8 +522,16 @@ class _StatCardState extends State<_StatCard> {
     final d = widget.data;
     final isDark = widget.isDark;
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_hovered) setState(() => _hovered = true);
+        });
+      },
+      onExit: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _hovered) setState(() => _hovered = false);
+        });
+      },
       cursor: SystemMouseCursors.basic,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -474,13 +540,12 @@ class _StatCardState extends State<_StatCard> {
           color: _hovered
               ? d.accent.withValues(alpha: isDark ? 0.12 : 0.07)
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : Colors.black.withValues(alpha: 0.03)),
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : Colors.black.withValues(alpha: 0.03)),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: _hovered
-                ? d.accent.withValues(alpha: 0.3)
-                : Colors.transparent,
+            color:
+                _hovered ? d.accent.withValues(alpha: 0.3) : Colors.transparent,
             width: 1.1,
           ),
         ),

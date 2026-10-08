@@ -6,7 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_colors.dart';
 import '../../models/project_model.dart';
+import '../../models/project_status.dart';
 import '../../models/project_task_model.dart';
+import '../shared/project_documents_screen.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/project_task_provider.dart';
 import '../../providers/employees_provider.dart';
@@ -18,6 +20,7 @@ import '../../utils/workspace_utils.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../widgets/project/project_chat_drawer.dart';
 import '../../widgets/project/project_kanban_board.dart';
+import '../../widgets/common/apex_action_menu.dart';
 
 // ─── Gradient for Project Avatar ─────────────────────────────
 const _projectGradients = [
@@ -38,34 +41,9 @@ List<Color> _gradientForProject(String name) {
 
 Color _statusColor(String status, bool isOverdue) {
   if (isOverdue) return AppColors.error;
-  switch (status.toLowerCase()) {
-    case 'done':
-    case 'completed':
-      return AppColors.success;
-    case 'running':
-    case 'in progress':
-      return const Color(0xFF3B82F6);
-    case 'review':
-      return const Color(0xFF8B5CF6);
-    case 'pending':
-    default:
-      return AppColors.warning;
-  }
+  return ProjectStatus.fromString(status).color;
 }
 
-Color _priorityColor(String priority) {
-  switch (priority.toLowerCase()) {
-    case 'urgent':
-      return const Color(0xFFEF4444);
-    case 'high':
-      return const Color(0xFFF97316);
-    case 'medium':
-      return const Color(0xFF3B82F6);
-    case 'low':
-    default:
-      return const Color(0xFF10B981);
-  }
-}
 
 class AdminProjectDetailScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -106,6 +84,17 @@ class _AdminProjectDetailScreenState
     super.dispose();
   }
 
+  void _switchTab(int newIndex) {
+    if (_tabController.index != newIndex) {
+      _tabController.animateTo(
+        newIndex,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOutCubic,
+      );
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -124,7 +113,7 @@ class _AdminProjectDetailScreenState
               const Text('Project not found', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                onPressed: () => context.pop(),
+                onPressed: () { if (context.canPop()) context.pop(); },
                 icon: const Icon(LucideIcons.arrowLeft, size: 16),
                 label: const Text('Go Back'),
                 style: ElevatedButton.styleFrom(
@@ -146,7 +135,6 @@ class _AdminProjectDetailScreenState
 
     final colors = _gradientForProject(project.projectName);
     final statusClr = _statusColor(project.status, project.isOverdue);
-    final priorityClr = _priorityColor(project.priority);
     final currencyFmt = NumberFormat.currency(symbol: '₹', decimalDigits: 0, locale: 'en_IN');
     final dateFmt = DateFormat('dd MMM yyyy');
 
@@ -165,7 +153,7 @@ class _AdminProjectDetailScreenState
                   Row(
                     children: [
                       InkWell(
-                        onTap: () => context.pop(),
+                        onTap: () { if (context.canPop()) context.pop(); },
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -291,21 +279,8 @@ class _AdminProjectDetailScreenState
                                           border: Border.all(color: statusClr.withValues(alpha: 0.3)),
                                         ),
                                         child: Text(
-                                          project.isOverdue ? 'Overdue' : project.status,
+                                          project.canonicalStatus.displayName,
                                           style: TextStyle(color: statusClr, fontWeight: FontWeight.bold, fontSize: 11.5),
-                                        ),
-                                      ),
-                                      // Priority Badge
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: priorityClr.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(color: priorityClr.withValues(alpha: 0.3)),
-                                        ),
-                                        child: Text(
-                                          'Priority: ${project.priority}',
-                                          style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 11.5),
                                         ),
                                       ),
                                       if (project.leadId != null && project.leadId!.isNotEmpty)
@@ -350,14 +325,66 @@ class _AdminProjectDetailScreenState
                             // Edit & Action Buttons
                             Row(
                               children: [
+                                Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () => showProjectChatDrawer(context, project, ref: ref),
+                                    borderRadius: BorderRadius.circular(20),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
+                                          color: AppColors.primary.withValues(alpha: isDark ? 0.45 : 0.28),
+                                          width: 1,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: isDark
+                                                ? Colors.black.withValues(alpha: 0.25)
+                                                : Colors.black.withValues(alpha: 0.04),
+                                            blurRadius: 4,
+                                            offset: const Offset(0, 1.5),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(LucideIcons.messageSquare, size: 15, color: AppColors.primary),
+                                          SizedBox(width: 7),
+                                          Text(
+                                            'Project Chat',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
                                 TextButton.icon(
-                                  onPressed: () => showProjectChatDrawer(context, project),
-                                  icon: const Icon(LucideIcons.messageSquare, size: 15),
-                                  label: const Text('Project Chat'),
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => ProjectDocumentsScreen(
+                                          projectId: project.id,
+                                          projectName: project.projectName,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(LucideIcons.fileText, size: 15),
+                                  label: const Text('Documents'),
                                   style: TextButton.styleFrom(
                                     foregroundColor: AppColors.primary,
                                     backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     shape: const StadiumBorder(),
                                   ),
                                 ),
@@ -369,42 +396,31 @@ class _AdminProjectDetailScreenState
                                   style: TextButton.styleFrom(
                                     foregroundColor: AppColors.primary,
                                     backgroundColor: AppColors.primary.withValues(alpha: 0.08),
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     shape: const StadiumBorder(),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 PopupMenuButton<String>(
+                                  position: PopupMenuPosition.under,
                                   icon: const Icon(LucideIcons.moreVertical, size: 18),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  shape: apexPopupMenuShape(isDark),
                                   color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                                  offset: const Offset(0, 40),
+                                  offset: const Offset(0, 6),
                                   onSelected: (val) {
-                                    if (val == 'archive') {
-                                      _toggleArchive(project);
-                                    } else if (val == 'delete') {
+                                    if (val == 'delete') {
                                       _confirmDelete(context, project);
                                     }
                                   },
                                   itemBuilder: (ctx) => [
-                                    PopupMenuItem(
-                                      value: 'archive',
-                                      child: Row(
-                                        children: [
-                                          Icon(project.isArchived ? LucideIcons.archiveRestore : LucideIcons.archive, size: 16),
-                                          const SizedBox(width: 10),
-                                          Text(project.isArchived ? 'Unarchive Project' : 'Archive Project'),
-                                        ],
-                                      ),
-                                    ),
                                     const PopupMenuItem(
                                       value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(LucideIcons.trash2, size: 16, color: AppColors.error),
-                                          SizedBox(width: 10),
-                                          Text('Delete Project', style: TextStyle(color: AppColors.error)),
-                                        ],
+                                      padding: EdgeInsets.zero,
+                                      child: ApexMenuHoverTile(
+                                        label: 'Delete Project',
+                                        icon: LucideIcons.trash2,
+                                        isDestructive: true,
+                                        isDark: true, // evaluated or uses error color
                                       ),
                                     ),
                                   ],
@@ -414,9 +430,9 @@ class _AdminProjectDetailScreenState
                           ],
                         ),
 
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 14),
                         const Divider(height: 1),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
 
                         // Metric Row
                         Row(
@@ -428,7 +444,7 @@ class _AdminProjectDetailScreenState
                           ],
                         ),
 
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
 
                         // Authoritative Progress Bar
                         Column(
@@ -440,7 +456,7 @@ class _AdminProjectDetailScreenState
                                 Text(
                                   'Overall Progress (Calculated from tasks)',
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                                   ),
@@ -448,19 +464,19 @@ class _AdminProjectDetailScreenState
                                 Text(
                                   '${project.calculatedProgress.toStringAsFixed(0)}%',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 13.5,
                                     fontWeight: FontWeight.bold,
                                     color: project.calculatedProgress >= 100 ? AppColors.success : AppColors.primary,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(4),
                               child: LinearProgressIndicator(
                                 value: project.progressFraction,
-                                minHeight: 8,
+                                minHeight: 6,
                                 backgroundColor: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   project.progress >= 100 ? AppColors.success : AppColors.primary,
@@ -501,22 +517,22 @@ class _AdminProjectDetailScreenState
                                   _AnimatedTabButton(
                                     title: 'Overview',
                                     isActive: _tabController.index == 0,
-                                    onTap: () => setState(() => _tabController.index = 0),
+                                    onTap: () => _switchTab(0),
                                   ),
                                   _AnimatedTabButton(
                                     title: 'Tasks (${project.tasks.length})',
                                     isActive: _tabController.index == 1,
-                                    onTap: () => setState(() => _tabController.index = 1),
+                                    onTap: () => _switchTab(1),
                                   ),
                                   _AnimatedTabButton(
                                     title: 'Team Members (${project.members.length})',
                                     isActive: _tabController.index == 2,
-                                    onTap: () => setState(() => _tabController.index = 2),
+                                    onTap: () => _switchTab(2),
                                   ),
                                   _AnimatedTabButton(
                                     title: 'Activity History (${project.activityLogs.length})',
                                     isActive: _tabController.index == 3,
-                                    onTap: () => setState(() => _tabController.index = 3),
+                                    onTap: () => _switchTab(3),
                                   ),
                                 ],
                               ),
@@ -538,15 +554,41 @@ class _AdminProjectDetailScreenState
               animation: _tabController,
               builder: (context, _) {
                 final index = _tabController.index;
+                Widget activeTab;
+                if (index == 0) {
+                  activeTab = _buildOverviewTab(project, isDark);
+                } else if (index == 1) {
+                  activeTab = _buildTasksTab(project, isDark, employees);
+                } else if (index == 2) {
+                  activeTab = _buildMembersTab(project, isDark, employees);
+                } else {
+                  activeTab = _buildActivityTab(project, isDark);
+                }
+
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: index == 0
-                      ? _buildOverviewTab(project, isDark)
-                      : index == 1
-                          ? _buildTasksTab(project, isDark, employees)
-                          : index == 2
-                              ? _buildMembersTab(project, isDark, employees)
-                              : _buildActivityTab(project, isDark),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    reverseDuration: const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0.0, 0.018),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey<int>(index),
+                      child: activeTab,
+                    ),
+                  ),
                 );
               },
             ),
@@ -820,6 +862,19 @@ class _AdminProjectDetailScreenState
                 final m = members[i];
                 final initial = m.employeeName.isNotEmpty ? m.employeeName[0].toUpperCase() : 'M';
 
+                // Look up actual employee designation
+                final emp = employees.where((e) =>
+                  e.employeeId == m.employeeId || e.id == m.employeeId
+                ).firstOrNull;
+                final designation = emp?.designation.trim() ?? '';
+                final projectRole = m.role.trim();
+                final subtitle = () {
+                  if (designation.isEmpty) return projectRole.isNotEmpty ? projectRole : 'Team Member';
+                  if (projectRole.isEmpty || projectRole.toLowerCase() == 'member') return designation;
+                  if (designation.toLowerCase() == projectRole.toLowerCase()) return projectRole;
+                  return '$projectRole · $designation';
+                }();
+
                 return Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -842,7 +897,7 @@ class _AdminProjectDetailScreenState
                           children: [
                             Text(m.employeeName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5), maxLines: 1, overflow: TextOverflow.ellipsis),
                             const SizedBox(height: 2),
-                            Text(m.role, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500)),
+                            Text(subtitle, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500), maxLines: 1, overflow: TextOverflow.ellipsis),
                           ],
                         ),
                       ),
@@ -1030,6 +1085,8 @@ class _AdminProjectDetailScreenState
   }
 
   void _showAddTaskDialog(BuildContext context, bool isDark, ProjectModel project, List<EmployeeModel> employees) {
+    final nextNumber = project.tasks.length + 1;
+    final codeC = TextEditingController(text: 'TASK-$nextNumber');
     final titleC = TextEditingController();
     final descC = TextEditingController();
     String? assignedTo;
@@ -1049,9 +1106,32 @@ class _AdminProjectDetailScreenState
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(
-                    controller: titleC,
-                    decoration: const InputDecoration(labelText: 'Task Title *', prefixIcon: Icon(LucideIcons.checkSquare, size: 18)),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 130,
+                        child: TextField(
+                          controller: codeC,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                          decoration: const InputDecoration(
+                            labelText: 'Task Code / #',
+                            hintText: 'e.g. TASK-1',
+                            prefixIcon: Icon(LucideIcons.hash, size: 16),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: titleC,
+                          decoration: const InputDecoration(
+                            labelText: 'Task Title *',
+                            prefixIcon: Icon(LucideIcons.checkSquare, size: 18),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -1107,12 +1187,16 @@ class _AdminProjectDetailScreenState
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
               onPressed: () async {
-                if (titleC.text.trim().isEmpty) return;
+                final rawTitle = titleC.text.trim();
+                if (rawTitle.isEmpty) return;
                 Navigator.pop(ctx);
+                final code = codeC.text.trim();
+                final fullTitle = code.isNotEmpty ? '[$code] $rawTitle' : rawTitle;
+
                 final task = ProjectTask(
                   id: '',
                   projectId: project.id,
-                  title: titleC.text.trim(),
+                  title: fullTitle,
                   description: descC.text.trim(),
                   assignedTo: assignedTo ?? '',
                   assignedEmployeeName: assignedName,
@@ -1179,7 +1263,7 @@ class _AdminProjectDetailScreenState
                 CustomOverlayDropdown<String>(
                   label: 'Role in Project',
                   value: role,
-                  items: const ['Member', 'Developer', 'Designer', 'QA', 'Lead'],
+                  items: const ['Member', 'Developer', 'Designer', 'QA', 'Team Lead', 'Manager', 'Co-Manager', 'Project Manager'],
                   itemLabel: (s) => s,
                   prefixIcon: LucideIcons.briefcase,
                   isDark: Theme.of(context).brightness == Brightness.dark,
@@ -1436,7 +1520,7 @@ class _AdminProjectDetailScreenState
 
     if (confirmed == true && mounted) {
       await ref.read(projectsProvider.notifier).deleteProject(project.id);
-      if (context.mounted) context.pop();
+      if (context.mounted && context.canPop()) context.pop();
     }
   }
 }
@@ -1464,8 +1548,8 @@ class _AnimatedTabButtonState extends State<_AnimatedTabButton> {
       : Colors.transparent;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
+      onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: widget.onTap,
