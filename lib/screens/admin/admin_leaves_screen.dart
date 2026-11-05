@@ -38,7 +38,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
   bool _isAllMonths = false;
   bool _isRefreshing = false;
 
-  final List<String> _statusFilters = ['All', 'Pending', 'Approved', 'Rejected'];
+  final List<String> _statusFilters = ['All', 'Pending', 'Approved', 'Rejected', 'Expired'];
 
   static const List<String> _defaultLeaveTypes = [
     'Casual Leave',
@@ -115,7 +115,13 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
   List<LeaveRequestModel> _filterLeaves(List<LeaveRequestModel> list) {
     return list.where((item) {
       if (_selectedStatus != 'All') {
-        if (item.status.toLowerCase() != _selectedStatus.toLowerCase()) return false;
+        if (_selectedStatus == 'Expired') {
+          if (!item.isExpired) return false;
+        } else if (_selectedStatus == 'Pending') {
+          if (item.status.toLowerCase() != 'pending' || item.isExpired) return false;
+        } else {
+          if (item.status.toLowerCase() != _selectedStatus.toLowerCase()) return false;
+        }
       }
       if (_selectedType != 'All') {
         if (item.leaveType.toLowerCase() != _selectedType.toLowerCase()) return false;
@@ -485,7 +491,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
               leavesAsync.maybeWhen(
                 data: (_) {
                   final total = monthLeaves.length;
-                  final pending = monthLeaves.where((l) => l.status.toLowerCase() == 'pending').length;
+                  final pending = monthLeaves.where((l) => l.status.toLowerCase() == 'pending' && !l.isExpired).length;
                   final approved = monthLeaves.where((l) => l.status.toLowerCase() == 'approved').length;
                   final rejected = monthLeaves.where((l) => l.status.toLowerCase() == 'rejected').length;
 
@@ -955,13 +961,13 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                     // Applied On
                     DataCell(Text(appliedStr, style: const TextStyle(fontSize: 12.5))),
                     // Status Badge
-                    DataCell(_buildStatusBadge(leave.status)),
+                    DataCell(_buildStatusBadge(leave.displayStatus)),
                     // Action View & Quick Actions
                     DataCell(
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isPending) ...[
+                          if (isPending && !leave.isExpired) ...[
                             Tooltip(
                               message: 'Quick Approve',
                               child: InkWell(
@@ -1066,6 +1072,10 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
       bgColor = const Color(0xFFEF4444).withValues(alpha: 0.12);
       textColor = const Color(0xFFEF4444);
       icon = LucideIcons.x;
+    } else if (lower == 'expired' || lower == 'lapsed') {
+      bgColor = const Color(0xFFEF4444).withValues(alpha: 0.12);
+      textColor = const Color(0xFFEF4444);
+      icon = LucideIcons.calendarX;
     } else {
       bgColor = const Color(0xFFF59E0B).withValues(alpha: 0.12);
       textColor = const Color(0xFFF59E0B);
@@ -1146,6 +1156,8 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
         return StatefulBuilder(
           builder: (context, setModalState) {
             final isPending = leave.status.toLowerCase() == 'pending';
+            final isExpired = leave.isExpired;
+            final canTakeAction = isPending && !isExpired;
 
             return AlertDialog(
               backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -1176,7 +1188,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                       ),
                     ],
                   ),
-                  _buildStatusBadge(leave.status),
+                  _buildStatusBadge(leave.displayStatus),
                 ],
               ),
               content: SizedBox(
@@ -1187,6 +1199,61 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                   children: [
                     const Divider(height: 1),
                     const SizedBox(height: 16),
+
+                    if (isExpired) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Icon(
+                                LucideIcons.alertTriangle,
+                                size: 16,
+                                color: Color(0xFFEF4444),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    "Leave Request Expired",
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFFEF4444),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "This leave period ($fromStr to $toStr) has already passed without admin action. Approve and Reject actions are disabled.",
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.75)
+                                          : const Color(0xFF475569),
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     // Employee row
                     _detailRow("Employee Name", leave.employeeName, isDark),
@@ -1271,7 +1338,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                   onPressed: () => Navigator.of(ctx).pop(),
                   child: const Text("Close"),
                 ),
-                if (isPending) ...[
+                if (canTakeAction) ...[
                   OutlinedButton.icon(
                     onPressed: () {
                       Navigator.of(ctx).pop();

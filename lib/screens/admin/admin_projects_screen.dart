@@ -1570,7 +1570,9 @@ class _GlassNewProjectButtonState extends State<_GlassNewProjectButton> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = AppColors.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white70 : const Color(0xFF475569);
+    final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     return MouseRegion(
       onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
@@ -1589,29 +1591,22 @@ class _GlassNewProjectButtonState extends State<_GlassNewProjectButton> {
           height: 42,
           padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
-            color: primaryColor.withValues(alpha: _isHovered ? 0.18 : 0.10),
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: primaryColor.withValues(alpha: _isHovered ? 0.45 : 0.28),
+              color: borderColor,
               width: 1.0,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: primaryColor.withValues(alpha: _isHovered ? 0.25 : 0.12),
-                blurRadius: _isHovered ? 10 : 6,
-                offset: Offset(0, _isHovered ? 4 : 2),
-              ),
-            ],
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(LucideIcons.plus, size: 18, color: primaryColor),
-              SizedBox(width: 8),
+              Icon(LucideIcons.plus, size: 18, color: textColor),
+              const SizedBox(width: 8),
               Text(
                 'New Project',
                 style: TextStyle(
-                  color: primaryColor,
+                  color: textColor,
                   fontWeight: FontWeight.w600,
                   fontSize: 14,
                   letterSpacing: 0.2,

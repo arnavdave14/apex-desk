@@ -2008,10 +2008,10 @@ class _OverviewCardState extends State<_OverviewCard> {
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOutCubic,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 decoration: BoxDecoration(
                   color: _isHovered ? hoverBg : surfaceColor,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(999),
                   border: Border.all(
                     color: _isHovered
                         ? (widget.isDark
@@ -2027,31 +2027,24 @@ class _OverviewCardState extends State<_OverviewCard> {
                       color: _isHovered
                           ? (widget.isDark
                               ? Colors.black.withValues(alpha: 0.25)
-                              : const Color(0xFF0F172A).withValues(alpha: 0.07))
+                              : const Color(0xFF0F172A).withValues(alpha: 0.05))
                           : (widget.isDark
                               ? Colors.black.withValues(alpha: 0.12)
-                              : Colors.black.withValues(alpha: 0.03)),
-                      blurRadius: _isHovered ? 10 : 4,
+                              : Colors.black.withValues(alpha: 0.02)),
+                      blurRadius: _isHovered ? 8 : 4,
                       offset:
-                          _isHovered ? const Offset(0, 3) : const Offset(0, 1),
+                          _isHovered ? const Offset(0, 2) : const Offset(0, 1),
                     ),
                   ],
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Icon pill
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: widget.iconColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        widget.icon,
-                        color: widget.iconColor,
-                        size: 20,
-                      ),
+                    // Icon without background container
+                    Icon(
+                      widget.icon,
+                      color: widget.iconColor,
+                      size: 22,
                     ),
                     const SizedBox(width: 14),
                     // Number + Label
@@ -2064,20 +2057,20 @@ class _OverviewCardState extends State<_OverviewCard> {
                             targetValue: widget.value,
                             padLeft: 2,
                             style: TextStyle(
-                              fontSize: 24,
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
                               height: 1.1,
                               color: neutralText,
                               letterSpacing: -0.5,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(
                             widget.label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w500,
                               color: mutedText,
                             ),
@@ -2098,8 +2091,8 @@ class _OverviewCardState extends State<_OverviewCard> {
                                 ? Colors.white70
                                 : const Color(0xFF475569))
                             : (widget.isDark
-                                ? Colors.white24
-                                : Colors.black26),
+                                ? Colors.white30
+                                : const Color(0xFF94A3B8)),
                       ),
                     ),
                   ],

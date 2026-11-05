@@ -153,25 +153,11 @@ class _RequestConversionDialogContentState
                     Container(
                       width: 44,
                       height: 44,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF059669), Color(0xFF10B981)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
+                      alignment: Alignment.center,
                       child: const Icon(
                         LucideIcons.rocket,
-                        color: Colors.white,
-                        size: 22,
+                        color: Color(0xFF10B981),
+                        size: 26,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -461,80 +447,61 @@ class _RequestConversionDialogContentState
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     // Cancel
-                    InkWell(
-                      onTap: _isSubmitting ? null : () => Navigator.pop(context),
-                      borderRadius: BorderRadius.circular(10),
-                      splashColor: Colors.transparent,
-                      highlightColor: Colors.transparent,
-                      child: Container(
+                    OutlinedButton(
+                      onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                        side: BorderSide(
+                          color: isDark ? Colors.white70 : const Color(0xFF475569),
+                          width: 1.0,
+                        ),
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: borderColor),
-                        ),
-                        child: Text(
-                          'Cancel',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? Colors.white70 : const Color(0xFF64748B),
-                          ),
-                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                       ),
+                      child: const Text('Cancel'),
                     ),
                     const SizedBox(width: 10),
 
-                    // Submit Request (Zero grey click!)
-                    InkWell(
-                      onTap: _isSubmitting ? null : _handleSubmit,
-                      borderRadius: BorderRadius.circular(10),
-                      splashColor: Colors.transparent,
-                      highlightColor: Colors.transparent,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
+                    // Submit Request
+                    OutlinedButton(
+                      onPressed: _isSubmitting ? null : _handleSubmit,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                        side: BorderSide(
+                          color: isDark ? Colors.white70 : const Color(0xFF475569),
+                          width: 1.0,
+                        ),
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF059669), Color(0xFF10B981)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_isSubmitting) ...[
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            Icon(LucideIcons.send, size: 14, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            _isSubmitting ? 'Submitting...' : 'Send Request to Admin',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            ),
                           ),
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_isSubmitting) ...[
-                              const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                            ] else ...[
-                              const Icon(LucideIcons.send, size: 14, color: Colors.white),
-                              const SizedBox(width: 8),
-                            ],
-                            Text(
-                              _isSubmitting ? 'Submitting...' : 'Send Request to Admin',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
                     ),
                   ],
@@ -708,14 +675,11 @@ class _RejectConversionDialogContentState
                     Container(
                       width: 44,
                       height: 44,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
+                      alignment: Alignment.center,
                       child: const Icon(
                         LucideIcons.xCircle,
                         color: Color(0xFFEF4444),
-                        size: 22,
+                        size: 26,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -876,73 +840,56 @@ class _RejectConversionDialogContentState
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    InkWell(
-                      onTap: _isSubmitting ? null : () => Navigator.pop(context),
-                      borderRadius: BorderRadius.circular(10),
-                      splashColor: Colors.transparent,
-                      highlightColor: Colors.transparent,
-                      child: Container(
+                    OutlinedButton(
+                      onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                        side: BorderSide(
+                          color: isDark ? Colors.white70 : const Color(0xFF475569),
+                          width: 1.0,
+                        ),
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: borderColor),
-                        ),
-                        child: Text(
-                          'Cancel',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? Colors.white70 : const Color(0xFF64748B),
-                          ),
-                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                       ),
+                      child: const Text('Cancel'),
                     ),
                     const SizedBox(width: 10),
-                    InkWell(
-                      onTap: _isSubmitting ? null : _handleReject,
-                      borderRadius: BorderRadius.circular(10),
-                      splashColor: Colors.transparent,
-                      highlightColor: Colors.transparent,
-                      child: Container(
+                    OutlinedButton(
+                      onPressed: _isSubmitting ? null : _handleReject,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: const Color(0xFFEF4444),
+                        side: const BorderSide(color: Color(0xFFEF4444), width: 1.0),
                         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444),
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFEF4444).withValues(alpha: 0.3),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_isSubmitting) ...[
-                              const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                            ] else ...[
-                              const Icon(LucideIcons.x, size: 14, color: Colors.white),
-                              const SizedBox(width: 8),
-                            ],
-                            Text(
-                              _isSubmitting ? 'Rejecting...' : 'Reject Request',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_isSubmitting) ...[
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFFEF4444),
                               ),
                             ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            const Icon(LucideIcons.x, size: 14, color: Color(0xFFEF4444)),
+                            const SizedBox(width: 8),
                           ],
-                        ),
+                          Text(
+                            _isSubmitting ? 'Rejecting...' : 'Reject Request',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

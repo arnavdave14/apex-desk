@@ -113,8 +113,8 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
     setState(() {
       _editingLeaveId = leave.id;
       _selectedLeaveType = leave.leaveType;
-      _fromDate = leave.fromDate;
-      _toDate = leave.toDate;
+      _fromDate = DateTime(leave.fromDate.year, leave.fromDate.month, leave.fromDate.day);
+      _toDate = DateTime(leave.toDate.year, leave.toDate.month, leave.toDate.day);
       _reasonCtrl.text = leave.reason;
     });
   }
@@ -619,18 +619,20 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
             children: [
               Expanded(
                 child: _datePicker(context, 'From Date', _fromDate, isDark, (d) {
+                  final picked = DateTime(d.year, d.month, d.day);
                   setState(() {
-                    _fromDate = d;
-                    if (_toDate != null && _toDate!.isBefore(d)) _toDate = d;
+                    _fromDate = picked;
+                    if (_toDate != null && _toDate!.isBefore(picked)) _toDate = picked;
                   });
                 }),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _datePicker(context, 'To Date', _toDate, isDark, (d) {
+                  final picked = DateTime(d.year, d.month, d.day);
                   setState(() {
-                    _toDate = d;
-                    if (_fromDate != null && _fromDate!.isAfter(d)) _fromDate = d;
+                    _toDate = picked;
+                    if (_fromDate != null && _fromDate!.isAfter(picked)) _fromDate = picked;
                   });
                 }),
               ),
@@ -674,41 +676,42 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           Container(
             width: double.infinity,
             height: 44,
-            decoration: BoxDecoration(
-              gradient: isEditing
-                  ? const LinearGradient(
-                      colors: [AppColors.warning, Color(0xFFF97316)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    )
-                  : AppColors.primaryGradient,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: (isEditing ? AppColors.warning : AppColors.primary).withValues(alpha: 0.35),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: ElevatedButton(
+            child: OutlinedButton(
               onPressed: _isSubmitting ? null : _submitLeave,
-              style: ElevatedButton.styleFrom(
+              style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               ),
               child: _isSubmitting
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        strokeWidth: 2,
+                      ),
+                    )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(isEditing ? LucideIcons.save : LucideIcons.send, size: 15),
+                        Icon(
+                          isEditing ? LucideIcons.save : LucideIcons.send,
+                          size: 15,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           isEditing ? 'Save Changes' : 'Submit Application',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
                         ),
                       ],
                     ),
@@ -1477,8 +1480,18 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(ctx),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+              side: BorderSide(
+                color: isDark ? Colors.white70 : const Color(0xFF475569),
+                width: 1.0,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            ),
             child: const Text('Close', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
@@ -1588,11 +1601,22 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           style: TextStyle(fontSize: 13, color: isDark ? Colors.white70 : Colors.black87),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: isDark ? Colors.white60 : Colors.black54)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+              side: BorderSide(
+                color: isDark ? Colors.white70 : const Color(0xFF475569),
+                width: 1.0,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            ),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton(
+          const SizedBox(width: 8),
+          OutlinedButton(
             onPressed: () async {
               Navigator.pop(ctx);
               final messenger = ScaffoldMessenger.of(context);
@@ -1615,10 +1639,12 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                 }
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: AppColors.error,
+              side: const BorderSide(color: AppColors.error, width: 1.0),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             ),
             child: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
@@ -1679,11 +1705,13 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      final days = _toDate!.difference(_fromDate!).inDays + 1;
+      final cleanFrom = DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day);
+      final cleanTo = DateTime(_toDate!.year, _toDate!.month, _toDate!.day);
+      final days = cleanTo.difference(cleanFrom).inDays + 1;
       final payload = {
         'leave_type': _selectedLeaveType,
-        'from_date': _fromDate!.toIso8601String(),
-        'to_date': _toDate!.toIso8601String(),
+        'from_date': cleanFrom.toIso8601String(),
+        'to_date': cleanTo.toIso8601String(),
         'total_days': days.toDouble(),
         'reason': _reasonCtrl.text.trim(),
       };

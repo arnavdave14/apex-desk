@@ -45,6 +45,7 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
     final employeeNames = employees.map((e) => e.name).where((n) => n.isNotEmpty).toSet().toList();
     if (employeeNames.isEmpty) employeeNames.add('Unassigned');
@@ -72,14 +73,11 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      alignment: Alignment.center,
                       child: const Icon(
                         LucideIcons.listPlus,
                         color: AppColors.primary,
-                        size: 24,
+                        size: 26,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -239,9 +237,15 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
                       child: OutlinedButton(
                         onPressed: () => Navigator.of(context).pop(),
                         style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(24),
                           ),
                         ),
                         child: const Text('Cancel'),
@@ -249,16 +253,29 @@ class _AddTaskDialogState extends ConsumerState<AddTaskDialog> {
                     ),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: ElevatedButton.icon(
+                      child: OutlinedButton.icon(
                         onPressed: _submitTask,
-                        icon: const Icon(LucideIcons.listPlus, size: 18),
-                        label: const Text('Create Task'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
+                        icon: Icon(
+                          LucideIcons.listPlus,
+                          size: 18,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                        label: Text(
+                          'Create Task',
+                          style: TextStyle(
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(24),
                           ),
                         ),
                       ),

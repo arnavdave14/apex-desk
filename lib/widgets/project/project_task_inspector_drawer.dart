@@ -465,17 +465,36 @@ class _ProjectTaskInspectorDrawerState
                                     task.id, 'In Progress');
                                 Navigator.of(context).pop();
                               },
-                              icon: const Icon(LucideIcons.play, size: 12),
-                              label: const Text('Start Work',
-                                  style: TextStyle(fontSize: 11.5)),
+                              icon: Icon(
+                                LucideIcons.play,
+                                size: 12,
+                                color: isDark ? AppColors.primaryLight : AppColors.primary,
+                              ),
+                              label: Text(
+                                'Start Work',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.primaryLight : AppColors.primary,
+                                ),
+                              ),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
+                                backgroundColor: isDark
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFFF1F5F9),
+                                foregroundColor:
+                                    isDark ? AppColors.primaryLight : AppColors.primary,
+                                side: BorderSide(
+                                  color: isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFE2E8F0),
+                                ),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                    horizontal: 12, vertical: 6),
                                 minimumSize: Size.zero,
                                 shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
+                                    borderRadius: BorderRadius.circular(999)),
+                                elevation: 0,
                               ),
                             ),
                           if (task.status == 'In Progress' ||
@@ -487,17 +506,36 @@ class _ProjectTaskInspectorDrawerState
                                   widget.onShowSubmitModal!(task);
                                 }
                               },
-                              icon: const Icon(LucideIcons.send, size: 12),
-                              label: const Text('Submit Review',
-                                  style: TextStyle(fontSize: 11.5)),
+                              icon: Icon(
+                                LucideIcons.send,
+                                size: 12,
+                                color: isDark ? AppColors.primaryLight : AppColors.primary,
+                              ),
+                              label: Text(
+                                'Submit Review',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? AppColors.primaryLight : AppColors.primary,
+                                ),
+                              ),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
+                                backgroundColor: isDark
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFFF1F5F9),
+                                foregroundColor:
+                                    isDark ? AppColors.primaryLight : AppColors.primary,
+                                side: BorderSide(
+                                  color: isDark
+                                      ? const Color(0xFF334155)
+                                      : const Color(0xFFE2E8F0),
+                                ),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                    horizontal: 12, vertical: 6),
                                 minimumSize: Size.zero,
                                 shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
+                                    borderRadius: BorderRadius.circular(999)),
+                                elevation: 0,
                               ),
                             ),
                           if (task.status == 'Review' && widget.isAdmin) ...[

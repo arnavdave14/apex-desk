@@ -64,3 +64,5 @@ scratch/
 fig*.png
 flutter_*.png
 latest_otp.txt
+installer_output/
+*.exe

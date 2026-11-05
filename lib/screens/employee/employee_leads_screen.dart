@@ -2101,20 +2101,39 @@ class _EmployeeLeadCardState extends ConsumerState<_EmployeeLeadCard>
                                     color: Colors.white,
                                   ),
                                 )
-                              : const Icon(LucideIcons.check, size: 13),
+                              : Icon(LucideIcons.check,
+                                  size: 13,
+                                  color: isDark
+                                      ? AppColors.primaryLight
+                                      : AppColors.primary),
                           label: Text(
                             _isSavingRequirement ? 'Saving...' : 'Save',
-                            style: const TextStyle(fontSize: 12.5),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
+                            ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            foregroundColor:
+                                isDark ? AppColors.primaryLight : AppColors.primary,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 4),
+                                horizontal: 14, vertical: 6),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(999),
                             ),
+                            elevation: 0,
                           ),
                         ),
                       ],
@@ -2679,17 +2698,26 @@ class _EmployeeLeadCardState extends ConsumerState<_EmployeeLeadCard>
         ),
         content: Text('Are you sure you want to delete phone number $phone?'),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF475569),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
+          const SizedBox(width: 8),
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: Colors.red,
+              side: const BorderSide(color: Colors.red, width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             ),
             child: const Text('Delete'),
           ),
@@ -2735,6 +2763,7 @@ class _EmployeeLeadCardState extends ConsumerState<_EmployeeLeadCard>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
           return AlertDialog(
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -2840,18 +2869,38 @@ class _EmployeeLeadCardState extends ConsumerState<_EmployeeLeadCard>
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  foregroundColor:
+                      isDark ? AppColors.primaryLight : AppColors.primary,
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(999)),
+                  elevation: 0,
                 ),
                 child: isSaving
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : const Text('Save Number'),
+                            strokeWidth: 2,
+                            color: isDark
+                                ? AppColors.primaryLight
+                                : AppColors.primary))
+                    : Text(
+                        'Save Number',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary,
+                        ),
+                      ),
               ),
             ],
           );
@@ -3147,17 +3196,26 @@ class _EmployeeLeadCardState extends ConsumerState<_EmployeeLeadCard>
         content: const Text(
             'Are you sure you want to delete this follow-up record? This action cannot be undone.'),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF475569),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
+          const SizedBox(width: 8),
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: Colors.red,
+              side: const BorderSide(color: Colors.red, width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             ),
             child: const Text('Delete'),
           ),
@@ -3743,19 +3801,32 @@ class _EmployeeFollowUpDialogState extends State<_EmployeeFollowUpDialog> {
                       : Icon(
                           isEditing ? LucideIcons.check : LucideIcons.save,
                           size: 14,
+                          color: isDark ? AppColors.primaryLight : AppColors.primary,
                         ),
                   label: Text(
                     isEditing ? 'Update Follow-up' : 'Save Follow-up',
-                    style: const TextStyle(
-                        fontSize: 12.5, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? AppColors.primaryLight : AppColors.primary,
+                    ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: isDark
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF1F5F9),
+                    foregroundColor:
+                        isDark ? AppColors.primaryLight : AppColors.primary,
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 18, vertical: 10),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(999)),
+                    elevation: 0,
                   ),
                 ),
               ],

@@ -48,14 +48,11 @@ Future<bool> showDeleteConfirmationDialog(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    alignment: Alignment.center,
                     child: const Icon(
                       LucideIcons.alertTriangle,
                       color: Color(0xFFEF4444),
-                      size: 24,
+                      size: 26,
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -89,16 +86,21 @@ Future<bool> showDeleteConfirmationDialog(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   // Cancel Button
-                  TextButton(
+                  OutlinedButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: kSubtleColor,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 12,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(24),
                       ),
                     ),
                     child: Text(
@@ -108,23 +110,29 @@ Future<bool> showDeleteConfirmationDialog(
                   ),
                   const SizedBox(width: 12),
                   // Delete Button
-                  ElevatedButton(
+                  OutlinedButton(
                     onPressed: () => Navigator.pop(ctx, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFEF4444),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 12,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(24),
                       ),
                     ),
                     child: Text(
                       confirmLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
                     ),
                   ),
                 ],

@@ -114,11 +114,33 @@ class _AdminProjectDetailScreenState
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: () { if (context.canPop()) context.pop(); },
-                icon: const Icon(LucideIcons.arrowLeft, size: 16),
-                label: const Text('Go Back'),
+                icon: Icon(
+                  LucideIcons.arrowLeft,
+                  size: 16,
+                  color: isDark ? AppColors.primaryLight : AppColors.primary,
+                ),
+                label: Text(
+                  'Go Back',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? AppColors.primaryLight : AppColors.primary,
+                  ),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  foregroundColor:
+                      isDark ? AppColors.primaryLight : AppColors.primary,
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999)),
+                  elevation: 0,
                 ),
               ),
             ],
@@ -368,7 +390,7 @@ class _AdminProjectDetailScreenState
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                TextButton.icon(
+                                OutlinedButton.icon(
                                   onPressed: () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(
@@ -379,23 +401,31 @@ class _AdminProjectDetailScreenState
                                       ),
                                     );
                                   },
-                                  icon: const Icon(LucideIcons.fileText, size: 15),
-                                  label: const Text('Documents'),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: AppColors.primary,
-                                    backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                                  icon: Icon(LucideIcons.fileText, size: 15, color: isDark ? Colors.white70 : const Color(0xFF475569)),
+                                  label: Text('Documents', style: TextStyle(color: isDark ? Colors.white70 : const Color(0xFF475569))),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: Colors.transparent,
+                                    foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                                    side: BorderSide(
+                                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                      width: 1.0,
+                                    ),
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     shape: const StadiumBorder(),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                TextButton.icon(
+                                OutlinedButton.icon(
                                   onPressed: () => _showEditDialog(context, isDark, project, employees),
-                                  icon: const Icon(LucideIcons.edit2, size: 15),
-                                  label: const Text('Edit Project'),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: AppColors.primary,
-                                    backgroundColor: AppColors.primary.withValues(alpha: 0.08),
+                                  icon: Icon(LucideIcons.edit2, size: 15, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                                  label: Text('Edit Project', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A))),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: Colors.transparent,
+                                    foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                                    side: BorderSide(
+                                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                      width: 1.0,
+                                    ),
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     shape: const StadiumBorder(),
                                   ),
@@ -664,7 +694,7 @@ class _AdminProjectDetailScreenState
                             ],
                           ),
                         ),
-                        ElevatedButton.icon(
+                        OutlinedButton.icon(
                           onPressed: sourceLead == null
                               ? null
                               : () async {
@@ -696,12 +726,16 @@ class _AdminProjectDetailScreenState
                                     );
                                   }
                                 },
-                          icon: const Icon(LucideIcons.download, size: 14),
-                          label: const Text('Download PDF'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
+                          icon: Icon(LucideIcons.download, size: 14, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                          label: Text('Download PDF', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A))),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                            side: BorderSide(
+                              color: isDark ? Colors.white70 : const Color(0xFF475569),
+                              width: 1.0,
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                           ),
                         ),
                       ],
@@ -814,15 +848,19 @@ class _AdminProjectDetailScreenState
                 'Team Members (${members.length})',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-              ElevatedButton.icon(
+              OutlinedButton.icon(
                 onPressed: () => _showAddMemberDialog(context, isDark, project, employees),
-                icon: const Icon(LucideIcons.userPlus, size: 16),
-                label: const Text('Add Member', style: TextStyle(fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                icon: Icon(LucideIcons.userPlus, size: 16, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                label: Text('Add Member', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF0F172A))),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                  side: BorderSide(
+                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    width: 1.0,
+                  ),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                 ),
               ),
             ],
@@ -999,11 +1037,8 @@ class _AdminProjectDetailScreenState
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isAlert ? AppColors.error.withValues(alpha: 0.1) : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 16, color: isAlert ? AppColors.error : AppColors.primary),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 20, color: isAlert ? AppColors.error : AppColors.primary),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1183,9 +1218,29 @@ class _AdminProjectDetailScreenState
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
               onPressed: () async {
                 final rawTitle = titleC.text.trim();
                 if (rawTitle.isEmpty) return;
@@ -1273,9 +1328,29 @@ class _AdminProjectDetailScreenState
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
               onPressed: () async {
                 if (selectedEmpId == null) return;
                 Navigator.pop(ctx);
@@ -1465,13 +1540,30 @@ class _AdminProjectDetailScreenState
                         Expanded(
                           child: OutlinedButton(
                             onPressed: () => Navigator.pop(ctx),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                              side: BorderSide(
+                                color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                width: 1.0,
+                              ),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                            ),
                             child: const Text('Cancel'),
                           ),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                              side: BorderSide(
+                                color: isDark ? Colors.white70 : const Color(0xFF475569),
+                                width: 1.0,
+                              ),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                            ),
                             onPressed: () async {
                               if (!formKey.currentState!.validate()) return;
                               Navigator.pop(ctx);

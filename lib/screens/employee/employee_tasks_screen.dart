@@ -81,25 +81,26 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.3),
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           LucideIcons.listFilter,
                           size: 16,
-                          color: AppColors.primary,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
                         ),
                         const SizedBox(width: 8),
-                        const Text(
+                        Text(
                           "Filter",
                           style: TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -427,6 +428,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
     showWorkspaceDialog(
       context: context,
       builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -436,19 +438,33 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
             'Do you want to move this task back to progress?',
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
               child: const Text('Cancel'),
             ),
-            ElevatedButton(
+            OutlinedButton(
               onPressed: () async {
                 final nav = Navigator.of(context);
                 await _updateStatus(task.id, 'In Progress');
                 if (mounted) nav.pop();
               },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.info,
-                foregroundColor: Colors.white,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               ),
               child: const Text('Yes'),
             ),
@@ -463,6 +479,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
     showWorkspaceDialog(
       context: context,
       builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return AlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -485,14 +502,19 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                 Text('Current Status: ${task.status}'),
                 const SizedBox(height: 16),
                 if (task.status == 'Pending') ...[
-                  ElevatedButton(
+                  OutlinedButton(
                     onPressed: () async {
                       await _updateStatus(task.id, 'In Progress');
                       if (context.mounted) Navigator.of(context).pop();
                     },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.info,
-                      foregroundColor: Colors.white,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
                     child: const Text('Start Task'),
                   ),
@@ -508,29 +530,38 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ElevatedButton(
+                  OutlinedButton(
                     onPressed: () async {
-                      // Progress notes could be saved to a field if needed
                       final nav = Navigator.of(context);
                       await _updateStatus(task.id, 'Review');
                       if (mounted) nav.pop();
                     },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      foregroundColor: Colors.white,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
                     child: const Text('Submit For Review'),
                   ),
                 ] else if (task.status == 'Rework') ...[
-                  ElevatedButton(
+                  OutlinedButton(
                     onPressed: () async {
                       final nav = Navigator.of(context);
                       await _updateStatus(task.id, 'In Progress');
                       if (mounted) nav.pop();
                     },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.info,
-                      foregroundColor: Colors.white,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
                     child: const Text('Accept Rework (Move to In Progress)'),
                   ),
@@ -539,8 +570,17 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
             ),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                side: BorderSide(
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  width: 1.0,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
               child: const Text('Close'),
             ),
           ],

@@ -974,12 +974,33 @@ class _AdminPerformanceInvoiceScreenState
               width: 180,
               child: ElevatedButton.icon(
                 onPressed: () {},
-                icon: const Icon(LucideIcons.download),
-                label: const Text("DOWNLOAD PDF"),
+                icon: Icon(
+                  LucideIcons.download,
+                  size: 16,
+                  color: isDark ? AppColors.primaryLight : AppColors.primary,
+                ),
+                label: Text(
+                  "DOWNLOAD PDF",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.primaryLight : AppColors.primary,
+                  ),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  foregroundColor:
+                      isDark ? AppColors.primaryLight : AppColors.primary,
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999)),
+                  elevation: 0,
                 ),
               ),
             ),
@@ -988,10 +1009,17 @@ class _AdminPerformanceInvoiceScreenState
               width: 180,
               child: OutlinedButton.icon(
                 onPressed: () {},
-                icon: const Icon(LucideIcons.printer),
+                icon: const Icon(LucideIcons.printer, size: 16),
                 label: const Text("PRINT"),
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  side: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.15)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999)),
                 ),
               ),
             ),

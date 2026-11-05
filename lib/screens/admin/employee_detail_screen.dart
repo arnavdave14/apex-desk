@@ -2717,10 +2717,11 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   Widget _searchBox() {
     final isFocused = _searchFocusNode.hasFocus;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      width: 185,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: isFocused ? 220 : 195,
       height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: _kBg,
         borderRadius: BorderRadius.circular(10),
@@ -2730,43 +2731,66 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
               : _kCardBorder.withValues(alpha: 0.6),
           width: isFocused ? 1.5 : 1.0,
         ),
+        boxShadow: isFocused
+            ? [
+                BoxShadow(
+                  color: _kAccent.withValues(alpha: 0.15),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(
             LucideIcons.search,
-            size: 14,
+            size: 15,
             color: isFocused ? _kAccent : _kTextMuted,
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              focusNode: _searchFocusNode,
-              style: TextStyle(
-                color: _kTextPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                inputDecorationTheme: const InputDecorationTheme(),
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
               ),
-              cursorColor: _kAccent,
-              cursorWidth: 1.5,
-              decoration: InputDecoration(
-                hintText: 'Search date...',
-                hintStyle: TextStyle(
-                  color: _kTextMuted.withValues(alpha: 0.7),
+              child: TextField(
+                controller: _searchCtrl,
+                focusNode: _searchFocusNode,
+                style: TextStyle(
+                  color: _kTextPrimary,
                   fontSize: 13,
-                  fontWeight: FontWeight.normal,
+                  fontWeight: FontWeight.w500,
                 ),
-                border: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                errorBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                cursorColor: _kAccent,
+                cursorWidth: 1.5,
+                cursorRadius: const Radius.circular(2),
+                decoration: InputDecoration(
+                  hintText: 'Search date...',
+                  hintStyle: TextStyle(
+                    color: _kTextMuted.withValues(alpha: 0.7),
+                    fontSize: 13,
+                    fontWeight: FontWeight.normal,
+                  ),
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  hoverColor: Colors.transparent,
+                  focusColor: Colors.transparent,
+                  border: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                ),
+                onChanged: (v) => setState(() => _searchQuery = v.trim()),
               ),
-              onChanged: (v) => setState(() => _searchQuery = v.trim()),
             ),
           ),
           if (_searchQuery.isNotEmpty)
@@ -2777,7 +2801,14 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
               },
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
-                child: Icon(LucideIcons.x, size: 13, color: _kTextMuted),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: _kTextMuted.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(LucideIcons.x, size: 12, color: _kTextMuted),
+                ),
               ),
             ),
         ],
@@ -3175,13 +3206,17 @@ class _InteractiveBarChartState extends State<_InteractiveBarChart> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final n = widget.values.length;
+        if (n == 0) return const SizedBox.shrink();
         final barWidth = max(8.0, (constraints.maxWidth / n) - 14);
-        final maxH = constraints.maxHeight - 26;
+        final maxH = max(10.0, constraints.maxHeight - 26);
+        final peakValue = widget.values.fold<double>(1.0, (prev, e) => max(prev, e));
 
         return Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: List.generate(n, (i) {
-            final height = max(4.0, widget.values[i] * maxH);
+            final rawVal = widget.values[i];
+            final ratio = peakValue > 0 ? (rawVal / peakValue).clamp(0.0, 1.0) : 0.0;
+            final height = (ratio * maxH).clamp(4.0, maxH);
             final isHovered = widget.hoveredIndex == i;
             final isSelected = widget.selectedIndex == i;
             final isHighlighted = isHovered || isSelected;

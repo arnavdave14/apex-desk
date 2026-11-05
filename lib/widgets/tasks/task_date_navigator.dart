@@ -53,133 +53,147 @@ class TaskDateNavigator extends ConsumerWidget {
     final selectedDate = ref.watch(todayTasksSelectedDateProvider);
     final now = DateTime.now();
     final isToday = _isSameDay(selectedDate, now);
-    final textColor = isDark ? Colors.white70 : const Color(0xFF334155);
-    const accentColor = Color(0xFF6366F1);
 
     final dateLabel = DateFormat('MMM d, yyyy').format(selectedDate);
 
-    final containerBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
-    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final iconColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final containerBg = Colors.transparent;
+    final borderColor = isDark ? Colors.white70 : const Color(0xFF475569);
+    final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final iconColor = isDark ? Colors.white70 : const Color(0xFF475569);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
-      decoration: BoxDecoration(
-        color: containerBg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // ── Previous Day Arrow (‹) ─────────────────────────────────────────
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // ── Snap back to 'Today' chip on the LEFT (Only shown when not today) ──
+        if (!isToday) ...[
           Semantics(
-            label: 'Previous Day',
+            label: 'Return to Today',
             button: true,
             child: InkWell(
-              onTap: () {
-                ref
-                    .read(todayTasksProvider.notifier)
-                    .changeDate(selectedDate.subtract(const Duration(days: 1)));
-              },
+              onTap: () => ref.read(todayTasksProvider.notifier).changeDate(now),
               borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Icon(
-                  LucideIcons.chevronLeft,
-                  size: 13,
-                  color: iconColor,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
+                decoration: BoxDecoration(
+                  color: containerBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: borderColor, width: 1.0),
+                ),
+                child: Text(
+                  'Today',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                    letterSpacing: -0.1,
+                  ),
                 ),
               ),
             ),
           ),
+          const SizedBox(width: 8),
+        ],
 
-          // ── Date Text Label with Calendar Icon (Tappable for DatePicker) ──
-          Semantics(
-            label: 'Select Date, currently $dateLabel',
-            button: true,
-            child: InkWell(
-              onTap: () => _pickDate(context, ref, selectedDate),
-              borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      LucideIcons.calendar,
-                      size: 12,
-                      color: isToday ? iconColor : accentColor,
+        // ── Fixed-Width Date Capsule Pill (Never changes size or jitters) ──
+        Container(
+          width: 144,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: containerBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor, width: 1.0),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // ── Previous Day Arrow (‹) ──
+              Semantics(
+                label: 'Previous Day',
+                button: true,
+                child: InkWell(
+                  onTap: () {
+                    ref
+                        .read(todayTasksProvider.notifier)
+                        .changeDate(selectedDate.subtract(const Duration(days: 1)));
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronLeft,
+                      size: 13,
+                      color: iconColor,
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      dateLabel,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: isToday ? textColor : accentColor,
-                        letterSpacing: -0.1,
+                  ),
+                ),
+              ),
+
+              // ── Date Text Label with Calendar Icon (Tappable for DatePicker) ──
+              Expanded(
+                child: Semantics(
+                  label: 'Select Date, currently $dateLabel',
+                  button: true,
+                  child: InkWell(
+                    onTap: () => _pickDate(context, ref, selectedDate),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            LucideIcons.calendar,
+                            size: 12,
+                            color: iconColor,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              dateLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: textColor,
+                                letterSpacing: -0.1,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // ── Next Day Arrow (›) ─────────────────────────────────────────────
-          Semantics(
-            label: 'Next Day',
-            button: true,
-            child: InkWell(
-              onTap: () {
-                ref
-                    .read(todayTasksProvider.notifier)
-                    .changeDate(selectedDate.add(const Duration(days: 1)));
-              },
-              borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Icon(
-                  LucideIcons.chevronRight,
-                  size: 13,
-                  color: iconColor,
-                ),
-              ),
-            ),
-          ),
-
-          // ── Snap back to 'Today' chip (Only shown when not today) ───────────
-          if (!isToday) ...[
-            const SizedBox(width: 3),
-            Semantics(
-              label: 'Return to Today',
-              button: true,
-              child: InkWell(
-                onTap: () => ref.read(todayTasksProvider.notifier).changeDate(now),
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: isDark ? 0.2 : 0.1),
-                    borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Text(
-                    'Today',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
-                      color: accentColor,
+                ),
+              ),
+
+              // ── Next Day Arrow (›) ──
+              Semantics(
+                label: 'Next Day',
+                button: true,
+                child: InkWell(
+                  onTap: () {
+                    ref
+                        .read(todayTasksProvider.notifier)
+                        .changeDate(selectedDate.add(const Duration(days: 1)));
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronRight,
+                      size: 13,
+                      color: iconColor,
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 2),
-          ],
-        ],
-      ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

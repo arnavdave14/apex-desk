@@ -248,10 +248,11 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    width: 1.0,
                   ),
                 ),
                 child: Row(
@@ -432,13 +433,10 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
+                alignment: Alignment.center,
                 child: const Icon(
                   LucideIcons.checkCircle2,
-                  size: 22,
+                  size: 24,
                   color: Color(0xFF10B981),
                 ),
               ),

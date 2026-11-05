@@ -271,11 +271,27 @@ class _ModernAddProjectTaskDialogState
                 Navigator.pop(ctx);
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                backgroundColor: widget.isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF1F5F9),
+                foregroundColor:
+                    widget.isDark ? AppColors.primaryLight : AppColors.primary,
+                side: BorderSide(
+                  color: widget.isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999)),
+                elevation: 0,
               ),
-              child: const Text('Add Tag'),
+              child: Text(
+                'Add Tag',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: widget.isDark ? AppColors.primaryLight : AppColors.primary,
+                ),
+              ),
             ),
           ],
         );
@@ -1389,21 +1405,30 @@ class _ModernAddProjectTaskDialogState
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: widget.initialTask != null
-                                      ? (isDark ? Colors.white70 : const Color(0xFF475569))
-                                      : Colors.white,
+                                  color: isDark
+                                      ? AppColors.primaryLight
+                                      : AppColors.primary,
                                 ),
                               )
                             : Icon(
                                 widget.initialTask != null ? LucideIcons.check : LucideIcons.plus,
                                 size: 15,
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
                               ),
                         label: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               widget.initialTask != null ? 'Save Changes' : 'Create Task',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
+                              ),
                             ),
                             const SizedBox(width: 6),
                             Container(
@@ -1411,7 +1436,7 @@ class _ModernAddProjectTaskDialogState
                               decoration: BoxDecoration(
                                 color: widget.initialTask != null
                                     ? (isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.07))
-                                    : Colors.white.withValues(alpha: 0.22),
+                                    : (isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : AppColors.primary.withValues(alpha: 0.12)),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -1419,30 +1444,28 @@ class _ModernAddProjectTaskDialogState
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
-                                  color: widget.initialTask != null
-                                      ? (isDark ? Colors.white70 : const Color(0xFF475569))
-                                      : Colors.white,
+                                  color: isDark
+                                      ? AppColors.primaryLight
+                                      : AppColors.primary,
                                 ),
                               ),
                             ),
                           ],
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: widget.initialTask != null
-                              ? (isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9))
-                              : AppColors.primary,
-                          foregroundColor: widget.initialTask != null
-                              ? (isDark ? Colors.white : const Color(0xFF1E293B))
-                              : Colors.white,
+                          backgroundColor: isDark
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFFF1F5F9),
+                          foregroundColor:
+                              isDark ? AppColors.primaryLight : AppColors.primary,
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFE2E8F0),
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: widget.initialTask != null
-                                ? BorderSide(
-                                    color: isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFCBD5E1),
-                                    width: 1,
-                                  )
-                                : BorderSide.none,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           elevation: 0,
                         ),

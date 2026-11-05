@@ -213,14 +213,11 @@ class _EmployeeSecurityDialogState
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                    alignment: Alignment.center,
                     child: const Icon(
                       LucideIcons.history,
                       color: Color(0xFF6366F1),
-                      size: 20,
+                      size: 24,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -337,8 +334,19 @@ class _EmployeeSecurityDialogState
                 ),
               ),
               actions: [
-                TextButton(
+                OutlinedButton(
                   onPressed: () => Navigator.of(ctx).pop(),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                    side: BorderSide(
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      width: 1.0,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
                   child: const Text("Close"),
                 ),
               ],
@@ -496,15 +504,12 @@ class _EmployeeSecurityDialogState
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                padding: const EdgeInsets.all(8),
+                alignment: Alignment.center,
                 child: const Icon(
                   LucideIcons.shieldCheck,
                   color: Color(0xFF6366F1),
-                  size: 22,
+                  size: 24,
                 ),
               ),
               const SizedBox(width: 12),
@@ -927,14 +932,11 @@ class _EmployeeAccessOtpModalState extends State<_EmployeeAccessOtpModal> {
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                alignment: Alignment.center,
                 child: const Icon(
                   LucideIcons.shieldCheck,
                   color: Color(0xFF6366F1),
-                  size: 20,
+                  size: 24,
                 ),
               ),
               const SizedBox(width: 10),
@@ -1030,30 +1032,46 @@ class _EmployeeAccessOtpModalState extends State<_EmployeeAccessOtpModal> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                TextButton(
+                OutlinedButton(
                   onPressed: _isLoading ? null : _sendOtp,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                    side: BorderSide(
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      width: 1.0,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
                   child: const Text("Resend OTP"),
                 ),
                 const SizedBox(width: 12),
-                ElevatedButton(
+                OutlinedButton(
                   onPressed: _isLoading ? null : _verifyAndProceed,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6366F1),
-                    foregroundColor: Colors.white,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                    side: BorderSide(
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      width: 1.0,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
-                      vertical: 12,
+                      vertical: 10,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(24),
                     ),
                   ),
                   child: _isLoading
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                            color: Colors.white,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
                             strokeWidth: 2,
                           ),
                         )

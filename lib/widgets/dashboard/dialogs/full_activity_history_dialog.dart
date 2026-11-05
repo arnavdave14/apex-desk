@@ -156,14 +156,11 @@ class _FullActivityHistoryDialogContentState
                   children: [
                     Container(
                       padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                      alignment: Alignment.center,
                       child: const Icon(
                         LucideIcons.activity,
                         color: Color(0xFF3B82F6),
-                        size: 20,
+                        size: 22,
                       ),
                     ),
                     const SizedBox(width: 12),

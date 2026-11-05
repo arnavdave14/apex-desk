@@ -1,9 +1,16 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'admin_session_manager.dart';
 
 class ApiConfig {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static String get baseUrl {
+    if (!kIsWeb && Platform.isAndroid) {
+      return 'http://10.0.2.2:8000';
+    }
+    return 'http://127.0.0.1:8000';
+  }
 
   static void checkRevokedSession(http.Response response) {
     if (response.statusCode == 401) {

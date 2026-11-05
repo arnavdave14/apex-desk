@@ -403,18 +403,28 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            TextButton(
+                            OutlinedButton(
                               onPressed: _isSaving
                                   ? null
                                   : () => Navigator.of(context).pop(),
-                              style: TextButton.styleFrom(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                foregroundColor: isDark
+                                    ? Colors.white70
+                                    : const Color(0xFF475569),
+                                side: BorderSide(
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF475569),
+                                  width: 1.0,
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 12,
                                 ),
-                                foregroundColor: isDark
-                                    ? Colors.white70
-                                    : const Color(0xFF64748B),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
                               ),
                               child: const Text(
                                 'Cancel',
@@ -422,32 +432,44 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                               ),
                             ),
                             const SizedBox(width: 10),
-                            FilledButton(
+                            OutlinedButton(
                               onPressed: _isSaving ? null : _save,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF10B981),
-                                foregroundColor: Colors.white,
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                foregroundColor:
+                                    isDark ? Colors.white : const Color(0xFF0F172A),
+                                side: BorderSide(
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF475569),
+                                  width: 1.0,
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 20,
                                   vertical: 12,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(24),
                                 ),
                               ),
                               child: _isSaving
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 16,
                                       height: 16,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        color: Colors.white,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
                                       ),
                                     )
                                   : Text(
                                       _isEditing ? 'Update Task' : 'Create Task',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w600,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF0F172A),
                                       ),
                                     ),
                             ),
@@ -476,14 +498,11 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
           Container(
             width: 36,
             height: 36,
-            decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
+            alignment: Alignment.center,
             child: Icon(
               _isEditing ? LucideIcons.edit3 : LucideIcons.plus,
               color: const Color(0xFF10B981),
-              size: 18,
+              size: 20,
             ),
           ),
           const SizedBox(width: 12),

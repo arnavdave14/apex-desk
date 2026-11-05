@@ -370,27 +370,36 @@ class _DocumentFollowupDialogState extends State<DocumentFollowupDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        TextButton(
+                        OutlinedButton(
                           onPressed: isSavingEdit ? null : () => Navigator.of(ctx).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            foregroundColor: const Color(0xFF475569),
+                            side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          ),
                           child: const Text('Cancel', style: TextStyle(fontSize: 12)),
                         ),
                         const SizedBox(width: 8),
-                        FilledButton(
+                        OutlinedButton(
                           onPressed: isSavingEdit ? null : saveEdit,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF0284C7),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            foregroundColor: const Color(0xFF0F172A),
+                            side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           ),
                           child: isSavingEdit
                               ? const SizedBox(
                                   width: 14,
                                   height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0F172A)),
                                 )
                               : const Text(
                                   'Save Changes',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                                 ),
                         ),
                       ],
@@ -446,18 +455,28 @@ class _DocumentFollowupDialogState extends State<DocumentFollowupDialog> {
             ),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel', style: TextStyle(fontSize: 12)),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade600,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: const Color(0xFF475569),
+                side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               ),
-              child: const Text('Delete', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              child: const Text('Cancel', style: TextStyle(fontSize: 12)),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: const Color(0xFF0F172A),
+                side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              child: const Text('Delete', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
             ),
           ],
         );
@@ -516,11 +535,8 @@ class _DocumentFollowupDialogState extends State<DocumentFollowupDialog> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0284C7).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(LucideIcons.messageSquare, color: Color(0xFF0284C7), size: 18),
+                  alignment: Alignment.center,
+                  child: const Icon(LucideIcons.messageSquare, color: Color(0xFF0284C7), size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -807,27 +823,36 @@ class _DocumentFollowupDialogState extends State<DocumentFollowupDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
+                OutlinedButton(
                   onPressed: _isSaving ? null : () => Navigator.of(context).pop(_hasModified),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF475569),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
                   child: const Text('Cancel', style: TextStyle(fontSize: 12)),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
+                OutlinedButton(
                   onPressed: _isSaving ? null : _saveFollowup,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF0284C7),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF0F172A),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                   ),
                   child: _isSaving
                       ? const SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0F172A)),
                         )
                       : const Text(
                           'Save Follow Up',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                         ),
                 ),
               ],

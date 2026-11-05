@@ -27,7 +27,9 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
   final _scrollController = ScrollController();
   _LeaveTab _selectedTab = _LeaveTab.pending;
 
-  DateTime _selectedOnLeaveDate = DateTime.now();
+  DateTime? _customSelectedOnLeaveDate;
+  DateTime get _selectedOnLeaveDate =>
+      _customSelectedOnLeaveDate ?? DateTime.now();
   DateTime _selectedUpcomingMonth =
       DateTime(DateTime.now().year, DateTime.now().month);
 
@@ -122,6 +124,8 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
     final appliedStr =
         DateFormat('dd MMM yyyy, hh:mm a').format(leave.appliedOn);
     final isPending = leave.status.toLowerCase() == 'pending';
+    final isExpired = leave.isExpired;
+    final canTakeAction = isPending && !isExpired;
 
     showGeneralDialog<void>(
       context: context,
@@ -159,7 +163,7 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
                   ),
                 ],
               ),
-              _buildLeaveStatusBadge(leave.status),
+              _buildLeaveStatusBadge(leave.displayStatus),
             ],
           ),
           content: SizedBox(
@@ -170,6 +174,61 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
               children: [
                 const Divider(height: 1),
                 const SizedBox(height: 16),
+
+                if (isExpired) ...[
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            LucideIcons.alertTriangle,
+                            size: 16,
+                            color: Color(0xFFEF4444),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                "Leave Request Expired",
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFEF4444),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                "This leave period ($fromStr to $toStr) has already passed without admin action. Approve and Reject actions are disabled.",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.75)
+                                      : const Color(0xFF475569),
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 // Employee details
                 _detailRow("Employee Name", leave.employeeName, isDark),
@@ -263,7 +322,7 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
               onPressed: () => Navigator.of(dialogCtx).pop(),
               child: const Text("Close"),
             ),
-            if (isPending) ...[
+            if (canTakeAction) ...[
               OutlinedButton.icon(
                 onPressed: () {
                   Navigator.of(dialogCtx).pop();
@@ -482,6 +541,10 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
       bgColor = const Color(0xFFEF4444).withValues(alpha: 0.12);
       textColor = const Color(0xFFEF4444);
       icon = LucideIcons.x;
+    } else if (lower == 'expired' || lower == 'lapsed') {
+      bgColor = const Color(0xFFEF4444).withValues(alpha: 0.12);
+      textColor = const Color(0xFFEF4444);
+      icon = LucideIcons.calendarX;
     } else {
       bgColor = const Color(0xFFF59E0B).withValues(alpha: 0.12);
       textColor = const Color(0xFFF59E0B);
@@ -522,95 +585,17 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
     final now = DateTime.now();
     final isToday = _isSameDay(_selectedOnLeaveDate, now);
     final dateLabel = _formatSelectedDateNav(_selectedOnLeaveDate);
-    final arrowColor = isDark ? Colors.white60 : const Color(0xFF64748B);
+    final containerBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
     final textColor = isDark ? Colors.white : const Color(0xFF1E293B);
-    const accentColor = Color(0xFF6366F1);
+    final arrowColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Previous date button ‹
-        Semantics(
-          label: 'Previous Day',
-          button: true,
-          child: InkWell(
-            key: const ValueKey('leave_overview_prev_date_button'),
-            onTap: () {
-              setState(() {
-                _selectedOnLeaveDate = DateTime(
-                  _selectedOnLeaveDate.year,
-                  _selectedOnLeaveDate.month,
-                  _selectedOnLeaveDate.day - 1,
-                );
-              });
-            },
-            borderRadius: BorderRadius.circular(4),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Icon(
-                LucideIcons.chevronLeft,
-                size: 14,
-                color: arrowColor,
-              ),
-            ),
-          ),
-        ),
-
-        const SizedBox(width: 2),
-
-        // Date Label
-        SizedBox(
-          width: 95,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-            child: Text(
-              dateLabel,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: isToday ? textColor : accentColor,
-                letterSpacing: -0.1,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-
-        const SizedBox(width: 2),
-
-        // Next date button ›
-        Semantics(
-          label: 'Next Day',
-          button: true,
-          child: InkWell(
-            key: const ValueKey('leave_overview_next_date_button'),
-            onTap: () {
-              setState(() {
-                _selectedOnLeaveDate = DateTime(
-                  _selectedOnLeaveDate.year,
-                  _selectedOnLeaveDate.month,
-                  _selectedOnLeaveDate.day + 1,
-                );
-              });
-            },
-            borderRadius: BorderRadius.circular(4),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Icon(
-                LucideIcons.chevronRight,
-                size: 14,
-                color: arrowColor,
-              ),
-            ),
-          ),
-        ),
-
-        // Reset to Today button
+        // ── Reset to Today button on the LEFT ──
         if (!isToday) ...[
-          const SizedBox(width: 6),
           Semantics(
             label: 'Reset to Today',
             button: true,
@@ -618,32 +603,121 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
               key: const ValueKey('leave_overview_today_reset_button'),
               onTap: () {
                 setState(() {
-                  _selectedOnLeaveDate = DateTime.now();
+                  _customSelectedOnLeaveDate = null;
                 });
               },
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(999),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                 decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: isDark ? 0.15 : 0.08),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: accentColor.withValues(alpha: isDark ? 0.3 : 0.2),
-                    width: 0.8,
-                  ),
+                  color: containerBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: borderColor),
                 ),
-                child: const Text(
+                child: Text(
                   'Today',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: accentColor,
+                    color: textColor,
+                    letterSpacing: -0.1,
                   ),
                 ),
               ),
             ),
           ),
+          const SizedBox(width: 8),
         ],
+
+        // ── Fixed-Width Date Capsule Pill ──
+        Container(
+          width: 140,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: containerBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Previous date button ‹
+              Semantics(
+                label: 'Previous Day',
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('leave_overview_prev_date_button'),
+                  onTap: () {
+                    setState(() {
+                      final prevDate = DateTime(
+                        _selectedOnLeaveDate.year,
+                        _selectedOnLeaveDate.month,
+                        _selectedOnLeaveDate.day - 1,
+                      );
+                      _customSelectedOnLeaveDate =
+                          _isSameDay(prevDate, DateTime.now()) ? null : prevDate;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronLeft,
+                      size: 13,
+                      color: arrowColor,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Date Label
+              Expanded(
+                child: Text(
+                  dateLabel,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                    letterSpacing: -0.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+
+              // Next date button ›
+              Semantics(
+                label: 'Next Day',
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('leave_overview_next_date_button'),
+                  onTap: () {
+                    setState(() {
+                      final nextDate = DateTime(
+                        _selectedOnLeaveDate.year,
+                        _selectedOnLeaveDate.month,
+                        _selectedOnLeaveDate.day + 1,
+                      );
+                      _customSelectedOnLeaveDate =
+                          _isSameDay(nextDate, DateTime.now()) ? null : nextDate;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronRight,
+                      size: 13,
+                      color: arrowColor,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -692,127 +766,123 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
 
   Widget _buildMonthSelector(bool isDark) {
     final monthLabel = DateFormat('MMMM yyyy').format(_selectedUpcomingMonth);
-    final arrowColor = isDark ? Colors.white60 : const Color(0xFF64748B);
+    final containerBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
+    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
     final textColor = isDark ? Colors.white : const Color(0xFF1E293B);
+    final arrowColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     final now = DateTime.now();
     final isCurrentMonth = _selectedUpcomingMonth.year == now.year &&
         _selectedUpcomingMonth.month == now.month;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.04)
-            : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : const Color(0xFFE2E8F0),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // ── Reset to Current Month on the LEFT ──
+        if (!isCurrentMonth) ...[
           Semantics(
-            label: 'Previous Month',
+            label: 'Reset to Current Month',
             button: true,
             child: InkWell(
-              key: const ValueKey('upcoming_leaves_prev_month_button'),
-              onTap: () => _changeUpcomingMonth(-1),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Icon(
-                  LucideIcons.chevronLeft,
-                  size: 14,
-                  color: arrowColor,
+              key: const ValueKey('upcoming_leaves_current_month_reset_button'),
+              onTap: () {
+                setState(() {
+                  _selectedUpcomingMonth = DateTime(now.year, now.month);
+                });
+              },
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                decoration: BoxDecoration(
+                  color: containerBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: borderColor),
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          SizedBox(
-            width: 105,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Text(
-                monthLabel,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: textColor,
-                  letterSpacing: -0.1,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Semantics(
-            label: 'Next Month',
-            button: true,
-            child: InkWell(
-              key: const ValueKey('upcoming_leaves_next_month_button'),
-              onTap: () => _changeUpcomingMonth(1),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Icon(
-                  LucideIcons.chevronRight,
-                  size: 14,
-                  color: arrowColor,
-                ),
-              ),
-            ),
-          ),
-          if (!isCurrentMonth) ...[
-            const SizedBox(width: 6),
-            Semantics(
-              label: 'Reset to Current Month',
-              button: true,
-              child: InkWell(
-                key:
-                    const ValueKey('upcoming_leaves_current_month_reset_button'),
-                onTap: () {
-                  setState(() {
-                    _selectedUpcomingMonth = DateTime(now.year, now.month);
-                  });
-                },
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF6366F1).withValues(
-                      alpha: isDark ? 0.15 : 0.08,
-                    ),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: const Color(0xFF6366F1).withValues(
-                        alpha: isDark ? 0.3 : 0.2,
-                      ),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: const Text(
-                    'This Month',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF6366F1),
-                    ),
+                child: Text(
+                  'This Month',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                    letterSpacing: -0.1,
                   ),
                 ),
               ),
             ),
-          ],
+          ),
+          const SizedBox(width: 8),
         ],
-      ),
+
+        // ── Fixed-Width Month Capsule Pill ──
+        Container(
+          width: 146,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: containerBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Previous Month button ‹
+              Semantics(
+                label: 'Previous Month',
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('upcoming_leaves_prev_month_button'),
+                  onTap: () => _changeUpcomingMonth(-1),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronLeft,
+                      size: 13,
+                      color: arrowColor,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Month Label
+              Expanded(
+                child: Text(
+                  monthLabel,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                    letterSpacing: -0.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+
+              // Next Month button ›
+              Semantics(
+                label: 'Next Month',
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('upcoming_leaves_next_month_button'),
+                  onTap: () => _changeUpcomingMonth(1),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      LucideIcons.chevronRight,
+                      size: 13,
+                      color: arrowColor,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1120,8 +1190,9 @@ class _ActionCenterSectionState extends ConsumerState<ActionCenterSection> {
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (context, index) {
           final leave = pendingLeaves[index];
-          final dateOrUrgency =
-              _formatDateRangeOrUrgency(leave.fromDate, leave.toDate);
+          final dateOrUrgency = leave.isExpired
+              ? 'Expired'
+              : _formatDateRangeOrUrgency(leave.fromDate, leave.toDate);
           final requestedAgo = _formatRequestedAgo(leave.appliedOn);
 
           return _PendingLeaveCardItem(
@@ -1863,6 +1934,14 @@ class _PendingLeaveCardItemState extends State<_PendingLeaveCardItem> {
 
     final isUrgent = widget.dateOrUrgency == 'Starts Today' ||
         widget.dateOrUrgency == 'Starts Tomorrow';
+    final isExpired = widget.dateOrUrgency == 'Expired';
+    final badgeColor = isExpired
+        ? const Color(0xFFEF4444)
+        : (isUrgent
+            ? const Color(0xFFEF4444)
+            : (widget.isDark
+                ? const Color(0xFF818CF8)
+                : const Color(0xFF6366F1)));
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1925,26 +2004,19 @@ class _PendingLeaveCardItemState extends State<_PendingLeaveCardItem> {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
+                            horizontal: 8,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: (isUrgent
-                                    ? const Color(0xFFEF4444)
-                                    : const Color(0xFF6366F1))
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
+                            color: badgeColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
                             widget.dateOrUrgency,
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: isUrgent
-                                  ? const Color(0xFFEF4444)
-                                  : (widget.isDark
-                                      ? const Color(0xFF818CF8)
-                                      : const Color(0xFF6366F1)),
+                              color: badgeColor,
                             ),
                           ),
                         ),

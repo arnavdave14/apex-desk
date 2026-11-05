@@ -87,10 +87,7 @@ class PremiumCardHeader extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: iconBackgroundColor,
-            borderRadius: BorderRadius.circular(10),
-          ),
+          alignment: Alignment.center,
           child: icon,
         ),
         const SizedBox(width: 12),

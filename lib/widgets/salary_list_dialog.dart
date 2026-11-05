@@ -192,10 +192,7 @@ class _SalaryListDialogState extends ConsumerState<SalaryListDialog> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    alignment: Alignment.center,
                     child: const Icon(
                       LucideIcons.banknote,
                       color: AppColors.primary,
@@ -412,11 +409,26 @@ class _SalaryListDialogState extends ConsumerState<SalaryListDialog> {
                 ],
               ),
               actions: [
-                TextButton(
+                OutlinedButton(
                   onPressed: () => Navigator.pop(ctx),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF475569),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  ),
                   child: const Text('Cancel'),
                 ),
-                ElevatedButton(
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF0F172A),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  ),
                   onPressed: () {
                     final newSalary =
                         double.tryParse(salaryController.text) ??

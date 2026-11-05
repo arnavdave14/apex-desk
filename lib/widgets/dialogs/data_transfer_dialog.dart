@@ -224,16 +224,26 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
           ),
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('Cancel', style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF475569),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+            child: Text('Cancel', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
           ),
-          ElevatedButton(
+          const SizedBox(width: 8),
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1D6FDC),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF0F172A),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             ),
             child: Text('Confirm & Import Data', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
           ),
@@ -282,12 +292,14 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
           ],
         ),
         actions: [
-          ElevatedButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF16A34A),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF0F172A),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             ),
             child: Text('Done', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
           ),
@@ -329,12 +341,14 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
         ),
         content: Text(message, style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF475569))),
         actions: [
-          ElevatedButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1D6FDC),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: const Color(0xFF0F172A),
+              side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             ),
             child: Text('OK', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
           ),
@@ -406,11 +420,8 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.unarchive_rounded, color: Color(0xFF0284C7), size: 24),
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.unarchive_rounded, color: Color(0xFF0284C7), size: 26),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -423,14 +434,15 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
                         ],
                       ),
                     ),
-                    ElevatedButton.icon(
+                    OutlinedButton.icon(
                       onPressed: _handleExport,
-                      icon: const Icon(Icons.upload_rounded, size: 16),
-                      label: Text('Export', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1D6FDC),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      icon: const Icon(Icons.upload_rounded, size: 16, color: Color(0xFF0F172A)),
+                      label: Text('Export', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: const Color(0xFF0F172A))),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
                     ),
                   ],
@@ -451,11 +463,8 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDCFCE7),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.archive_rounded, color: Color(0xFF16A34A), size: 24),
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.archive_rounded, color: Color(0xFF16A34A), size: 26),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -468,14 +477,15 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
                         ],
                       ),
                     ),
-                    ElevatedButton.icon(
+                    OutlinedButton.icon(
                       onPressed: _handleImport,
-                      icon: const Icon(Icons.download_rounded, size: 16),
-                      label: Text('Import', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      icon: const Icon(Icons.download_rounded, size: 16, color: Color(0xFF0F172A)),
+                      label: Text('Import', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: const Color(0xFF0F172A))),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
                     ),
                   ],
@@ -488,9 +498,16 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
             // Close Button
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(
+              child: OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: Text('Close', style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: const Color(0xFF475569),
+                  side: const BorderSide(color: Color(0xFF475569), width: 1.0),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                ),
+                child: Text('Close', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
               ),
             ),
           ],

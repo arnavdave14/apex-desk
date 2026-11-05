@@ -100,19 +100,23 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
                 ],
               ),
               const Spacer(),
-              ElevatedButton.icon(
+              OutlinedButton.icon(
                 onPressed: () => _showAddDialog(context),
-                icon: const Icon(LucideIcons.filePlus, size: 18),
-                label: const Text('New Quotation'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                icon: Icon(LucideIcons.filePlus, size: 18, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                label: Text('New Quotation', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A), fontWeight: FontWeight.w600)),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                  side: BorderSide(
+                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    width: 1.0,
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
                     vertical: 14,
                   ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(24),
                   ),
                 ),
               ),
@@ -742,7 +746,9 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
 
     showWorkspaceDialog(
       context: context,
-      builder: (ctx) => Dialog(
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: Container(
           width: 520,
@@ -846,9 +852,15 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
                       child: OutlinedButton(
                         onPressed: () => Navigator.pop(ctx),
                         style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isDark ? Colors.white70 : const Color(0xFF475569),
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(24),
                           ),
                         ),
                         child: const Text('Cancel'),
@@ -856,7 +868,7 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
                     ),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: ElevatedButton.icon(
+                      child: OutlinedButton.icon(
                         onPressed: () {
                           if (formKey.currentState?.validate() ?? false) {
                             ref
@@ -884,14 +896,18 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
                             Navigator.pop(ctx);
                           }
                         },
-                        icon: const Icon(LucideIcons.filePlus, size: 18),
-                        label: const Text('Create Quotation'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
+                        icon: Icon(LucideIcons.filePlus, size: 18, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                        label: Text('Create Quotation', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A), fontWeight: FontWeight.w600)),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(24),
                           ),
                         ),
                       ),
@@ -902,7 +918,8 @@ class _AdminQuotationsScreenState extends ConsumerState<AdminQuotationsScreen> {
             ),
           ),
         ),
-      ),
+        );
+      },
     );
   }
 

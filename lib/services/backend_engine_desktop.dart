@@ -6,7 +6,7 @@ Process? _engineProcess;
 
 /// Engine.exe ko start karo aur ready hone ka wait karo
 Future<void> startBackendEngine() async {
-  if (kIsWeb) return;
+  if (kIsWeb || !Platform.isWindows) return;
 
   // Agar pehle se chal raha hai toh dobara mat chalao
   try {

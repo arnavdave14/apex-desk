@@ -848,7 +848,9 @@ class _PrimaryNewLeadButtonState extends State<_PrimaryNewLeadButton> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = AppColors.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white70 : const Color(0xFF475569);
+    final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     return MouseRegion(
       onEnter: (_) {
@@ -876,29 +878,22 @@ class _PrimaryNewLeadButtonState extends State<_PrimaryNewLeadButton> {
           height: 38,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: primaryColor.withValues(alpha: _isHovered ? 0.18 : 0.10),
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: primaryColor.withValues(alpha: _isHovered ? 0.45 : 0.28),
+              color: borderColor,
               width: 1.0,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: primaryColor.withValues(alpha: _isHovered ? 0.22 : 0.10),
-                blurRadius: _isHovered ? 10 : 5,
-                offset: Offset(0, _isHovered ? 4 : 2),
-              ),
-            ],
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(LucideIcons.plus, size: 16, color: primaryColor),
-              SizedBox(width: 6),
+              Icon(LucideIcons.plus, size: 16, color: textColor),
+              const SizedBox(width: 6),
               Text(
                 'New Lead',
                 style: TextStyle(
-                  color: primaryColor,
+                  color: textColor,
                   fontWeight: FontWeight.w600,
                   fontSize: 13.5,
                 ),
@@ -2634,6 +2629,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
           return AlertDialog(
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -2739,18 +2735,36 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  foregroundColor:
+                      isDark ? AppColors.primaryLight : AppColors.primary,
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(999)),
+                  elevation: 0,
                 ),
                 child: isSaving
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : const Text('Save Number'),
+                            strokeWidth: 2,
+                            color: isDark
+                                ? AppColors.primaryLight
+                                : AppColors.primary))
+                    : Text('Save Number',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary,
+                        )),
               ),
             ],
           );
@@ -2952,19 +2966,38 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
                                   child: CircularProgressIndicator(
                                       strokeWidth: 2, color: Colors.white),
                                 )
-                              : const Icon(LucideIcons.check, size: 13),
+                              : Icon(LucideIcons.check,
+                                  size: 13,
+                                  color: isDark
+                                      ? AppColors.primaryLight
+                                      : AppColors.primary),
                           label: Text(
                             _isSavingRequirement ? 'Saving...' : 'Save',
-                            style: const TextStyle(fontSize: 12.5),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
+                            ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
+                            backgroundColor: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
+                            foregroundColor:
+                                isDark ? AppColors.primaryLight : AppColors.primary,
+                            side: BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE2E8F0),
+                            ),
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 4),
+                                horizontal: 14, vertical: 6),
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8)),
+                                borderRadius: BorderRadius.circular(999)),
+                            elevation: 0,
                           ),
                         ),
                       ],
@@ -4355,20 +4388,37 @@ class _FollowUpDialogState extends State<_FollowUpDialog> {
                           height: 15,
                           child: CircularProgressIndicator(
                               strokeWidth: 2, color: Colors.white))
-                      : const Icon(LucideIcons.send, size: 15),
+                      : Icon(LucideIcons.send,
+                          size: 15,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary),
                   label: Text(
                     _isSaving ? 'Scheduling...' : 'Save Follow-up',
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? AppColors.primaryLight
+                          : AppColors.primary,
+                    ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: isDark
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF1F5F9),
+                    foregroundColor:
+                        isDark ? AppColors.primaryLight : AppColors.primary,
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 22, vertical: 12),
-                    elevation: 2,
+                    elevation: 0,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(999)),
                   ),
                 ),
               ],
@@ -5458,8 +5508,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 20, vertical: 12),
+                    side: BorderSide(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.15)
+                          : const Color(0xFFCBD5E1),
+                    ),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(999)),
                   ),
                   child: const Text('Cancel'),
                 ),
@@ -5467,21 +5522,44 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                 ElevatedButton.icon(
                   onPressed: _isSaving ? null : _save,
                   icon: _isSaving
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 14,
                           height: 14,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                              strokeWidth: 2,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary),
                         )
-                      : const Icon(LucideIcons.save, size: 15),
-                  label: Text(_isSaving ? 'Saving...' : 'Save Lead'),
+                      : Icon(LucideIcons.save,
+                          size: 15,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary),
+                  label: Text(
+                    _isSaving ? 'Saving...' : 'Save Lead',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? AppColors.primaryLight
+                          : AppColors.primary,
+                    ),
+                  ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: isDark
+                        ? const Color(0xFF0F172A)
+                        : const Color(0xFFF1F5F9),
+                    foregroundColor:
+                        isDark ? AppColors.primaryLight : AppColors.primary,
+                    side: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                    ),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 24, vertical: 12),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(999)),
                     elevation: 0,
                   ),
                 ),
@@ -6248,19 +6326,44 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                   FilledButton.icon(
                     onPressed: _isSaving ? null : _save,
                     icon: _isSaving
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : const Icon(LucideIcons.check, size: 16),
-                    label: const Text('Save Changes'),
+                                strokeWidth: 2,
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary))
+                        : Icon(LucideIcons.check,
+                            size: 16,
+                            color: isDark
+                                ? AppColors.primaryLight
+                                : AppColors.primary),
+                    label: Text(
+                      'Save Changes',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? AppColors.primaryLight
+                            : AppColors.primary,
+                      ),
+                    ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: isDark
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFF1F5F9),
+                      foregroundColor:
+                          isDark ? AppColors.primaryLight : AppColors.primary,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 20, vertical: 12),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(999)),
+                      elevation: 0,
                     ),
                   ),
                 ],

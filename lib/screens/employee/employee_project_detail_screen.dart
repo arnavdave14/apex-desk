@@ -1304,13 +1304,22 @@ class _EmployeeProjectDetailScreenState
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                backgroundColor: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF1F5F9),
+                foregroundColor:
+                    isDark ? AppColors.primaryLight : AppColors.primary,
+                side: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
+                ),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                elevation: 0,
               ),
               onPressed: isSaving
                   ? null
@@ -1342,16 +1351,22 @@ class _EmployeeProjectDetailScreenState
                       }
                     },
               child: isSaving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(Colors.white),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                            isDark ? AppColors.primaryLight : AppColors.primary),
                       ),
                     )
-                  : const Text('Save Changes'),
+                  : Text(
+                      'Save Changes',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.primaryLight : AppColors.primary,
+                      ),
+                    ),
             ),
           ],
         ),
@@ -3327,14 +3342,22 @@ class _EmployeeProjectDetailScreenState
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF1F5F9),
+                  foregroundColor:
+                      isDark ? AppColors.primaryLight : AppColors.primary,
+                  side: BorderSide(
+                    color: isDark
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFE2E8F0),
+                  ),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 9),
+                      horizontal: 18, vertical: 9),
                 ),
                 onPressed: (selectedEmployees.isEmpty || isAdding)
                     ? null
@@ -3385,18 +3408,24 @@ class _EmployeeProjectDetailScreenState
                         }
                       },
                 child: isAdding
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(Colors.white),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                              isDark ? AppColors.primaryLight : AppColors.primary),
                         ),
                       )
-                    : Text(selectedEmployees.isEmpty
-                        ? 'Add Members'
-                        : 'Add Members (${selectedEmployees.length})'),
+                    : Text(
+                        selectedEmployees.isEmpty
+                            ? 'Add Members'
+                            : 'Add Members (${selectedEmployees.length})',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.primaryLight : AppColors.primary,
+                        ),
+                      ),
               ),
             ],
           );

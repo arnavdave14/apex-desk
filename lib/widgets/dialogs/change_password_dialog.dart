@@ -265,9 +265,11 @@ class _ChangePasswordDialogState extends ConsumerState<ChangePasswordDialog> {
                       ? null
                       : () => Navigator.of(context).pop(false),
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF475569),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(24),
                     ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -283,14 +285,14 @@ class _ChangePasswordDialogState extends ConsumerState<ChangePasswordDialog> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                ElevatedButton(
+                OutlinedButton(
                   onPressed: _isUpdating ? null : _handleUpdate,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF0F172A),
+                    side: const BorderSide(color: Color(0xFF475569), width: 1.0),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(24),
                     ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 18,
@@ -303,13 +305,14 @@ class _ChangePasswordDialogState extends ConsumerState<ChangePasswordDialog> {
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: Color(0xFF0F172A),
                           ),
                         )
                       : Text(
                           widget.submitButtonText,
                           style: GoogleFonts.inter(
                             fontWeight: FontWeight.w600,
+                            color: const Color(0xFF0F172A),
                           ),
                         ),
                 ),

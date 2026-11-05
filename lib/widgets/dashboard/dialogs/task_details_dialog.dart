@@ -304,16 +304,15 @@ class TaskDetailsDialog extends ConsumerWidget {
                       isCompleted ? 'Mark as Incomplete' : 'Mark as Complete',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isCompleted
-                          ? (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0))
-                          : const Color(0xFF10B981),
-                      foregroundColor: isCompleted
-                          ? (isDark ? Colors.white70 : Colors.black87)
-                          : Colors.white,
-                      elevation: isCompleted ? 0 : 2,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                      side: BorderSide(
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                        width: 1.0,
+                      ),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
                   ),
                 )
@@ -329,8 +328,14 @@ class TaskDetailsDialog extends ConsumerWidget {
                         icon: const Icon(LucideIcons.edit2, size: 13),
                         label: const Text('Edit', style: TextStyle(fontSize: 12)),
                         style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -343,8 +348,11 @@ class TaskDetailsDialog extends ConsumerWidget {
                         style: IconButton.styleFrom(
                           padding: const EdgeInsets.all(8),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            side: BorderSide(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
+                            borderRadius: BorderRadius.circular(24),
+                            side: BorderSide(
+                              color: isDark ? Colors.white70 : const Color(0xFF475569),
+                              width: 1.0,
+                            ),
                           ),
                         ),
                       ),
@@ -368,16 +376,15 @@ class TaskDetailsDialog extends ConsumerWidget {
                           isCompleted ? 'Mark as Incomplete' : 'Mark as Complete',
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isCompleted
-                              ? (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0))
-                              : const Color(0xFF10B981),
-                          foregroundColor: isCompleted
-                              ? (isDark ? Colors.white70 : Colors.black87)
-                              : Colors.white,
-                          elevation: isCompleted ? 0 : 2,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                          side: BorderSide(
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                            width: 1.0,
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                         ),
                       ),
                     ],

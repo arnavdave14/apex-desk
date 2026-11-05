@@ -307,7 +307,21 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            style: FilledButton.styleFrom(
+              backgroundColor: isDark
+                  ? const Color(0xFF0F172A)
+                  : const Color(0xFFF1F5F9),
+              foregroundColor:
+                  isDark ? AppColors.primaryLight : AppColors.primary,
+              side: BorderSide(
+                color: isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0),
+              ),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999)),
+              elevation: 0,
+            ),
             onPressed: () {
               final t = ctrl.text.trim();
               if (t.isNotEmpty) {
@@ -317,7 +331,13 @@ class _OfficeChatPanelState extends ConsumerState<OfficeChatPanel>
               }
               Navigator.pop(ctx);
             },
-            child: const Text('Save'),
+            child: Text(
+              'Save',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.primaryLight : AppColors.primary,
+              ),
+            ),
           ),
         ],
       ),

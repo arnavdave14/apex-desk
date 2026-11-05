@@ -254,18 +254,33 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
           ),
         ),
         const SizedBox(width: 10),
-        // Add new party button
         ElevatedButton.icon(
           onPressed: () => _showAddClientDialog(context),
-          icon: const Icon(LucideIcons.userPlus, size: 15),
-          label: const Text('Add Client',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          icon: Icon(
+            LucideIcons.userPlus,
+            size: 15,
+            color: isDark ? AppColors.primaryLight : AppColors.primary,
+          ),
+          label: Text(
+            'Add Client',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: isDark ? AppColors.primaryLight : AppColors.primary,
+            ),
+          ),
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
+            backgroundColor:
+                isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+            foregroundColor:
+                isDark ? AppColors.primaryLight : AppColors.primary,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
             elevation: 0,
           ),
         ),
@@ -1482,6 +1497,7 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
 
   // ─── Add Bill / Invoice Dialog ───────────────────────────────────────────
   void _showAddInvoiceDialog(BuildContext context, Party party) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final amountC = TextEditingController();
     final invoiceRefC = TextEditingController();
     final descC = TextEditingController();
@@ -1639,21 +1655,38 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
                             }
                           },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: isDark
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFF1F5F9),
+                      foregroundColor:
+                          isDark ? AppColors.primaryLight : AppColors.primary,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
                       minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(999)),
+                      elevation: 0,
                     ),
                     child: isSaving
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 18,
                             width: 18,
                             child: CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 2),
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
+                                strokeWidth: 2),
                           )
-                        : const Text('Add Invoice & Update Balance',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        : Text('Add Invoice & Update Balance',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
+                            )),
                   ),
                 ],
               ),
@@ -1666,6 +1699,7 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
 
   // ─── Add Client / Party Dialog ───────────────────────────────────────────
   void _showAddClientDialog(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nameC = TextEditingController();
     final companyC = TextEditingController();
     final phoneC = TextEditingController();
@@ -1817,21 +1851,38 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
                             }
                           },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: isDark
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFF1F5F9),
+                      foregroundColor:
+                          isDark ? AppColors.primaryLight : AppColors.primary,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
                       minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(999)),
+                      elevation: 0,
                     ),
                     child: isSaving
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 18,
                             width: 18,
                             child: CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 2),
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
+                                strokeWidth: 2),
                           )
-                        : const Text('Save Client',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        : Text('Save Client',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
+                            )),
                   ),
                 ],
               ),

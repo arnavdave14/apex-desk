@@ -142,18 +142,37 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   ),
                   ElevatedButton.icon(
                     onPressed: _showAddDocumentDialog,
-                    icon: const Icon(LucideIcons.plus, size: 18),
-                    label: const Text("Add Document"),
+                    icon: Icon(
+                      LucideIcons.plus,
+                      size: 18,
+                      color: isDark ? AppColors.primaryLight : AppColors.primary,
+                    ),
+                    label: Text(
+                      "Add Document",
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? AppColors.primaryLight : AppColors.primary,
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
-                        vertical: 16,
+                        vertical: 14,
                       ),
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: isDark
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFFF1F5F9),
+                      foregroundColor:
+                          isDark ? AppColors.primaryLight : AppColors.primary,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(999),
                       ),
+                      elevation: 0,
                     ),
                   ),
                 ],

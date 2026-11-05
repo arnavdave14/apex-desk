@@ -1058,7 +1058,7 @@ class _AddEditLeadDialogContentState
                               : const Color(0xFFCBD5E1),
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                       child: const Text('Cancel'),
@@ -1067,35 +1067,53 @@ class _AddEditLeadDialogContentState
                     FilledButton.icon(
                       onPressed: _isSaving ? null : _handleSave,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
+                        backgroundColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF1F5F9),
+                        foregroundColor:
+                            isDark ? AppColors.primaryLight : AppColors.primary,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 12,
                         ),
+                        side: BorderSide(
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
+                        ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                       icon: _isSaving
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
                               ),
                             )
                           : Icon(
                               isEdit ? LucideIcons.check : LucideIcons.userPlus,
                               size: 16,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
                             ),
                       label: Text(
                         _isSaving
                             ? 'Saving...'
                             : (isEdit ? 'Save Changes' : 'Add Lead'),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? AppColors.primaryLight
+                              : AppColors.primary,
+                        ),
                       ),
                     ),
                   ],

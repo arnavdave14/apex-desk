@@ -350,9 +350,10 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
     
     final title = '$greeting, $userFirstName $icon';
 
-    final formattedDate = DateFormat(
-      'EEEE, MMM d, yyyy • h:mm a',
-    ).format(_currentTime);
+    final isDesktopLayout = MediaQuery.of(context).size.width > 800;
+    final formattedDate = isDesktopLayout
+        ? DateFormat('EEEE, MMM d, yyyy • h:mm a').format(_currentTime)
+        : DateFormat('MMM d • h:mm a').format(_currentTime);
 
     return SizedBox(
       key: ValueKey(title),
@@ -363,8 +364,10 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
         children: [
           Text(
             title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 17,
+              fontSize: isDesktopLayout ? 17 : 14,
               fontWeight: FontWeight.w700,
               color: isDark ? Colors.white : const Color(0xFF0F172A),
               letterSpacing: -0.2,
@@ -373,8 +376,10 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
           const SizedBox(height: 2),
           Text(
             formattedDate,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: isDesktopLayout ? 12.5 : 11,
               fontWeight: FontWeight.w500,
               color: isDark ? Colors.white60 : const Color(0xFF64748B),
             ),
@@ -459,8 +464,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                             ),
                           ),
                           child: Container(
-                            height: 64,
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            height: isDesktop ? 64 : 56,
+                            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 24 : 12),
                             child: Row(
                               children: [
                                 // ── Feature 1: Page Header (Title + Date) ──

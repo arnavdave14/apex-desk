@@ -29,28 +29,35 @@ class LeaveRequestModel {
     this.rejectionReason,
   });
 
+  static DateTime _parseDate(dynamic val) {
+    if (val == null) return DateTime.now();
+    final str = val.toString().trim();
+    final parsed = DateTime.tryParse(str);
+    if (parsed == null) return DateTime.now();
+    return parsed.toLocal();
+  }
+
+  static DateTime? _parseNullableDate(dynamic val) {
+    if (val == null) return null;
+    final str = val.toString().trim();
+    final parsed = DateTime.tryParse(str);
+    return parsed?.toLocal();
+  }
+
   factory LeaveRequestModel.fromJson(Map<String, dynamic> json) {
     return LeaveRequestModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       employeeId: json['employee_id']?.toString() ?? json['employeeId']?.toString() ?? '',
       employeeName: json['employee_name']?.toString() ?? json['employeeName']?.toString() ?? 'Employee',
       leaveType: json['leave_type']?.toString() ?? json['leaveType']?.toString() ?? 'Leave',
-      fromDate: json['from_date'] != null
-          ? (DateTime.tryParse(json['from_date'].toString()) ?? DateTime.now())
-          : (json['fromDate'] != null ? (DateTime.tryParse(json['fromDate'].toString()) ?? DateTime.now()) : DateTime.now()),
-      toDate: json['to_date'] != null
-          ? (DateTime.tryParse(json['to_date'].toString()) ?? DateTime.now())
-          : (json['toDate'] != null ? (DateTime.tryParse(json['toDate'].toString()) ?? DateTime.now()) : DateTime.now()),
+      fromDate: _parseDate(json['from_date'] ?? json['fromDate']),
+      toDate: _parseDate(json['to_date'] ?? json['toDate']),
       totalDays: (json['total_days'] as num?)?.toDouble() ?? (json['totalDays'] as num?)?.toDouble() ?? 1.0,
       reason: json['reason']?.toString() ?? '',
       status: json['status']?.toString() ?? 'Pending',
-      appliedOn: json['applied_on'] != null
-          ? (DateTime.tryParse(json['applied_on'].toString()) ?? DateTime.now())
-          : (json['appliedOn'] != null ? (DateTime.tryParse(json['appliedOn'].toString()) ?? DateTime.now()) : DateTime.now()),
+      appliedOn: _parseDate(json['applied_on'] ?? json['appliedOn']),
       reviewedBy: json['reviewed_by']?.toString() ?? json['reviewedBy']?.toString(),
-      reviewedAt: json['reviewed_at'] != null
-          ? DateTime.tryParse(json['reviewed_at'].toString())
-          : (json['reviewedAt'] != null ? DateTime.tryParse(json['reviewedAt'].toString()) : null),
+      reviewedAt: _parseNullableDate(json['reviewed_at'] ?? json['reviewedAt']),
       rejectionReason: json['rejection_reason']?.toString() ?? json['rejectionReason']?.toString(),
     );
   }
@@ -103,5 +110,19 @@ class LeaveRequestModel {
       reviewedAt: reviewedAt ?? this.reviewedAt,
       rejectionReason: rejectionReason ?? this.rejectionReason,
     );
+  }
+
+  /// Returns true if the leave request is still pending but its end date has already passed.
+  bool get isExpired {
+    if (status.trim().toLowerCase() != 'pending') return false;
+    final now = DateTime.now();
+    final endOfLeaveDay = DateTime(toDate.year, toDate.month, toDate.day, 23, 59, 59);
+    return endOfLeaveDay.isBefore(now);
+  }
+
+  /// Returns 'Expired' if pending and past end date, otherwise returns the current status.
+  String get displayStatus {
+    if (isExpired) return 'Expired';
+    return status;
   }
 }
