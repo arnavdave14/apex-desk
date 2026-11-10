@@ -10,6 +10,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/network_presence_provider.dart';
 import '../../services/network_presence_service.dart';
 import '../../animations/hover_scale_wrapper.dart';
+import '../premium/toast_service.dart';
 
 // ─── Design Constants ──────────────────────────────────────────────────────────
 const _kPrimary = Color(0xFF7C5CFF);
@@ -355,8 +356,11 @@ class _AttendanceHeroBannerState extends ConsumerState<AttendanceHeroBanner> {
                   : () async {
                       final error = await ref.read(attendanceProvider.notifier).clockIn(workMode);
                       if (error != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(error), backgroundColor: _kDanger),
+                        ToastService.error(
+                          context,
+                          error,
+                          title: 'Clock In Failed',
+                          source: 'Attendance',
                         );
                       }
                     },
@@ -447,8 +451,11 @@ class _AttendanceHeroBannerState extends ConsumerState<AttendanceHeroBanner> {
             : () async {
                 final error = await ref.read(attendanceProvider.notifier).clockIn(workMode);
                 if (error != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(error), backgroundColor: _kDanger),
+                  ToastService.error(
+                    context,
+                    error,
+                    title: 'Clock In Failed',
+                    source: 'Attendance',
                   );
                 }
               },
@@ -509,8 +516,11 @@ class _AttendanceHeroBannerState extends ConsumerState<AttendanceHeroBanner> {
                 : () async {
                     final error = await ref.read(attendanceProvider.notifier).endBreak();
                     if (error != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(error), backgroundColor: _kDanger),
+                      ToastService.error(
+                        context,
+                        error,
+                        title: 'Break Action Failed',
+                        source: 'Attendance',
                       );
                     }
                   },
@@ -803,11 +813,11 @@ class _AttendanceHeroBannerState extends ConsumerState<AttendanceHeroBanner> {
             onPressed: () async {
               final summary = summaryController.text.trim();
               if (isWfh && summary.length < 5) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Please provide your Daily Work Summary before clocking out from WFH.'),
-                    backgroundColor: _kDanger,
-                  ),
+                ToastService.warning(
+                  context,
+                  'Please provide your Daily Work Summary before clocking out from WFH.',
+                  title: 'Summary Required',
+                  source: 'Attendance',
                 );
                 return;
               }
@@ -816,8 +826,11 @@ class _AttendanceHeroBannerState extends ConsumerState<AttendanceHeroBanner> {
                 summary.isNotEmpty ? summary : null,
               );
               if (error != null && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(error), backgroundColor: _kDanger),
+                ToastService.error(
+                  context,
+                  error,
+                  title: 'Clock Out Failed',
+                  source: 'Attendance',
                 );
               }
             },

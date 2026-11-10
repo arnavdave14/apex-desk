@@ -125,6 +125,7 @@ class OfficeSetting(Base):
     app_short_name = Column(String, nullable=True, default="ApexDesk")
     login_tagline = Column(String, nullable=True, default="Smart Enterprise Desktop Operating System.")
     company_logo_url = Column(Text, nullable=True)
+    login_image_url = Column(Text, nullable=True)
     contact_email = Column(String, nullable=True)
     support_phone = Column(String, nullable=True)
     office_address = Column(String, nullable=True)

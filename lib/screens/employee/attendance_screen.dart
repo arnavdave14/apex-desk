@@ -19,6 +19,7 @@ import '../../services/leave_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/attendance/attendance_hero_banner.dart';
 import '../../widgets/attendance/team_presence_chart.dart';
+import '../../widgets/premium/toast_service.dart';
 
 // ─── Premium SaaS Design Constants ────────────────────────────────────────────
 const _kPrimary = Color(0xFF7C5CFF);
@@ -1172,11 +1173,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                             ? null
                             : () async {
                                 if (fromDate == null || toDate == null || reasonCtrl.text.trim().isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text("Please select dates and enter a reason."),
-                                      backgroundColor: _kWarning,
-                                    ),
+                                  ToastService.warning(
+                                    context,
+                                    "Please select dates and enter a reason.",
+                                    title: 'Missing Details',
+                                    source: 'Leave Request',
                                   );
                                   return;
                                 }
@@ -1193,11 +1194,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                   await LeaveService().createEmployeeLeaveRequest(payload);
                                   if (context.mounted) {
                                     Navigator.of(dialogCtx).pop();
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text("✅ Leave application submitted successfully!"),
-                                        backgroundColor: _kSuccess,
-                                      ),
+                                    ToastService.success(
+                                      context,
+                                      "Leave application submitted successfully.",
+                                      title: 'Submitted',
+                                      source: 'Leave Request',
                                     );
                                     ref.read(employeeLeavesProvider.notifier).refresh();
                                     ref.read(attendanceProvider.notifier).refreshDashboard();
@@ -1205,8 +1206,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                 } catch (e) {
                                   if (context.mounted) {
                                     setDialogState(() => isSubmitting = false);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text("Error: $e"), backgroundColor: _kDanger),
+                                    ToastService.error(
+                                      context,
+                                      e.toString(),
+                                      title: 'Submission Failed',
+                                      source: 'Leave Request',
                                     );
                                   }
                                 }
@@ -1602,11 +1606,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                             : () async {
                                 final reason = reasonController.text.trim();
                                 if (reason.isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text("Please write a reason for regularization"),
-                                      backgroundColor: _kWarning,
-                                    ),
+                                  ToastService.warning(
+                                    context,
+                                    "Please write a reason for regularization.",
+                                    title: 'Missing Reason',
+                                    source: 'Attendance',
                                   );
                                   return;
                                 }
@@ -1619,16 +1623,19 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                 if (context.mounted) {
                                   Navigator.of(dialogCtx).pop();
                                   if (err == null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text("✅ Regularization request submitted successfully!"),
-                                        backgroundColor: _kSuccess,
-                                      ),
+                                    ToastService.success(
+                                      context,
+                                      "Regularization request submitted successfully.",
+                                      title: 'Submitted',
+                                      source: 'Attendance',
                                     );
                                     ref.read(attendanceProvider.notifier).refreshDashboard();
                                   } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text(err), backgroundColor: _kDanger),
+                                    ToastService.error(
+                                      context,
+                                      err,
+                                      title: 'Request Failed',
+                                      source: 'Attendance',
                                     );
                                   }
                                 }
@@ -2268,6 +2275,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildAnnouncementCard(BuildContext context) {
     final announcementsAsync = ref.watch(announcementsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2436,6 +2444,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildUpcomingHolidaysCard(BuildContext context) {
     final holidaysAsync = ref.watch(holidaysProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -4168,16 +4177,15 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
                     : () async {
                         final reason = _reasonController.text.trim();
                         if (reason.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Please enter a reason for the request.'),
-                              backgroundColor: _kDanger,
-                            ),
+                          ToastService.warning(
+                            context,
+                            'Please enter a reason for the request.',
+                            title: 'Missing Reason',
+                            source: 'Attendance',
                           );
                           return;
                         }
                         setState(() => _isSubmitting = true);
-                        final messenger = ScaffoldMessenger.of(context);
                         final error = await ref
                             .read(attendanceProvider.notifier)
                             .submitRegularization(
@@ -4195,12 +4203,23 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
                               _customPunchOut = null;
                             }
                           });
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(error ?? 'Regularization request submitted for Admin review.'),
-                              backgroundColor: error != null ? _kDanger : _kSuccess,
-                            ),
-                          );
+                          if (context.mounted) {
+                            if (error == null) {
+                              ToastService.success(
+                                context,
+                                'Regularization request submitted for Admin review.',
+                                title: 'Submitted',
+                                source: 'Attendance',
+                              );
+                            } else {
+                              ToastService.error(
+                                context,
+                                error,
+                                title: 'Request Failed',
+                                source: 'Attendance',
+                              );
+                            }
+                          }
                         }
                       },
               ),

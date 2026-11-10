@@ -15,6 +15,8 @@ import 'package:project_office/utils/workspace_utils.dart';
 import '../../models/attendance_model.dart';
 import '../../models/monthly_sheet_model.dart';
 import '../../services/attendance_service.dart';
+import '../../widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class AdminAttendanceScreen extends ConsumerStatefulWidget {
   final String? targetId;
@@ -77,6 +79,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
 
   void _scrollToTodayIfNeeded() {
     if (_hasScrolledToToday) return;
+    if (_monthlySheetData == null || _monthlySheetData!.employees.isEmpty) return;
     final now = DateTime.now();
     if (_selectedMonth.year == now.year && _selectedMonth.month == now.month) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -185,15 +188,11 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
 
     if (mounted) {
       if (error != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: AppColors.error),
-        );
+        ToastService.error(context, error);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Request $action successfully. Attendance updated.'),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          'Request $action successfully. Attendance updated.',
         );
         _fetchRegularizations();
         _fetchMonthlySheet();
@@ -253,16 +252,11 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
 
     if (mounted) {
       if (error != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: AppColors.error),
-        );
+        ToastService.error(context, error);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content:
-                Text('WFH session $action successfully. Attendance updated.'),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          'WFH session $action successfully. Attendance updated.',
         );
         _fetchAllRequests();
         _fetchMonthlySheet();
@@ -271,26 +265,10 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
   }
 
   Future<void> _deleteRegularization(int id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Request'),
-        content: const Text('Are you sure you want to delete this regularization request?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await showDeleteConfirmationDialog(
+      context,
+      title: 'Delete Request',
+      message: 'Are you sure you want to delete this regularization request?',
     );
 
     if (confirmed != true) return;
@@ -300,16 +278,9 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
 
     if (mounted) {
       if (error != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: AppColors.error),
-        );
+        ToastService.error(context, error);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Request deleted successfully.'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        ToastService.success(context, 'Request deleted successfully.');
         _fetchRegularizations();
         _fetchMonthlySheet();
       }
@@ -317,26 +288,10 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
   }
 
   Future<void> _deleteWfh(int id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete WFH Request'),
-        content: const Text('Are you sure you want to delete this WFH request?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await showDeleteConfirmationDialog(
+      context,
+      title: 'Delete WFH Request',
+      message: 'Are you sure you want to delete this WFH request?',
     );
 
     if (confirmed != true) return;
@@ -346,16 +301,9 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
 
     if (mounted) {
       if (error != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error), backgroundColor: AppColors.error),
-        );
+        ToastService.error(context, error);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('WFH request deleted successfully.'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        ToastService.success(context, 'WFH request deleted successfully.');
         _fetchWfhRequests();
         _fetchMonthlySheet();
       }
@@ -1710,7 +1658,50 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                             ],
                           ),
                         )
-                      : PremiumDataTable(
+                      : sheetEmployees.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    LucideIcons.users,
+                                    size: 42,
+                                    color: isDark
+                                        ? Colors.white30
+                                        : Colors.grey.shade400,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'No Employees Found',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF334155),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Add employees in the Employees section to view monthly attendance.',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: isDark
+                                          ? Colors.white38
+                                          : const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  OutlinedButton.icon(
+                                    onPressed: _fetchMonthlySheet,
+                                    icon: const Icon(LucideIcons.refreshCw,
+                                        size: 14),
+                                    label: const Text('Refresh'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : PremiumDataTable(
                           isDark: isDark,
                           fixedLeftColumns: 2,
                           horizontalMargin: 12,
@@ -1941,35 +1932,35 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                           ? 'H'
                                           : (isWeekend ? 'WO' : '--'));
 
-                                  final isTaintedCol = isWeekend || isHoliday;
                                   final now = DateTime.now();
                                   final isToday = now.year ==
                                           _selectedMonth.year &&
                                       now.month == _selectedMonth.month &&
                                       now.day == day;
 
-                                  final Color? cellBg = isToday
-                                      ? (isDark
-                                          ? const Color(0xFF6366F1)
-                                              .withValues(alpha: 0.08)
-                                          : const Color(0xFF6366F1)
-                                              .withValues(alpha: 0.04))
-                                      : (isTaintedCol
-                                          ? (isDark
-                                              ? Colors.white
-                                                  .withValues(alpha: 0.02)
-                                              : const Color(0xFFF8FAFC))
-                                          : null);
-
                                   return DataCell(
-                                    Container(
-                                      alignment: Alignment.center,
-                                      color: cellBg,
-                                      child: _attendanceCell(
-                                        status,
-                                        emp.name,
-                                        day,
-                                        dayItem,
+                                    Center(
+                                      child: Container(
+                                        padding: isToday
+                                            ? const EdgeInsets.all(2)
+                                            : EdgeInsets.zero,
+                                        decoration: isToday
+                                            ? BoxDecoration(
+                                                color: isDark
+                                                    ? const Color(0xFF6366F1)
+                                                        .withValues(alpha: 0.14)
+                                                    : const Color(0xFF6366F1)
+                                                        .withValues(alpha: 0.08),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              )
+                                            : null,
+                                        child: _attendanceCell(
+                                          status,
+                                          emp.name,
+                                          day,
+                                          dayItem,
+                                        ),
                                       ),
                                     ),
                                   );

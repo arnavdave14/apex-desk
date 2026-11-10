@@ -24,6 +24,7 @@ import '../../providers/activity_log_provider.dart';
 import '../dialogs/add_edit_employee_dialog.dart';
 import '../dialogs/add_edit_project_dialog.dart';
 import '../dialogs/add_edit_lead_dialog.dart';
+import '../premium/toast_service.dart';
 import 'desktop_scroll_propagator.dart';
 
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
@@ -771,12 +772,11 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error previewing PDF: $e'),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          'Error previewing PDF: $e',
+          title: 'Preview Failed',
+          source: 'Reports',
         );
       }
     } finally {
@@ -790,13 +790,11 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
     if (_selectedLead == null || _isGenerating || _isPreviewing) return;
     setState(() => _isGenerating = true);
 
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Generating PDF...'),
-        duration: Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
+    ToastService.info(
+      context,
+      'Generating PDF report...',
+      title: 'Generating',
+      source: 'Reports',
     );
 
     try {
@@ -835,32 +833,28 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
             performedBy: currentUserName,
           );
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Saved: $fileName'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FOLDER',
-            textColor: Colors.white,
-            onPressed: () {
-              DocumentStorageService.instance.openFileInExplorer(path);
-            },
-          ),
-        ),
-      );
+      if (mounted) {
+        ToastService.success(
+          context,
+          'Saved: $fileName',
+          title: 'Report Saved',
+          source: 'Reports',
+          actionLabel: 'OPEN FOLDER',
+          onAction: () {
+            DocumentStorageService.instance.openFileInExplorer(path);
+          },
+        );
+      }
       debugPrint('ApexDesk Report saved: $path');
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Error generating PDF: $e'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (mounted) {
+        ToastService.error(
+          context,
+          'Error generating PDF: $e',
+          title: 'Export Failed',
+          source: 'Reports',
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isGenerating = false);
@@ -990,12 +984,11 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error previewing PDF: $e'),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          'Error previewing PDF: $e',
+          title: 'Preview Failed',
+          source: 'Reports',
         );
       }
     } finally {
@@ -1007,13 +1000,11 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
     if (_isGenerating || _isPreviewing) return;
     setState(() => _isGenerating = true);
 
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Generating Attendance Report...'),
-        duration: Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
+    ToastService.info(
+      context,
+      'Generating Attendance Report...',
+      title: 'Generating',
+      source: 'Reports',
     );
 
     try {
@@ -1091,31 +1082,27 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
             performedBy: currentUserName,
           );
 
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Attendance Report saved: $_attendanceFormat'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'OPEN FOLDER',
-            textColor: Colors.white,
-            onPressed: () {
-              DocumentStorageService.instance.openFileInExplorer(savedPath);
-            },
-          ),
-        ),
-      );
+      if (mounted) {
+        ToastService.success(
+          context,
+          'Attendance Report saved: $_attendanceFormat',
+          title: 'Report Saved',
+          source: 'Reports',
+          actionLabel: 'OPEN FOLDER',
+          onAction: () {
+            DocumentStorageService.instance.openFileInExplorer(savedPath);
+          },
+        );
+      }
     } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Error generating attendance report: $e'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      if (mounted) {
+        ToastService.error(
+          context,
+          'Error generating attendance report: $e',
+          title: 'Export Failed',
+          source: 'Reports',
+        );
+      }
     } finally {
       if (mounted) setState(() => _isGenerating = false);
     }

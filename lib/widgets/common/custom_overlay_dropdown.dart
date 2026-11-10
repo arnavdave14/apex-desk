@@ -134,7 +134,7 @@ class _CustomOverlayDropdownState<T> extends State<CustomOverlayDropdown<T>>
                   width: size.width < 140 ? 140 : size.width,
                   child: SizeTransition(
                     sizeFactor: _expandAnimation,
-                    axisAlignment: -1.0, // Scale from top
+                    alignment: Alignment.topCenter, // Scale from top
                     child: Container(
                       constraints: const BoxConstraints(maxHeight: 280),
                       decoration: BoxDecoration(

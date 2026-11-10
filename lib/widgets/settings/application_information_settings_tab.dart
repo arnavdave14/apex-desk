@@ -14,6 +14,7 @@ import '../../models/visibility_settings_model.dart';
 import '../../providers/app_information_provider.dart';
 import '../../theme/app_colors.dart';
 import '../desktop_skeleton_loader.dart';
+import '../premium/toast_service.dart';
 import 'package:project_office/utils/workspace_utils.dart';
 
 class ApplicationInformationSettingsTab extends ConsumerStatefulWidget {
@@ -643,6 +644,7 @@ class _ApplicationInformationSettingsTabState
   }
 
   // 6. Support Settings
+  // ignore: unused_element
   Widget _buildSupportTab(SupportSettingsModel supp) {
     return _buildSettingsCard(
       child: Column(
@@ -697,6 +699,7 @@ class _ApplicationInformationSettingsTabState
   }
 
   // 7. Feedback Settings
+  // ignore: unused_element
   Widget _buildFeedbackTab(FeedbackSettingsModel fb) {
     return _buildSettingsCard(
       child: Column(
@@ -758,6 +761,7 @@ class _ApplicationInformationSettingsTabState
   }
 
   // 8. Visibility Settings
+  // ignore: unused_element
   Widget _buildVisibilityTab(AsyncValue<VisibilitySettingsModel> visAsync) {
     return visAsync.when(
       data: (vis) => _buildSettingsCard(
@@ -1016,12 +1020,11 @@ class _ApplicationInformationSettingsTabState
   }
 
   void _showToast(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: AppColors.success,
-        behavior: SnackBarBehavior.floating,
-      ),
+    ToastService.success(
+      context,
+      msg,
+      title: 'Updated',
+      source: 'Settings',
     );
   }
 }

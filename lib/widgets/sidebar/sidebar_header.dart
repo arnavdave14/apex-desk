@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'sidebar_tooltip.dart';
+import 'sidebar_toggle_button.dart';
 import '../universal_image.dart';
 
 class SidebarHeader extends StatefulWidget {
@@ -29,10 +29,12 @@ class SidebarHeader extends StatefulWidget {
 
 class _SidebarHeaderState extends State<SidebarHeader> {
   static const _kAccent = Color(0xFF6366F1);
+  bool _isCollapsedLogoHovered = false;
 
   @override
   Widget build(BuildContext context) {
     final dividerColor = widget.sidebarSubtleColor.withValues(alpha: 0.15);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -49,30 +51,46 @@ class _SidebarHeaderState extends State<SidebarHeader> {
           ),
           child: widget.isCollapsed
               ? Center(
-                  child: SidebarTooltip(
-                    message: 'Expand Sidebar (Ctrl + B)',
-                    isCollapsed: true,
-                    child: InkWell(
-                      onTap: widget.onToggle,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4.0),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildLogoImage(size: 38),
-                            const SizedBox(height: 6),
-                            AnimatedRotation(
-                              turns: 0.0,
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeInOutCubic,
-                              child: Icon(
-                                LucideIcons.chevronRight,
-                                size: 18,
-                                color: widget.sidebarSubtleColor,
-                              ),
-                            ),
-                          ],
+                  child: Tooltip(
+                    message: 'Open sidebar (Ctrl + B)',
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      onEnter: (_) =>
+                          setState(() => _isCollapsedLogoHovered = true),
+                      onExit: (_) =>
+                          setState(() => _isCollapsedLogoHovered = false),
+                      child: GestureDetector(
+                        onTap: widget.onToggle,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: _isCollapsedLogoHovered
+                                ? (isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.06))
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          alignment: Alignment.center,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 160),
+                            child: _isCollapsedLogoHovered
+                                ? Icon(
+                                    LucideIcons.panelLeft,
+                                    key: const ValueKey('panel_open'),
+                                    size: 20,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                  )
+                                : KeyedSubtree(
+                                    key: const ValueKey('logo'),
+                                    child: _buildLogoImage(size: 38),
+                                  ),
+                          ),
                         ),
                       ),
                     ),
@@ -80,33 +98,14 @@ class _SidebarHeaderState extends State<SidebarHeader> {
                 )
               : Stack(
                   children: [
-                    // Top Right Rotate Toggle Button
+                    // ChatGPT-style top-right sidebar collapse button
                     Positioned(
                       top: 0,
                       right: 0,
-                      child: Tooltip(
-                        message: 'Collapse Sidebar (Ctrl + B)',
-                        child: InkWell(
-                          onTap: widget.onToggle,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: widget.sidebarSubtleColor.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: AnimatedRotation(
-                              turns: 0.5,
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeInOutCubic,
-                              child: Icon(
-                                LucideIcons.chevronRight,
-                                size: 18,
-                                color: widget.sidebarSubtleColor,
-                              ),
-                            ),
-                          ),
-                        ),
+                      child: SidebarToggleButton(
+                        isCollapsed: false,
+                        isDark: isDark,
+                        onToggle: widget.onToggle,
                       ),
                     ),
 
@@ -124,7 +123,9 @@ class _SidebarHeaderState extends State<SidebarHeader> {
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10.0),
                             child: Text(
-                              widget.companyName.isNotEmpty ? widget.companyName : "ApexDesk",
+                              widget.companyName.isNotEmpty
+                                  ? widget.companyName
+                                  : "ApexDesk",
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 17,

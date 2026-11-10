@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
 import 'services/auth_service.dart';
 import 'services/backend_engine_service.dart';
@@ -66,13 +67,23 @@ class MyApp extends ConsumerWidget {
       int.tryParse(companySettings.primaryAccentColor) ?? 0xFF4F46E5,
     );
 
-    return MaterialApp.router(
-      title: kDocumentsOnlyMode ? 'ApexDesk Documents' : companySettings.companyName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme(primaryColor),
-      darkTheme: AppTheme.darkTheme(primaryColor),
-      themeMode: themeMode,
-      routerConfig: router,
+    return ToastificationWrapper(
+      config: ToastificationConfig(
+        alignment: Alignment.topRight,
+        itemWidth: 360,
+        maxToastLimit: 4,
+        maxTitleLines: 1,
+        maxDescriptionLines: 3,
+        marginBuilder: (_, __) => const EdgeInsets.only(top: 16, right: 20),
+      ),
+      child: MaterialApp.router(
+        title: kDocumentsOnlyMode ? 'ApexDesk Documents' : companySettings.companyName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme(primaryColor),
+        darkTheme: AppTheme.darkTheme(primaryColor),
+        themeMode: themeMode,
+        routerConfig: router,
+      ),
     );
   }
 }

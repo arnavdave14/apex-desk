@@ -8,6 +8,7 @@ import '../../providers/leave_provider.dart';
 import '../../services/document_storage_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common/apex_action_menu.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class AdminLeavesScreen extends ConsumerStatefulWidget {
   final String? targetId;
@@ -92,23 +93,25 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
   }
 
   Future<void> _quickApprove(LeaveRequestModel leave) async {
-    final messenger = ScaffoldMessenger.of(context);
     final success = await ref
         .read(adminLeavesProvider.notifier)
         .approveLeave(leave.id);
     if (mounted) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            success
-                ? "Leave for ${leave.employeeName} approved successfully!"
-                : "Failed to approve leave request.",
-          ),
-          backgroundColor: success ? const Color(0xFF10B981) : Colors.red,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      if (success) {
+        ToastService.success(
+          context,
+          "Leave for ${leave.employeeName} approved.",
+          title: 'Approved',
+          source: 'Leaves',
+        );
+      } else {
+        ToastService.error(
+          context,
+          "Failed to approve leave request.",
+          title: 'Approval Failed',
+          source: 'Leaves',
+        );
+      }
     }
   }
 
@@ -274,11 +277,11 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
 
   Future<void> _exportCsv(List<LeaveRequestModel> leaves) async {
     if (leaves.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No leave records to export.'),
-          behavior: SnackBarBehavior.floating,
-        ),
+      ToastService.warning(
+        context,
+        'No leave records to export.',
+        title: 'Nothing to Export',
+        source: 'Leaves',
       );
       return;
     }
@@ -321,27 +324,22 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
       final savedPath = await DocumentStorageService.instance.saveApexDeskReport(fileName, csvBytes);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Leaves CSV report saved: $fileName'),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: const Color(0xFF10B981),
-            action: SnackBarAction(
-              label: 'Open',
-              textColor: Colors.white,
-              onPressed: () => DocumentStorageService.instance.openFileInExplorer(savedPath),
-            ),
-          ),
+        ToastService.success(
+          context,
+          'Leaves CSV report saved: $fileName',
+          title: 'Exported',
+          source: 'Leaves',
+          actionLabel: 'Open',
+          onAction: () => DocumentStorageService.instance.openFileInExplorer(savedPath),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('CSV export failed: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          'CSV export failed: $e',
+          title: 'Export Failed',
+          source: 'Leaves',
         );
       }
     }
@@ -391,12 +389,11 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
             ),
           );
           if (target.id == -1) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Related leave request is no longer available.'),
-                backgroundColor: Color(0xFFEF4444),
-                behavior: SnackBarBehavior.floating,
-              ),
+            ToastService.error(
+              context,
+              'Related leave request is no longer available.',
+              title: 'Not Found',
+              source: 'Leaves',
             );
           } else {
             _showLeaveDetailsDialog(target, Theme.of(context).brightness == Brightness.dark);
@@ -1358,21 +1355,25 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                   ElevatedButton.icon(
                     onPressed: () async {
                       Navigator.of(ctx).pop();
-                      final messenger = ScaffoldMessenger.of(context);
                       final success = await ref
                           .read(adminLeavesProvider.notifier)
                           .approveLeave(leave.id);
                       if (mounted) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              success
-                                  ? "Leave request approved successfully!"
-                                  : "Failed to approve leave request.",
-                            ),
-                            backgroundColor: success ? const Color(0xFF10B981) : Colors.red,
-                          ),
-                        );
+                        if (success) {
+                          ToastService.success(
+                            this.context,
+                            "Leave request approved.",
+                            title: 'Approved',
+                            source: 'Leaves',
+                          );
+                        } else {
+                          ToastService.error(
+                            this.context,
+                            "Failed to approve leave request.",
+                            title: 'Approval Failed',
+                            source: 'Leaves',
+                          );
+                        }
                       }
                     },
                     icon: const Icon(LucideIcons.check, size: 16),
@@ -1467,22 +1468,26 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
             ElevatedButton(
               onPressed: () async {
                 Navigator.of(ctx).pop();
-                final messenger = ScaffoldMessenger.of(context);
                 final reason = reasonController.text.trim();
                 final success = await ref
                     .read(adminLeavesProvider.notifier)
                     .rejectLeave(leave.id, reason.isNotEmpty ? reason : null);
                 if (mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        success
-                            ? "Leave request rejected."
-                            : "Failed to reject leave request.",
-                      ),
-                      backgroundColor: success ? const Color(0xFFEF4444) : Colors.red,
-                    ),
-                  );
+                  if (success) {
+                    ToastService.warning(
+                      context,
+                      "Leave request rejected.",
+                      title: 'Rejected',
+                      source: 'Leaves',
+                    );
+                  } else {
+                    ToastService.error(
+                      context,
+                      "Failed to reject leave request.",
+                      title: 'Rejection Failed',
+                      source: 'Leaves',
+                    );
+                  }
                 }
               },
               style: ElevatedButton.styleFrom(

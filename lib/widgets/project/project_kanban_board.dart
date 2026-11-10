@@ -41,9 +41,9 @@ class ProjectKanbanBoard extends StatefulWidget {
 }
 
 class _ProjectKanbanBoardState extends State<ProjectKanbanBoard> {
-  bool _isListView = false;
+  final bool _isListView = false;
   String _searchQuery = '';
-  String _selectedPriority = 'All';
+  final String _selectedPriority = 'All';
   String _selectedAssignee = 'All';
   String _selectedMonth = 'All';
 

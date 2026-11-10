@@ -16,6 +16,7 @@ class LoginResponse {
   final bool requiresPasswordChange;
   final String? tempToken;
   final String email;
+  final UserModel? user;
 
   LoginResponse({
     required this.success,
@@ -23,6 +24,7 @@ class LoginResponse {
     required this.requiresPasswordChange,
     this.tempToken,
     required this.email,
+    this.user,
   });
 }
 
@@ -208,12 +210,45 @@ class AuthService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+        final requiresOtp = data['requires_otp'] ?? false;
+        final requiresPasswordChange = data['requires_password_change'] ?? false;
+        UserModel? authenticatedUser;
+
+        if (!requiresOtp &&
+            !requiresPasswordChange &&
+            data['access_token'] != null &&
+            data['user'] != null) {
+          final token = data['access_token'] as String;
+          final sessionId = data['session_id'] as String?;
+          final userData = data['user'] as Map<String, dynamic>;
+          authenticatedUser = UserModel(
+            uid: userData['id'].toString(),
+            email: userData['email'],
+            name: userData['name'],
+            role: userData['role'] ?? 'EMPLOYEE',
+            profileImageUrl: userData['profileImageUrl'],
+          );
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_sessionKey, authenticatedUser.uid);
+          await prefs.setString(_tokenKey, token);
+          if (sessionId != null) {
+            await prefs.setString(_sessionIdKey, sessionId);
+          } else {
+            await prefs.remove(_sessionIdKey);
+          }
+          _userStreamController.add(authenticatedUser);
+          if (authenticatedUser.role.toUpperCase() == 'ADMIN') {
+            AdminSessionManager.instance.startMonitoring(token, sessionId);
+          }
+        }
+
         return LoginResponse(
           success: data['success'] ?? true,
-          requiresOtp: data['requires_otp'] ?? false,
-          requiresPasswordChange: data['requires_password_change'] ?? false,
+          requiresOtp: requiresOtp,
+          requiresPasswordChange: requiresPasswordChange,
           tempToken: data['temp_token'],
           email: data['email'] ?? email,
+          user: authenticatedUser,
         );
       } else {
         throw Exception(_extractErrorMessage(response));

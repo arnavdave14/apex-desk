@@ -49,11 +49,11 @@ void main() {
   }
 
   testWidgets('Touchpad pinch/spread and scroll gestures in Document Preview', (tester) async {
-    tester.binding.window.physicalSizeTestValue = const Size(1400, 1000);
-    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
-      tester.binding.window.clearPhysicalSizeTestValue();
-      tester.binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     await tester.pumpWidget(buildTestWidget());

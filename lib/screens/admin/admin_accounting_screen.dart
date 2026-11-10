@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_colors.dart';
-import '../../mock/demo_finance.dart';
 import 'admin_invoices_screen.dart';
 import 'admin_quotations_screen.dart';
 import 'admin_performance_invoice_screen.dart';
@@ -114,7 +113,7 @@ class AdminAccountingScreen extends ConsumerWidget {
           Expanded(
             child: TabBarView(
               children: [
-                _buildOverviewTab(context, isDark),
+                _buildOverviewTab(context, ref, isDark),
                 const AdminInvoicesScreen(),
                 const AdminQuotationsScreen(),
                 const AdminPerformanceInvoiceScreen(),
@@ -126,7 +125,14 @@ class AdminAccountingScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildOverviewTab(BuildContext context, bool isDark) {
+  Widget _buildOverviewTab(BuildContext context, WidgetRef ref, bool isDark) {
+    final invoices = ref.watch(invoicesProvider);
+    final fmt = NumberFormat('#,##,###', 'en_IN');
+    final paidInvoices = invoices.where((i) => i.status == 'Paid').toList();
+    final pendingInvoices = invoices.where((i) => i.status != 'Paid').toList();
+    final totalRevenue = paidInvoices.fold<double>(0, (s, i) => s + i.amount);
+    final pendingDues = pendingInvoices.fold<double>(0, (s, i) => s + i.amount);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -153,28 +159,28 @@ class AdminAccountingScreen extends ConsumerWidget {
                 children: [
                   _StatCard(
                     title: "Total Revenue",
-                    amount: "₹ 12,45,000",
+                    amount: "₹ ${fmt.format(totalRevenue.toInt())}",
                     icon: LucideIcons.trendingUp,
                     color: AppColors.success,
                     isDark: isDark,
                   ),
                   _StatCard(
                     title: "Total Expenses",
-                    amount: "₹ 4,20,000",
+                    amount: "₹ 0",
                     icon: LucideIcons.trendingDown,
                     color: AppColors.error,
                     isDark: isDark,
                   ),
                   _StatCard(
                     title: "Pending Dues",
-                    amount: "₹ 1,80,000",
+                    amount: "₹ ${fmt.format(pendingDues.toInt())}",
                     icon: LucideIcons.clock,
                     color: AppColors.warning,
                     isDark: isDark,
                   ),
                   _StatCard(
                     title: "Net Profit",
-                    amount: "₹ 8,25,000",
+                    amount: "₹ ${fmt.format(totalRevenue.toInt())}",
                     icon: LucideIcons.indianRupee,
                     color: AppColors.primary,
                     isDark: isDark,
@@ -206,7 +212,9 @@ class AdminAccountingScreen extends ConsumerWidget {
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                     ),
                     Text(
-                      "Showing last 6 transactions",
+                      invoices.isEmpty
+                          ? "No transactions yet"
+                          : "Showing ${invoices.length} invoice entries",
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -217,108 +225,108 @@ class AdminAccountingScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: DemoFinanceData.recentTransactions.length,
-                  separatorBuilder: (context, index) => Divider(
-                    height: 1,
-                    color: isDark ? Colors.white10 : Colors.black12,
-                  ),
-                  itemBuilder: (context, index) {
-                    final tx = DemoFinanceData.recentTransactions[index];
-                    final isIncome = tx.category == 'Income';
-                    final isPayroll = tx.category == 'Payroll';
+                if (invoices.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: Text(
+                        "No financial transactions recorded yet.",
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: invoices.length,
+                    separatorBuilder: (context, index) => Divider(
+                      height: 1,
+                      color: isDark ? Colors.white10 : Colors.black12,
+                    ),
+                    itemBuilder: (context, index) {
+                      final inv = invoices[index];
+                      final isPaid = inv.status == 'Paid';
 
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12.0),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: isIncome
-                                  ? AppColors.success.withValues(alpha: 0.1)
-                                  : isPayroll
-                                      ? AppColors.primary.withValues(alpha: 0.1)
-                                      : AppColors.error.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              isIncome
-                                  ? LucideIcons.arrowDownLeft
-                                  : isPayroll
-                                      ? LucideIcons.users
-                                      : LucideIcons.arrowUpRight,
-                              color: isIncome
-                                  ? AppColors.success
-                                  : isPayroll
-                                      ? AppColors.primary
-                                      : AppColors.error,
-                              size: 18,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  tx.title,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  "${DateFormat('dd MMM yyyy').format(tx.date)} • Ref: ${tx.reference}",
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark
-                                        ? AppColors.textSecondaryDark
-                                        : AppColors.textSecondaryLight,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              tx.category,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.primary,
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12.0),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: (isPaid ? AppColors.success : AppColors.warning)
+                                    .withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                isPaid ? LucideIcons.arrowDownLeft : LucideIcons.clock,
+                                color: isPaid ? AppColors.success : AppColors.warning,
+                                size: 18,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 20),
-                          Text(
-                            "${isIncome ? '+' : '-'} ₹ ${NumberFormat('#,##,###').format(tx.amount.toInt())}",
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: isIncome
-                                  ? AppColors.success
-                                  : isPayroll
-                                      ? AppColors.primary
-                                      : AppColors.error,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    inv.clientName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "${DateFormat('dd MMM yyyy').format(inv.invoiceDate)} • Ref: ${inv.invoiceNumber}",
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.textSecondaryDark
+                                          : AppColors.textSecondaryLight,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                inv.status,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 20),
+                            Text(
+                              "₹ ${fmt.format(inv.amount.toInt())}",
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: isPaid ? AppColors.success : AppColors.warning,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
               ],
             ),
           ),

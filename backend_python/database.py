@@ -278,7 +278,10 @@ pg_url = os.getenv("DEV_POSTGRES_URL") or os.getenv("DATABASE_URL", "")
 
 engine = None
 
-if is_frozen:
+if os.environ.get("APEXDESK_SEED_MODE") == "1":
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+
+elif is_frozen:
     # 1. Frozen / Production Windows Client:
     sqlite_path = _resolve_production_sqlite_path()
     _ensure_production_database(sqlite_path)

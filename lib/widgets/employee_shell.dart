@@ -17,6 +17,7 @@ import 'notifications/notification_drawer.dart';
 import 'dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import 'package:project_office/utils/workspace_utils.dart';
 import 'sidebar/sidebar_container.dart';
+import 'sidebar/sidebar_toggle_button.dart';
 
 class EmployeeShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -243,9 +244,11 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                     isDashboardPage: currentRoute == '/employee' ||
                         currentRoute == '/employee/',
                     companyName: companySettings.companyName.isEmpty
-                        ? 'ApexDesk'
+                        ? 'Employee Portal'
                         : companySettings.companyName,
-                    companyTagline: 'Employee Workspace',
+                    companyTagline: companySettings.companyTagline.isNotEmpty
+                        ? companySettings.companyTagline
+                        : 'Employee Workspace',
                     logoUrl: companySettings.companyLogoUrl,
                     onToggle: () => ref
                         .read(employeeUiProvider.notifier)
@@ -537,6 +540,16 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
       ),
       child: Row(
         children: [
+          if (isDesktop && uiPrefs.collapsedSidebar) ...[
+            SidebarToggleButton(
+              isCollapsed: true,
+              isDark: isDark,
+              onToggle: () => ref
+                  .read(employeeUiProvider.notifier)
+                  .toggleCollapsedSidebar(),
+            ),
+            const SizedBox(width: 10),
+          ],
           if (isDesktop) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -559,7 +572,9 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'Employee Panel',
+                    ref.watch(companySettingsProvider).companyShortName.isNotEmpty
+                        ? '${ref.watch(companySettingsProvider).companyShortName} Portal'
+                        : 'Employee Portal',
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 13,

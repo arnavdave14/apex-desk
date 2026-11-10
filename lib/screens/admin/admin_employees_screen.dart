@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/premium/premium_search_field.dart';
 import '../../widgets/premium/premium_data_table.dart';
+import '../../widgets/premium/toast_service.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../widgets/dialogs/add_edit_employee_dialog.dart';
 import '../../providers/employees_provider.dart';
@@ -111,12 +112,9 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
           ),
         );
         if (emp.id.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Related employee record is no longer available.'),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
-            ),
+          ToastService.error(
+            context,
+            'Related employee record is no longer available.',
           );
         } else {
           context.go('/admin/employees/${emp.id}', extra: emp);
@@ -945,29 +943,20 @@ class _AdminEmployeesScreenState extends ConsumerState<AdminEmployeesScreen> {
 
     if (confirmed == true && context.mounted) {
       setState(() => _deletingIds.add(emp.id));
-      final messenger = ScaffoldMessenger.of(context);
 
       try {
         await ref.read(employeesProvider.notifier).deleteEmployee(emp.id);
-        if (mounted) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text('Employee ${emp.name} deleted successfully.'),
-              backgroundColor: Colors.green,
-              behavior: SnackBarBehavior.floating,
-            ),
+        if (context.mounted) {
+          ToastService.success(
+            context,
+            'Employee ${emp.name} deleted successfully.',
           );
         }
       } catch (e) {
-        if (mounted) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                'Failed to delete employee: ${e.toString().replaceAll('Exception: ', '')}',
-              ),
-              backgroundColor: Colors.red,
-              behavior: SnackBarBehavior.floating,
-            ),
+        if (context.mounted) {
+          ToastService.error(
+            context,
+            'Failed to delete employee: ${e.toString().replaceAll('Exception: ', '')}',
           );
         }
       } finally {

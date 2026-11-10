@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../widgets/universal_image.dart';
 
 enum AuthCardState {
   login,
@@ -52,7 +54,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
 
   // UI & Loading States
-  late bool _isAdminView;
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureNewPassword = true;
@@ -73,7 +74,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void initState() {
     super.initState();
-    _isAdminView = widget.initialIsAdmin;
     _updateDefaultCredentials();
 
     _animationController = AnimationController(
@@ -181,9 +181,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       final authService = ref.read(authServiceProvider);
 
       try {
-        final response = _isAdminView
-            ? await authService.adminLogin(email, password)
-            : await authService.employeeLogin(email, password);
+        final response = await authService.login(email, password);
 
         if (response.requiresOtp) {
           if (mounted) {
@@ -206,12 +204,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           return;
         }
 
-        final currentUser =
-            await ref.read(currentUserProvider.notifier).fetchCurrentUser();
+        final currentUser = response.user != null
+            ? (() {
+                ref
+                    .read(currentUserProvider.notifier)
+                    .updateUserLocally(response.user!);
+                return response.user;
+              })()
+            : await ref.read(currentUserProvider.notifier).fetchCurrentUser();
 
         if (mounted) {
-          final role = currentUser?.role.toUpperCase() ??
-              (_isAdminView ? 'ADMIN' : 'EMPLOYEE');
+          final role = currentUser?.role.toUpperCase() ?? 'EMPLOYEE';
           if (role == 'ADMIN') {
             context.go('/admin');
           } else {
@@ -307,11 +310,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           _changeCardState(AuthCardState.resetPassword, isForward: true);
         }
       } else {
-        final user = await authService.verifyOtp(email, otp, _isAdminView);
+        final user = await authService.verifyLoginOtp(email, otp);
         ref.read(currentUserProvider.notifier).updateUserLocally(user);
 
         if (mounted) {
-          if (_isAdminView || user.role.toUpperCase() == 'ADMIN') {
+          if (user.role.toUpperCase() == 'ADMIN') {
             context.go('/admin');
           } else {
             context.go('/employee');
@@ -397,19 +400,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final isWide = size.width > 900;
+    final companySettings = ref.watch(companySettingsProvider);
 
     return Scaffold(
       body: Stack(
         children: [
-          // Full-screen office_hero background image
+          // Full-screen background: Owner's custom Login Page Image or default backdrop
           Positioned.fill(
-            child: Image.asset(
-              'assets/images/office_hero.png',
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Container(
-                color: const Color(0xFF0C0E1A),
-              ),
-            ),
+            child: companySettings.loginImageUrl.isNotEmpty
+                ? UniversalImage(
+                    companySettings.loginImageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Image.asset(
+                      'assets/images/office_hero.png',
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: const Color(0xFF0C0E1A),
+                      ),
+                    ),
+                  )
+                : Image.asset(
+                    'assets/images/office_hero.png',
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: const Color(0xFF0C0E1A),
+                    ),
+                  ),
           ),
 
           // Dark gradient overlay for contrast and glassmorphism readability
@@ -431,20 +447,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
           // Main Layout
           SafeArea(
-            child: isWide ? _buildDesktopLayout() : _buildMobileLayout(),
+            child: isWide
+                ? _buildDesktopLayout(companySettings)
+                : _buildMobileLayout(companySettings),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDesktopLayout() {
+  Widget _buildDesktopLayout(CompanySettings settings) {
     return Row(
       children: [
         // Left Showcase Section
         Expanded(
           flex: 11,
-          child: _buildShowcaseSection(),
+          child: _buildShowcaseSection(settings),
         ),
         // Right Form Card Section
         Expanded(
@@ -466,13 +484,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _buildMobileLayout() {
+  Widget _buildMobileLayout(CompanySettings settings) {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
         child: Column(
           children: [
-            _buildLogoHeader(),
+            _buildLogoHeader(settings),
             const SizedBox(height: 30),
             FadeTransition(
               opacity: _fadeAnimation,
@@ -487,47 +505,103 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _buildShowcaseSection() {
+  String _resolveCompanyDisplayName(CompanySettings settings) {
+    final name = settings.companyName.trim();
+    if (name.isNotEmpty &&
+        name.toLowerCase() != 'apexdesk' &&
+        name.toLowerCase() != 'apexdesk technologies') {
+      return name;
+    }
+    final shortName = settings.companyShortName.trim();
+    if (shortName.isNotEmpty && shortName.toLowerCase() != 'apexdesk') {
+      return shortName;
+    }
+    return 'Company Portal';
+  }
+
+  Widget _buildCompanyBrandLogo(CompanySettings settings, {double size = 96}) {
+    if (settings.companyLogoUrl.isNotEmpty) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipOval(
+          child: UniversalImage(
+            settings.companyLogoUrl,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) =>
+                _buildFallbackCompanyLogo(size),
+          ),
+        ),
+      );
+    }
+    return _buildFallbackCompanyLogo(size);
+  }
+
+  Widget _buildFallbackCompanyLogo(double size) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF4F46E5).withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        LucideIcons.building2,
+        color: Colors.white,
+        size: size * 0.48,
+      ),
+    );
+  }
+
+  Widget _buildShowcaseSection(CompanySettings settings) {
+    final displayName = _resolveCompanyDisplayName(settings);
+    final tagline = settings.companyTagline.trim().isNotEmpty
+        ? settings.companyTagline.trim()
+        : 'Welcome to your official workspace.';
+    final hasContact = settings.contactEmail.trim().isNotEmpty ||
+        settings.supportPhone.trim().isNotEmpty ||
+        settings.officeAddress.trim().isNotEmpty;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 56.0, vertical: 32.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Spacer(flex: 2),
-          // New AD Logo image placed ABOVE ApexDesk
-          Image.asset(
-            'assets/images/logo.png',
-            width: 120,
-            height: 100,
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => Image.asset(
-              'assets/images/ad_logo.png',
-              width: 120,
-              height: 100,
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) => Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0072FF).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Icon(
-                  LucideIcons.building2,
-                  color: Colors.white,
-                  size: 56,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'ApexDesk',
-            style: TextStyle(
+          _buildCompanyBrandLogo(settings, size: 96),
+          const SizedBox(height: 16),
+          Text(
+            displayName,
+            style: const TextStyle(
               color: Colors.white,
-              fontSize: 30,
+              fontSize: 32,
               fontWeight: FontWeight.bold,
-              letterSpacing: 0.3,
+              letterSpacing: 0.2,
               shadows: [
                 Shadow(
                   color: Colors.black45,
@@ -537,13 +611,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          const Text(
-            'Manage Your\nOffice\nEffortlessly.',
-            style: TextStyle(
+          const SizedBox(height: 16),
+          Text(
+            tagline,
+            style: const TextStyle(
               color: Colors.white,
-              fontSize: 48,
-              height: 1.15,
+              fontSize: 40,
+              height: 1.18,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.5,
               shadows: [
@@ -557,7 +631,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
           const SizedBox(height: 16),
           Text(
-            'The all-in-one platform for attendance,\ntasks, payroll, and leads.',
+            'Sign in to access attendance, tasks, leaves, and projects.',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.85),
               fontSize: 16,
@@ -573,45 +647,58 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
           const SizedBox(height: 28),
-          Wrap(
+          const Wrap(
             spacing: 10,
             runSpacing: 10,
-            children: const [
+            children: [
               _FeaturePill(icon: LucideIcons.clock, label: 'Attendance'),
               _FeaturePill(icon: LucideIcons.checkSquare, label: 'Tasks'),
-              _FeaturePill(icon: LucideIcons.dollarSign, label: 'Payroll'),
-              _FeaturePill(icon: LucideIcons.barChart2, label: 'Leads'),
+              _FeaturePill(icon: LucideIcons.calendarDays, label: 'Leaves'),
+              _FeaturePill(icon: LucideIcons.folder, label: 'Projects'),
             ],
           ),
           const Spacer(flex: 2),
+          if (hasContact)
+            Wrap(
+              spacing: 18,
+              runSpacing: 8,
+              children: [
+                if (settings.contactEmail.trim().isNotEmpty)
+                  _ContactChip(
+                    icon: LucideIcons.mail,
+                    text: settings.contactEmail.trim(),
+                  ),
+                if (settings.supportPhone.trim().isNotEmpty)
+                  _ContactChip(
+                    icon: LucideIcons.phone,
+                    text: settings.supportPhone.trim(),
+                  ),
+                if (settings.officeAddress.trim().isNotEmpty)
+                  _ContactChip(
+                    icon: LucideIcons.mapPin,
+                    text: settings.officeAddress.trim(),
+                  ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildLogoHeader() {
+  Widget _buildLogoHeader(CompanySettings settings) {
+    final displayName = _resolveCompanyDisplayName(settings);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(
-          'assets/images/logo.png',
-          width: 100,
-          height: 90,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => Image.asset(
-            'assets/images/ad_logo.png',
-            width: 100,
-            height: 90,
-            fit: BoxFit.contain,
-          ),
-        ),
-        const SizedBox(height: 2),
-        const Text(
-          'ApexDesk',
-          style: TextStyle(
+        _buildCompanyBrandLogo(settings, size: 84),
+        const SizedBox(height: 12),
+        Text(
+          displayName,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
             color: Colors.white,
-            fontSize: 26,
+            fontSize: 24,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.2,
           ),
@@ -1531,6 +1618,42 @@ class _FeaturePill extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ContactChip extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _ContactChip({
+    required this.icon,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          size: 13,
+          color: Colors.white.withValues(alpha: 0.65),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            text,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.72),
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

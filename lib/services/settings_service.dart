@@ -38,17 +38,19 @@ class SettingsService {
       debugPrint("Error fetching cached settings: $e");
     }
 
-    // 2. Fetch authoritative office timings & company branding from PostgreSQL
+    // 2. Fetch authoritative office timings & company branding from backend
     try {
-      final token = await _getToken();
-      final url = token != null
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('jwt_token');
+      final hasToken = token != null && token.isNotEmpty;
+      final url = hasToken
           ? Uri.parse('${ApiConfig.baseUrl}/admin/settings/office-timings')
           : Uri.parse('${ApiConfig.baseUrl}/settings/office-timings');
       
       final headers = <String, String>{
         'Content-Type': 'application/json',
       };
-      if (token != null) {
+      if (hasToken) {
         headers['Authorization'] = 'Bearer $token';
       }
 
@@ -72,8 +74,11 @@ class SettingsService {
         if (data['login_tagline'] != null && (data['login_tagline'] as String).isNotEmpty) {
           merged['loginTagline'] = data['login_tagline'];
         }
-        if (data['company_logo_url'] != null && (data['company_logo_url'] as String).isNotEmpty) {
+        if (data['company_logo_url'] != null) {
           merged['companyLogoUrl'] = data['company_logo_url'];
+        }
+        if (data['login_image_url'] != null) {
+          merged['loginImageUrl'] = data['login_image_url'];
         }
         if (data['contact_email'] != null) merged['contactEmail'] = data['contact_email'];
         if (data['support_phone'] != null) merged['supportPhone'] = data['support_phone'];
@@ -104,62 +109,76 @@ class SettingsService {
     return merged;
   }
 
+  Future<String?> _encodeImageFile(dynamic pickedFile, String prefix) async {
+    try {
+      Uint8List? bytes;
+      if (pickedFile.bytes != null) {
+        bytes = pickedFile.bytes as Uint8List;
+      } else if (pickedFile.path != null) {
+        final f = File(pickedFile.path!);
+        if (await f.exists()) {
+          bytes = await f.readAsBytes();
+        }
+      }
+
+      if (bytes != null && bytes.isNotEmpty) {
+        final base64Str = base64Encode(bytes);
+        final directory = await getApplicationDocumentsDirectory();
+        final String extension =
+            pickedFile.name != null && pickedFile.name.toString().contains('.')
+                ? '.${pickedFile.name.toString().split('.').last}'
+                : '.png';
+        final String fileName =
+            '${prefix}_${DateTime.now().millisecondsSinceEpoch}$extension';
+        final savedDir = Directory('${directory.path}/OMS_App');
+        if (!await savedDir.exists()) {
+          await savedDir.create(recursive: true);
+        }
+        await File('${savedDir.path}/$fileName').writeAsBytes(bytes);
+        return 'data:image/png;base64,$base64Str';
+      }
+    } catch (e) {
+      debugPrint("Failed to process image ($prefix): $e");
+    }
+    return null;
+  }
+
   // Save company settings to PostgreSQL + local storage
   Future<Map<String, dynamic>?> saveCompanySettings(
     Map<String, dynamic> settingsData, {
     dynamic logoFile,
+    dynamic loginImageFile,
   }) async {
     try {
       String? logoUrl = settingsData['companyLogoUrl']?.toString();
+      String? loginImageUrl = settingsData['loginImageUrl']?.toString();
 
       if (logoFile != null) {
-        try {
-          Uint8List? logoBytes;
-          if (logoFile.bytes != null) {
-            logoBytes = logoFile.bytes as Uint8List;
-          } else if (logoFile.path != null) {
-            final f = File(logoFile.path!);
-            if (await f.exists()) {
-              logoBytes = await f.readAsBytes();
-            }
-          }
-
-          if (logoBytes != null && logoBytes.isNotEmpty) {
-            final base64Str = base64Encode(logoBytes);
-            logoUrl = 'data:image/png;base64,$base64Str';
-          }
-
-          // Also save copy to local documents directory as fallback
-          final directory = await getApplicationDocumentsDirectory();
-          final String extension =
-              logoFile.name != null && logoFile.name.toString().contains('.')
-              ? '.${logoFile.name.toString().split('.').last}'
-              : '.png';
-          final String fileName =
-              'companyLogo_${DateTime.now().millisecondsSinceEpoch}$extension';
-          final String savePath = '${directory.path}/OMS_App/$fileName';
-
-          final savedDir = Directory('${directory.path}/OMS_App');
-          if (!await savedDir.exists()) {
-            await savedDir.create(recursive: true);
-          }
-
-          if (logoBytes != null) {
-            final file = File(savePath);
-            await file.writeAsBytes(logoBytes);
-          }
-        } catch (e) {
-          debugPrint("Failed to process logo image: $e");
+        final encodedLogo = await _encodeImageFile(logoFile, 'companyLogo');
+        if (encodedLogo != null) {
+          logoUrl = encodedLogo;
         }
       }
 
-      final Map<String, dynamic> updatedSettings = Map<String, dynamic>.from(settingsData);
-      if (logoUrl != null && logoUrl.isNotEmpty) {
+      if (loginImageFile != null) {
+        final encodedLoginImg =
+            await _encodeImageFile(loginImageFile, 'loginHero');
+        if (encodedLoginImg != null) {
+          loginImageUrl = encodedLoginImg;
+        }
+      }
+
+      final Map<String, dynamic> updatedSettings =
+          Map<String, dynamic>.from(settingsData);
+      if (logoUrl != null) {
         updatedSettings['companyLogoUrl'] = logoUrl;
         updatedSettings['logoUrl'] = logoUrl;
       }
+      if (loginImageUrl != null) {
+        updatedSettings['loginImageUrl'] = loginImageUrl;
+      }
 
-      // Persist office timings & company branding to PostgreSQL backend
+      // Persist office timings & company branding to backend
       final token = await _getToken();
       if (token != null) {
         try {
@@ -181,6 +200,7 @@ class SettingsService {
             'app_short_name': updatedSettings['appShortName'],
             'login_tagline': updatedSettings['loginTagline'],
             'company_logo_url': updatedSettings['companyLogoUrl'],
+            'login_image_url': updatedSettings['loginImageUrl'],
             'contact_email': updatedSettings['contactEmail'],
             'support_phone': updatedSettings['supportPhone'],
             'office_address': updatedSettings['officeAddress'],
@@ -203,14 +223,26 @@ class SettingsService {
           );
 
           if (response.statusCode == 200) {
-            debugPrint("Office settings & company logo persisted to PostgreSQL successfully.");
+            debugPrint("Office settings & company branding persisted successfully.");
             final data = jsonDecode(response.body) as Map<String, dynamic>;
-            if (data['company_logo_url'] != null && (data['company_logo_url'] as String).isNotEmpty) {
+            if (data['company_logo_url'] != null) {
               updatedSettings['companyLogoUrl'] = data['company_logo_url'];
             }
+            if (data['login_image_url'] != null) {
+              updatedSettings['loginImageUrl'] = data['login_image_url'];
+            }
           } else {
-            debugPrint("Failed to persist office settings (${response.statusCode}): ${response.body}");
+            String errMsg = 'Server rejected settings update (${response.statusCode})';
+            try {
+              final body = jsonDecode(response.body);
+              if (body is Map && body['detail'] != null) {
+                errMsg = body['detail'].toString();
+              }
+            } catch (_) {}
+            throw HttpException(errMsg);
           }
+        } on HttpException {
+          rethrow;
         } catch (e) {
           debugPrint("Exception saving office settings to backend: $e");
         }

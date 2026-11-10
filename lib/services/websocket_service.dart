@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class WebSocketService {
@@ -28,10 +29,10 @@ class WebSocketService {
         }
       },
       onError: (error) {
-        print('WebSocket error: $error');
+        debugPrint('WebSocket error: $error');
       },
       onDone: () {
-        print('WebSocket connection closed');
+        debugPrint('WebSocket connection closed');
         _channel = null;
       },
     );
@@ -59,7 +60,7 @@ class WebSocketService {
         _channel!.sink.add(message);
       }
     } else {
-      print('WebSocket is not connected.');
+      debugPrint('WebSocket is not connected.');
     }
   }
 }

@@ -186,7 +186,7 @@ class _DataTransferDialogState extends State<DataTransferDialog> {
             ),
           ],
         ),
-        content: Container(
+        content: SizedBox(
           width: 400,
           child: Column(
             mainAxisSize: MainAxisSize.min,

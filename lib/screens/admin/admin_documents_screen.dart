@@ -6166,9 +6166,10 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
       canPop: !hasUnsaved,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
+        final navigator = Navigator.of(context, rootNavigator: true);
         final canClose = await _handleCloseAttempt();
         if (canClose && mounted) {
-          Navigator.of(context, rootNavigator: true).pop();
+          navigator.pop();
         }
       },
       child: CallbackShortcuts(
@@ -6272,9 +6273,10 @@ class _DocumentViewModalState extends ConsumerState<_DocumentViewModal> {
                       icon: const Icon(LucideIcons.x, size: 16),
                       tooltip: 'Close modal',
                       onPressed: () async {
+                        final navigator = Navigator.of(context, rootNavigator: true);
                         final canClose = await _handleCloseAttempt();
                         if (canClose && mounted) {
-                          Navigator.of(context, rootNavigator: true).pop();
+                          navigator.pop();
                         }
                       },
                     ),

@@ -37,7 +37,7 @@ void main() {
 
     test('Forged or modified signature is rejected', () async {
       // Tamper with signature by altering the last character
-      final forgedKey = validTestKey.substring(0, validTestKey.length - 2) + "ZZ";
+      final forgedKey = '${validTestKey.substring(0, validTestKey.length - 2)}ZZ';
       final result = await LicenseService.instance.validateLicenseString(forgedKey);
 
       expect(result.isValid, false);

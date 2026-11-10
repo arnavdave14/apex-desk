@@ -8,8 +8,6 @@ import '../../theme/app_colors.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import 'package:project_office/utils/workspace_utils.dart';
 
-import '../../mock/demo_finance.dart';
-
 // ---- Provider ----
 final invoicesProvider =
     StateNotifierProvider<InvoicesNotifier, List<InvoiceModel>>((ref) {
@@ -17,7 +15,7 @@ final invoicesProvider =
     });
 
 class InvoicesNotifier extends StateNotifier<List<InvoiceModel>> {
-  InvoicesNotifier() : super(_dummyInvoices);
+  InvoicesNotifier() : super(const []);
 
   void add(InvoiceModel inv) => state = [inv, ...state];
   void updateStatus(String id, String status) {
@@ -44,8 +42,6 @@ class InvoicesNotifier extends StateNotifier<List<InvoiceModel>> {
 
   void delete(String id) => state = state.where((inv) => inv.id != id).toList();
 }
-
-final _dummyInvoices = DemoFinanceData.invoices;
 
 class AdminInvoicesScreen extends ConsumerStatefulWidget {
   const AdminInvoicesScreen({super.key});

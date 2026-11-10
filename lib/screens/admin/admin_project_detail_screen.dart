@@ -1595,6 +1595,7 @@ class _AdminProjectDetailScreenState
     );
   }
 
+  // ignore: unused_element
   void _toggleArchive(ProjectModel project) async {
     if (project.isArchived) {
       await ref.read(projectsProvider.notifier).unarchiveProject(project.id);

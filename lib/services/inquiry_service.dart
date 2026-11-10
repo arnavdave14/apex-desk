@@ -3,7 +3,6 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../models/inquiry_model.dart';
-import '../mock/demo_inquiries.dart';
 import '../services/api_config.dart';
 
 import '../services/auth_service.dart';
@@ -37,7 +36,7 @@ class InquiryService {
   Future<List<InquiryModel>> fetchInquiries() async {
     try {
       final token = await _getToken();
-      if (token == null) return DemoInquiriesData.inquiries;
+      if (token == null) return [];
       final response = await http.get(
         Uri.parse('${ApiConfig.baseUrl}/core/inquiries'),
         headers: _authHeaders(token),
@@ -45,16 +44,12 @@ class InquiryService {
       ApiConfig.checkRevokedSession(response);
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
-        final list = data.map((json) => InquiryModel.fromApi(json)).toList();
-        if (list.isEmpty) {
-          return DemoInquiriesData.inquiries;
-        }
-        return list;
+        return data.map((json) => InquiryModel.fromApi(json)).toList();
       }
     } catch (e) {
       debugPrint('InquiryService.fetchInquiries error: $e');
     }
-    return DemoInquiriesData.inquiries;
+    return [];
   }
 
   // ─────────────────────────────────────────────────────────────

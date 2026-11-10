@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/leave_request_model.dart';
-import '../mock/demo_leaves.dart';
 import 'api_config.dart';
 
 import 'auth_service.dart';
@@ -17,25 +16,6 @@ class LeaveService {
       token = prefs.getString('jwt_token');
     }
     return token;
-  }
-
-  List<LeaveRequestModel> _getDemoLeaves() {
-    return DemoLeavesData.leaves.asMap().entries.map((entry) {
-      final r = entry.value;
-      final numericId = int.tryParse(r.id.replaceAll(RegExp(r'[^0-9]'), '')) ?? (entry.key + 101);
-      return LeaveRequestModel(
-        id: numericId,
-        employeeId: r.employeeId,
-        employeeName: r.employeeName,
-        leaveType: r.leaveType,
-        fromDate: r.fromDate,
-        toDate: r.toDate,
-        totalDays: r.days.toDouble(),
-        reason: r.reason,
-        status: r.status,
-        appliedOn: r.appliedDate,
-      );
-    }).toList();
   }
 
   Future<List<LeaveRequestModel>> getAdminLeaveRequests() async {
@@ -57,8 +37,7 @@ class LeaveService {
       }
     } catch (_) {}
 
-    // Fallback to rich demo data if backend DB is empty or API is offline
-    return _getDemoLeaves();
+    return [];
   }
 
   Future<LeaveRequestModel> getLeaveRequestDetail(int id) async {
@@ -150,8 +129,7 @@ class LeaveService {
       if (e.toString().contains('Failed to load') || e.toString().contains('revoked')) {
         rethrow;
       }
-      // Return demo data if offline / timeout
-      return _getDemoLeaves();
+      return [];
     }
   }
 

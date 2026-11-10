@@ -53,6 +53,7 @@ class CompanySettings {
   final String companyTagline;
   final String loginTagline;
   final String companyLogoUrl;
+  final String loginImageUrl;
   final String contactEmail;
   final String supportPhone;
   final String officeAddress;
@@ -88,6 +89,7 @@ class CompanySettings {
     required this.companyTagline,
     required this.loginTagline,
     required this.companyLogoUrl,
+    this.loginImageUrl = "",
     required this.contactEmail,
     required this.supportPhone,
     required this.officeAddress,
@@ -124,6 +126,7 @@ class CompanySettings {
     String? companyTagline,
     String? loginTagline,
     String? companyLogoUrl,
+    String? loginImageUrl,
     String? contactEmail,
     String? supportPhone,
     String? officeAddress,
@@ -159,6 +162,7 @@ class CompanySettings {
       companyTagline: companyTagline ?? this.companyTagline,
       loginTagline: loginTagline ?? this.loginTagline,
       companyLogoUrl: companyLogoUrl ?? this.companyLogoUrl,
+      loginImageUrl: loginImageUrl ?? this.loginImageUrl,
       contactEmail: contactEmail ?? this.contactEmail,
       supportPhone: supportPhone ?? this.supportPhone,
       officeAddress: officeAddress ?? this.officeAddress,
@@ -202,6 +206,7 @@ class CompanySettings {
       'companyTagline': companyTagline,
       'loginTagline': loginTagline,
       'companyLogoUrl': companyLogoUrl,
+      'loginImageUrl': loginImageUrl,
       'contactEmail': contactEmail,
       'supportPhone': supportPhone,
       'officeAddress': officeAddress,
@@ -256,7 +261,13 @@ class CompanySettings {
     }
 
     List<String> parseList(dynamic value, List<String> fallback) {
-      if (value is List) return List<String>.from(value);
+      if (value is List) {
+        return value
+            .where((e) => e != null)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
       if (value is String) {
         return value.isEmpty
             ? []
@@ -273,7 +284,8 @@ class CompanySettings {
       loginTagline:
           map['loginTagline']?.toString() ??
           "Manage Your\nOffice\nEffortlessly.",
-      companyLogoUrl: map['companyLogoUrl']?.toString() ?? "",
+      companyLogoUrl: map['companyLogoUrl']?.toString() ?? map['company_logo_url']?.toString() ?? "",
+      loginImageUrl: map['loginImageUrl']?.toString() ?? map['login_image_url']?.toString() ?? "",
       contactEmail: map['contactEmail']?.toString() ?? "",
       supportPhone: map['supportPhone']?.toString() ?? "",
       officeAddress: map['officeAddress']?.toString() ?? "",
@@ -353,8 +365,13 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
   Future<void> _loadCachedLogo() async {
     final prefs = await SharedPreferences.getInstance();
     final cachedLogo = prefs.getString('cached_company_logo_url');
-    if (cachedLogo != null && cachedLogo.isNotEmpty) {
-      state = state.copyWith(companyLogoUrl: cachedLogo);
+    final cachedLoginImg = prefs.getString('cached_login_image_url');
+    if ((cachedLogo != null && cachedLogo.isNotEmpty) ||
+        (cachedLoginImg != null && cachedLoginImg.isNotEmpty)) {
+      state = state.copyWith(
+        companyLogoUrl: (cachedLogo != null && cachedLogo.isNotEmpty) ? cachedLogo : null,
+        loginImageUrl: (cachedLoginImg != null && cachedLoginImg.isNotEmpty) ? cachedLoginImg : null,
+      );
     }
   }
 
@@ -366,13 +383,23 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
           .getCompanySettings();
       if (data != null) {
         state = CompanySettings.fromMap(data).copyWith(isLoading: false);
-        // Cache the logo
+        // Cache branding images
+        final prefs = await SharedPreferences.getInstance();
         if (state.companyLogoUrl.isNotEmpty) {
-          final prefs = await SharedPreferences.getInstance();
           await prefs.setString(
             'cached_company_logo_url',
             state.companyLogoUrl,
           );
+        } else {
+          await prefs.remove('cached_company_logo_url');
+        }
+        if (state.loginImageUrl.isNotEmpty) {
+          await prefs.setString(
+            'cached_login_image_url',
+            state.loginImageUrl,
+          );
+        } else {
+          await prefs.remove('cached_login_image_url');
         }
       } else {
         state = state.copyWith(isLoading: false);
@@ -385,12 +412,17 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
   Future<void> updateSettings(
     CompanySettings newSettings, {
     dynamic logoFile,
+    dynamic loginImageFile,
   }) async {
     try {
       state = state.copyWith(isLoading: true);
       final result = await _ref
           .read(settingsServiceProvider)
-          .saveCompanySettings(newSettings.toMap(), logoFile: logoFile);
+          .saveCompanySettings(
+            newSettings.toMap(),
+            logoFile: logoFile,
+            loginImageFile: loginImageFile,
+          );
 
       if (result != null) {
         state = CompanySettings.fromMap(result).copyWith(isLoading: false);
@@ -403,6 +435,11 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
         await prefs.setString('cached_company_logo_url', state.companyLogoUrl);
       } else {
         await prefs.remove('cached_company_logo_url');
+      }
+      if (state.loginImageUrl.isNotEmpty) {
+        await prefs.setString('cached_login_image_url', state.loginImageUrl);
+      } else {
+        await prefs.remove('cached_login_image_url');
       }
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());

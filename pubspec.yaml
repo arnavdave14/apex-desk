@@ -38,6 +38,7 @@ dependencies:
   uuid: ^4.6.0
   data_table_2: ^2.7.2
   web_socket_channel: ^3.0.3
+  toastification: ^3.2.2
 
 dev_dependencies:
   flutter_test:

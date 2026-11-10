@@ -9,8 +9,6 @@ import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../theme/app_colors.dart';
 import 'package:project_office/utils/workspace_utils.dart';
 
-import '../../mock/demo_finance.dart';
-
 // ---- Local state provider ----
 final quotationsProvider =
     StateNotifierProvider<QuotationsNotifier, List<QuotationModel>>((ref) {
@@ -18,7 +16,7 @@ final quotationsProvider =
     });
 
 class QuotationsNotifier extends StateNotifier<List<QuotationModel>> {
-  QuotationsNotifier() : super(_dummyQuotations);
+  QuotationsNotifier() : super(const []);
 
   void add(QuotationModel q) => state = [q, ...state];
   void updateStatus(String id, String status) {
@@ -33,8 +31,6 @@ class QuotationsNotifier extends StateNotifier<List<QuotationModel>> {
 
   void delete(String id) => state = state.where((q) => q.id != id).toList();
 }
-
-final _dummyQuotations = DemoFinanceData.quotations;
 
 class AdminQuotationsScreen extends ConsumerStatefulWidget {
   const AdminQuotationsScreen({super.key});

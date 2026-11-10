@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../screens/admin/admin_employees_screen.dart';
@@ -135,7 +136,7 @@ final allUsersProvider = FutureProvider<List<ChatUser>>((ref) async {
       return data.map((json) => ChatUser.fromJson(json)).toList();
     }
   } catch (e) {
-    print('Failed to load users from API: $e');
+    debugPrint('Failed to load users from API: $e');
   }
   
   // Fallback to local state if API fails
@@ -168,7 +169,7 @@ final messagesProvider = FutureProvider.family<List<ChatMessage>, String>((ref, 
       return msgs;
     }
   } catch (e) {
-    print('Failed to load messages: $e');
+    debugPrint('Failed to load messages: $e');
   }
   return [];
 });
@@ -184,7 +185,7 @@ final recentChatsProvider = FutureProvider.family<List<RecentChat>, String>((ref
       return chats;
     }
   } catch (e) {
-    print('Failed to load recent chats: $e');
+    debugPrint('Failed to load recent chats: $e');
   }
   return [];
 });
@@ -223,7 +224,7 @@ class ChatService {
         body: jsonEncode(message),
       );
     } catch (e) {
-      print('Failed to send message via REST: $e');
+      debugPrint('Failed to send message via REST: $e');
     }
   }
 
@@ -238,7 +239,7 @@ class ChatService {
         body: jsonEncode({'userId': currentUserId}),
       );
     } catch (e) {
-      print('Failed to mark as read: $e');
+      debugPrint('Failed to mark as read: $e');
     }
   }
 }

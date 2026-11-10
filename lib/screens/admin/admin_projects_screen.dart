@@ -1587,7 +1587,12 @@ class _GlassNewProjectButtonState extends State<_GlassNewProjectButton> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           transform: Matrix4.translationValues(0.0, _isHovered && !_isPressed ? -2.0 : 0.0, 0.0)
-            ..scale(_isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0)),
+            ..scaleByDouble(
+              _isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0),
+              _isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0),
+              1.0,
+              1.0,
+            ),
           height: 42,
           padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(

@@ -264,6 +264,7 @@ class OfficeSettingResponse(BaseModel):
     app_short_name: Optional[str] = "ApexDesk"
     login_tagline: Optional[str] = "Smart Enterprise Desktop Operating System."
     company_logo_url: Optional[str] = None
+    login_image_url: Optional[str] = None
     contact_email: Optional[str] = None
     support_phone: Optional[str] = None
     office_address: Optional[str] = None
@@ -299,6 +300,7 @@ class OfficeSettingUpdateRequest(BaseModel):
     app_short_name: Optional[str] = None
     login_tagline: Optional[str] = None
     company_logo_url: Optional[str] = None
+    login_image_url: Optional[str] = None
     contact_email: Optional[str] = None
     support_phone: Optional[str] = None
     office_address: Optional[str] = None

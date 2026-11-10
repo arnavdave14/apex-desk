@@ -19,6 +19,7 @@ import '../../providers/leave_provider.dart';
 import '../../widgets/common/apex_action_menu.dart';
 import 'package:project_office/utils/workspace_utils.dart';
 import '../../utils/form_validators.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class AdminSettingsScreen extends ConsumerStatefulWidget {
   const AdminSettingsScreen({super.key});
@@ -39,6 +40,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   final _focusNode = FocusNode();
 
   // Security lock state
+  // ignore: unused_field
   bool _isSecurityUnlocked = false;
   static const _secretKey = 'oms2026';
 
@@ -55,6 +57,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   String _selectedCurrency = "INR ₹";
   String _logoUrl = "";
   PlatformFile? _pickedLogoFile;
+  String _loginImageUrl = "";
+  PlatformFile? _pickedLoginImageFile;
 
   // Timings tab state & controllers
   String _workingHoursStart = "09:00";
@@ -184,6 +188,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
     _selectedCurrency = settings.defaultCurrency;
     _logoUrl = settings.companyLogoUrl;
+    _loginImageUrl = settings.loginImageUrl;
     _workingHoursStart = settings.officeWorkingHoursStart;
     _workingHoursEnd = settings.officeWorkingHoursEnd;
     _selectedWeeklyOff = List<String>.from(settings.weeklyOff);
@@ -197,6 +202,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     _enableAnimations = settings.enableAnimations;
     _compactLayout = settings.compactLayout;
     _pickedLogoFile = null;
+    _pickedLoginImageFile = null;
 
     setState(() {
       _hasChanges = false;
@@ -235,6 +241,30 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     });
   }
 
+  Future<void> _pickLoginImage() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (result.isNotEmpty) {
+      setState(() {
+        _pickedLoginImageFile = result.first;
+        if (_pickedLoginImageFile!.path != null) {
+          _loginImageUrl = _pickedLoginImageFile!.path!;
+        }
+        _hasChanges = true;
+      });
+    }
+  }
+
+  void _removeLoginImage() {
+    setState(() {
+      _pickedLoginImageFile = null;
+      _loginImageUrl = "";
+      _hasChanges = true;
+    });
+  }
+
   Future<void> _captureCurrentNetwork() async {
     setState(() => _isCapturingNetwork = true);
     try {
@@ -264,30 +294,20 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(LucideIcons.wifi, color: Colors.white, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    "Network Captured: SSID='${ssid ?? 'N/A'}', Subnet='${_officeIpRangeController.text}'",
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          "Captured SSID '${ssid ?? 'N/A'}' • Subnet '${_officeIpRangeController.text}'",
+          title: 'Network Captured',
+          source: 'Settings',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Error capturing current network: $e"),
-            backgroundColor: AppColors.error,
-          ),
+        ToastService.error(
+          context,
+          "Error capturing current network: $e",
+          title: 'Network Capture Failed',
+          source: 'Settings',
         );
       }
     } finally {
@@ -360,6 +380,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         loginTagline: _loginTaglineController.text.trim(),
         companyLogoUrl:
             _logoUrl, // Backend will update this if new file is uploaded
+        loginImageUrl: _loginImageUrl,
         contactEmail: _contactEmailController.text.trim(),
         supportPhone: _supportPhoneController.text.trim(),
         officeAddress: _officeAddressController.text.trim(),
@@ -396,35 +417,40 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         compactLayout: _compactLayout,
       );
 
-      await ref
-          .read(companySettingsProvider.notifier)
-          .updateSettings(updatedSettings, logoFile: _pickedLogoFile);
+      await ref.read(companySettingsProvider.notifier).updateSettings(
+            updatedSettings,
+            logoFile: _pickedLogoFile,
+            loginImageFile: _pickedLoginImageFile,
+          );
 
       ref.invalidate(companyProfileNotifierProvider);
 
       setState(() {
         _pickedLogoFile = null;
-        // Sync the saved logo URL from provider back to local state
-        _logoUrl = ref.read(companySettingsProvider).companyLogoUrl;
+        _pickedLoginImageFile = null;
+        // Sync saved branding URLs from provider back to local state
+        final saved = ref.read(companySettingsProvider);
+        _logoUrl = saved.companyLogoUrl;
+        _loginImageUrl = saved.loginImageUrl;
         _hasChanges = false;
         _isNetworkEditingLocked = true;
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Settings updated successfully!"),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          "Company & office settings saved successfully.",
+          title: 'Saved',
+          source: 'Settings',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Failed to save settings: ${e.toString()}"),
-            backgroundColor: AppColors.error,
-          ),
+        ToastService.error(
+          context,
+          "Could not save settings: $e",
+          title: 'Save Failed',
+          source: 'Settings',
         );
       }
     } finally {
@@ -437,11 +463,11 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   }
 
   void _clearCache() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text("Application cache cleared successfully!"),
-        backgroundColor: AppColors.success,
-      ),
+    ToastService.success(
+      context,
+      "Application cache cleared successfully!",
+      title: 'Cache Cleared',
+      source: 'Settings',
     );
   }
 
@@ -458,33 +484,19 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         setState(() {
           _isSecurityUnlocked = true;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(LucideIcons.shieldCheck, color: Colors.white, size: 18),
-                SizedBox(width: 10),
-                Text('Security & Danger Zone Unlocked'),
-              ],
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.success(
+          context,
+          'Security & Danger Zone Unlocked',
+          title: 'Unlocked',
+          source: 'Settings',
         );
       } else {
         setDialogState(() => hasError = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(LucideIcons.shieldX, color: Colors.white, size: 18),
-                SizedBox(width: 10),
-                Text('Access Denied: Invalid Authorization Key'),
-              ],
-            ),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          'Access Denied: Invalid Authorization Key',
+          title: 'Authorization Failed',
+          source: 'Settings',
         );
       }
     }
@@ -733,21 +745,21 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         final settings = ref.read(companySettingsProvider);
         _populateFields(settings);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("All application data has been reset successfully!"),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          "All application data has been reset successfully!",
+          title: 'Reset Complete',
+          source: 'Settings',
         );
       }
     } catch (e) {
       if (mounted) {
         Navigator.of(context).pop(); // Dismiss loading dialog
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Reset failed: ${e.toString()}"),
-            backgroundColor: AppColors.error,
-          ),
+        ToastService.error(
+          context,
+          "Reset failed: $e",
+          title: 'Reset Failed',
+          source: 'Settings',
         );
       }
     }
@@ -1407,6 +1419,158 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             ),
           );
 
+          final loginImageCard = Card(
+            elevation: 0,
+            color: isDark ? AppColors.cardDark : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color:
+                    isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "Login Page Image",
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: isDark
+                                ? Colors.white
+                                : AppColors.textPrimaryLight,
+                          ),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    height: 130,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: _loginImageUrl.isNotEmpty
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(11),
+                            child: UniversalImage(
+                              _loginImageUrl,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Center(
+                                child: Icon(
+                                  LucideIcons.imageOff,
+                                  size: 32,
+                                  color: isDark
+                                      ? Colors.white38
+                                      : Colors.grey.shade400,
+                                ),
+                              ),
+                            ),
+                          )
+                        : Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  LucideIcons.wallpaper,
+                                  size: 32,
+                                  color: isDark
+                                      ? Colors.white38
+                                      : Colors.grey.shade400,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  "No Login Background",
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? Colors.white38
+                                        : Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: _pickLoginImage,
+                    icon: const Icon(LucideIcons.uploadCloud, size: 16),
+                    label: Text(
+                      _loginImageUrl.isNotEmpty
+                          ? "Change Login Image"
+                          : "Upload Login Image",
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      fixedSize: const Size.fromHeight(42),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      foregroundColor: Theme.of(context).colorScheme.primary,
+                      side: BorderSide(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.5),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  if (_loginImageUrl.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _removeLoginImage,
+                      icon: const Icon(LucideIcons.trash2, size: 14),
+                      label: const Text(
+                        "Remove Image",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Text(
+                    "Shown as background on the Employee & Company Login page.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? Colors.white38
+                          : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
           final formCard = Card(
             elevation: 0,
             color: isDark ? AppColors.cardDark : Colors.white,
@@ -1686,6 +1850,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
               children: [
                 logoCard,
                 const SizedBox(height: 20),
+                loginImageCard,
+                const SizedBox(height: 20),
                 formCard,
               ],
             );
@@ -1696,7 +1862,13 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             children: [
               Expanded(
                 flex: 1,
-                child: logoCard,
+                child: Column(
+                  children: [
+                    logoCard,
+                    const SizedBox(height: 20),
+                    loginImageCard,
+                  ],
+                ),
               ),
               const SizedBox(width: 24),
               Expanded(
@@ -2832,11 +3004,11 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                       : () async {
                           final name = nameCtrl.text.trim();
                           if (name.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content:
-                                      Text("Please enter a leave type name"),
-                                  backgroundColor: Colors.orange),
+                            ToastService.warning(
+                              context,
+                              "Please enter a leave type name",
+                              title: 'Missing Name',
+                              source: 'Leave Policy',
                             );
                             return;
                           }
@@ -2864,25 +3036,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                             if (ctx.mounted) Navigator.pop(ctx);
                             ref.invalidate(adminLeaveTypesProvider);
                             ref.invalidate(employeeLeaveTypesProvider);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(isEditing
-                                      ? "Leave type updated successfully"
-                                      : "Leave type added successfully"),
-                                  backgroundColor: AppColors.success,
-                                ),
+                            if (context.mounted) {
+                              ToastService.success(
+                                context,
+                                isEditing
+                                    ? "Leave type updated successfully"
+                                    : "Leave type added successfully",
+                                title: isEditing ? 'Updated' : 'Added',
+                                source: 'Leave Policy',
                               );
                             }
                           } catch (e) {
                             setDlgState(() => isSaving = false);
                             final cleanMsg =
                                 e.toString().replaceFirst('Exception: ', '');
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                    content: Text(cleanMsg),
-                                    backgroundColor: AppColors.error),
+                            if (context.mounted) {
+                              ToastService.error(
+                                context,
+                                cleanMsg,
+                                title: 'Leave Type Error',
+                                source: 'Leave Policy',
                               );
                             }
                           }
@@ -2946,17 +3119,17 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                 await service.deleteCustomLeaveType(name);
                 ref.invalidate(adminLeaveTypesProvider);
                 ref.invalidate(employeeLeaveTypesProvider);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                        content:
-                            Text("Leave type '$name' deleted successfully"),
-                        backgroundColor: AppColors.success),
+                if (context.mounted) {
+                  ToastService.success(
+                    context,
+                    "Leave type '$name' deleted successfully",
+                    title: 'Deleted',
+                    source: 'Leave Policy',
                   );
                 }
               } catch (e) {
                 final cleanMsg = e.toString().replaceFirst('Exception: ', '');
-                if (mounted) {
+                if (context.mounted) {
                   // Show prompt to deactivate if historical records exist
                   showDialog(
                     context: context,
@@ -2990,12 +3163,12 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                                   name, {'is_active': false});
                               ref.invalidate(adminLeaveTypesProvider);
                               ref.invalidate(employeeLeaveTypesProvider);
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                      content: Text(
-                                          "Leave type '$name' has been deactivated."),
-                                      backgroundColor: AppColors.success),
+                              if (context.mounted) {
+                                ToastService.success(
+                                  context,
+                                  "Leave type '$name' has been deactivated.",
+                                  title: 'Deactivated',
+                                  source: 'Leave Policy',
                                 );
                               }
                             } catch (_) {}
@@ -3028,6 +3201,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   }
 
   // --- APPEARANCE TAB ---
+  // ignore: unused_element
   Widget _buildAppearanceTab(bool isDark) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
@@ -3355,6 +3529,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   }
 
   // --- LOCKED SECURITY TAB ---
+  // ignore: unused_element
   Widget _buildLockedSecurityTab(bool isDark) {
     return Center(
       child: Column(
@@ -3403,6 +3578,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   }
 
   // --- SECURITY & MAINTENANCE TAB ---
+  // ignore: unused_element
   Widget _buildSecurityTab(bool isDark) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
@@ -4036,12 +4212,15 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                             title: 'Delete Announcement',
                             message: 'Are you sure you want to delete this announcement?',
                           );
-                          if (confirmed == true && mounted) {
+                          if (confirmed == true && context.mounted) {
                             await DashboardService.deleteAnnouncement(ann.id);
                             ref.invalidate(announcementsProvider);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Announcement deleted')),
+                            if (context.mounted) {
+                              ToastService.success(
+                                context,
+                                'Announcement deleted',
+                                title: 'Deleted',
+                                source: 'Announcements',
                               );
                             }
                           }
@@ -4313,14 +4492,13 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                       }
                       ref.invalidate(announcementsProvider);
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              isEditing
-                                  ? 'Announcement updated'
-                                  : 'Announcement added',
-                            ),
-                          ),
+                        ToastService.success(
+                          context,
+                          isEditing
+                              ? 'Announcement updated'
+                              : 'Announcement added',
+                          title: isEditing ? 'Updated' : 'Added',
+                          source: 'Announcements',
                         );
                       }
                     },
@@ -4587,12 +4765,15 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                             title: 'Delete Holiday',
                             message: 'Are you sure you want to delete this holiday?',
                           );
-                          if (confirmed == true && mounted) {
+                          if (confirmed == true && context.mounted) {
                             await DashboardService.deleteHoliday(h.id);
                             ref.invalidate(holidaysProvider);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Holiday deleted')),
+                            if (context.mounted) {
+                              ToastService.success(
+                                context,
+                                'Holiday deleted',
+                                title: 'Deleted',
+                                source: 'Holidays',
                               );
                             }
                           }
@@ -4896,15 +5077,14 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                               );
                             }
                             ref.invalidate(holidaysProvider);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    isEditing
-                                        ? 'Holiday updated'
-                                        : 'Holiday added',
-                                  ),
-                                ),
+                            if (context.mounted) {
+                              ToastService.success(
+                                context,
+                                isEditing
+                                    ? 'Holiday updated'
+                                    : 'Holiday added',
+                                title: isEditing ? 'Updated' : 'Added',
+                                source: 'Holidays',
                               );
                             }
                           },

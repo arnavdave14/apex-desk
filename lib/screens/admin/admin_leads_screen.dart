@@ -168,6 +168,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
   void _confirmDeleteSelected(BuildContext context) async {
     if (_selectedLeadIds.isEmpty) return;
 
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDeleteConfirmationDialog(
       context,
       title: 'Delete Selected Leads',
@@ -181,7 +182,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
       setState(() {
         _selectedLeadIds.clear();
       });
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('$count leads deleted successfully.'),
           backgroundColor: AppColors.success,
@@ -482,7 +483,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     buildDefaultDragHandles: false,
-                    onReorder: (oldIndex, newIndex) {
+                    onReorderItem: (oldIndex, newIndex) {
                       if (_isDraggingAnyLead) {
                         setState(() {
                           _isDraggingAnyLead = false;
@@ -492,9 +493,7 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                         setState(() => _sortOption = 'Custom');
                       }
                       final oldLead = filtered[oldIndex];
-                      final targetIndex =
-                          newIndex > oldIndex ? newIndex - 1 : newIndex;
-                      final newLead = filtered[targetIndex];
+                      final newLead = filtered[newIndex];
                       final trueOldIndex = allLeads.indexOf(oldLead);
                       final trueNewIndex = allLeads.indexOf(newLead);
                       if (trueOldIndex != -1 && trueNewIndex != -1) {
@@ -559,12 +558,14 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
                             setState(() => _deletingIds.remove(id));
                           },
                           onDragStart: () {
-                            if (mounted)
+                            if (mounted) {
                               setState(() => _isDraggingAnyLead = true);
+                            }
                           },
                           onDragEnd: () {
-                            if (mounted)
+                            if (mounted) {
                               setState(() => _isDraggingAnyLead = false);
+                            }
                           },
                         ),
                       );
@@ -873,8 +874,14 @@ class _PrimaryNewLeadButtonState extends State<_PrimaryNewLeadButton> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           transform: Matrix4.identity()
-            ..translate(0.0, _isHovered && !_isPressed ? -2.0 : 0.0)
-            ..scale(_isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0)),
+            ..translateByDouble(
+                0.0, _isHovered && !_isPressed ? -2.0 : 0.0, 0.0, 1.0)
+            ..scaleByDouble(
+              _isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0),
+              _isPressed ? 0.97 : (_isHovered ? 1.02 : 1.0),
+              1.0,
+              1.0,
+            ),
           height: 38,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
@@ -1291,6 +1298,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   bool _isHovered = false;
   bool _isGeneratingPdf = false;
   bool _isPreviewingPdf = false;
+  // ignore: unused_field
   bool _isDeleting = false;
   bool _isEditingRequirement = false;
   bool _isSavingRequirement = false;
@@ -3703,6 +3711,7 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
   }
 
   void _deleteLead(BuildContext context, InquiryModel lead) async {
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDeleteConfirmationDialog(
       context,
       title: 'Delete Lead',
@@ -3712,7 +3721,6 @@ class _AnimatedLeadCardState extends ConsumerState<_AnimatedLeadCard>
 
     if (confirmed == true && mounted) {
       setState(() => _isDeleting = true);
-      final messenger = ScaffoldMessenger.of(context);
       try {
         await widget.onDelete(lead.id);
         messenger.showSnackBar(
@@ -4862,8 +4870,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             isDark: isDark,
                             errorText: _nameError,
                             onChanged: (_) {
-                              if (_nameError != null)
+                              if (_nameError != null) {
                                 setState(() => _nameError = null);
+                              }
                             },
                           ),
                         ),
@@ -4892,8 +4901,9 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             isDark: isDark,
                             errorText: _projectError,
                             onChanged: (_) {
-                              if (_projectError != null)
+                              if (_projectError != null) {
                                 setState(() => _projectError = null);
+                              }
                             },
                           ),
                         ),
@@ -4944,11 +4954,13 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                 ],
                                 errorText: index == 0 ? _phoneError : null,
                                 onChanged: (_) {
-                                  if (_phoneError != null)
+                                  if (_phoneError != null) {
                                     setState(() => _phoneError = null);
-                                  if (_contactRequirementError != null)
+                                  }
+                                  if (_contactRequirementError != null) {
                                     setState(
                                         () => _contactRequirementError = null);
+                                  }
                                 },
                               ),
                             ),
@@ -5069,10 +5081,12 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                             keyboardType: TextInputType.emailAddress,
                             errorText: _emailError,
                             onChanged: (_) {
-                              if (_emailError != null)
+                              if (_emailError != null) {
                                 setState(() => _emailError = null);
-                              if (_contactRequirementError != null)
+                              }
+                              if (_contactRequirementError != null) {
                                 setState(() => _contactRequirementError = null);
+                              }
                             },
                           ),
                         ),
@@ -5143,14 +5157,20 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              _assignmentRadio(
-                                  'Handle Myself', 'myself', isDark),
-                              const SizedBox(width: 16),
-                              _assignmentRadio(
-                                  'Assign to Employee', 'employee', isDark),
-                            ],
+                          RadioGroup<String>(
+                            groupValue: _assignmentMode,
+                            onChanged: (v) {
+                              if (v != null) setState(() => _assignmentMode = v);
+                            },
+                            child: Row(
+                              children: [
+                                _assignmentRadio(
+                                    'Handle Myself', 'myself', isDark),
+                                const SizedBox(width: 16),
+                                _assignmentRadio(
+                                    'Assign to Employee', 'employee', isDark),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 10),
                           if (_assignmentMode == 'myself')
@@ -5304,9 +5324,10 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
                                       lastDate: DateTime.now()
                                           .add(const Duration(days: 365)),
                                     );
-                                    if (date != null)
+                                    if (date != null) {
                                       setState(
                                           () => _expectedCompletionDate = date);
+                                    }
                                   },
                                   borderRadius: BorderRadius.circular(10),
                                   child: Container(
@@ -5679,8 +5700,6 @@ class _AddLeadDialogState extends ConsumerState<_AddLeadDialog> {
         children: [
           Radio<String>(
             value: value,
-            groupValue: _assignmentMode,
-            onChanged: (v) => setState(() => _assignmentMode = v!),
             activeColor: AppColors.primary,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
@@ -6175,14 +6194,20 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              _assignmentRadio(
-                                  'Handle Myself', 'myself', isDark),
-                              const SizedBox(width: 20),
-                              _assignmentRadio(
-                                  'Assign to Employee', 'employee', isDark),
-                            ],
+                          RadioGroup<String>(
+                            groupValue: _assignmentMode,
+                            onChanged: (v) {
+                              if (v != null) setState(() => _assignmentMode = v);
+                            },
+                            child: Row(
+                              children: [
+                                _assignmentRadio(
+                                    'Handle Myself', 'myself', isDark),
+                                const SizedBox(width: 20),
+                                _assignmentRadio(
+                                    'Assign to Employee', 'employee', isDark),
+                              ],
+                            ),
                           ),
                           if (_assignmentMode == 'employee') ...[
                             const SizedBox(height: 10),
@@ -6451,8 +6476,6 @@ class _EditLeadDialogState extends ConsumerState<_EditLeadDialog> {
         children: [
           Radio<String>(
             value: value,
-            groupValue: _assignmentMode,
-            onChanged: (v) => setState(() => _assignmentMode = v!),
             activeColor: AppColors.primary,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,

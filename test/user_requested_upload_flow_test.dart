@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,9 +74,9 @@ void main() {
   SharedPreferences.setMockInitialValues({});
 
   test('EXACT FLOW TEST: 5 Docs -> Processing/Queued -> Click All Records -> Uploads Continue -> Filter/Search -> Refresh -> Cancel 1 Doc -> Remaining Continue', () async {
-    print('\n======================================================');
-    print('STARTING EXACT USER FLOW VERIFICATION');
-    print('======================================================\n');
+    debugPrint('\n======================================================');
+    debugPrint('STARTING EXACT USER FLOW VERIFICATION');
+    debugPrint('======================================================\n');
 
     final mockService = MockUploadFlowService();
     final container = ProviderContainer(
@@ -93,7 +93,7 @@ void main() {
     // ─────────────────────────────────────────────────────────────
     // STEP 1: Upload 5 documents (Queue 5 items)
     // ─────────────────────────────────────────────────────────────
-    print('[STEP 1] Adding 5 documents to batch queue...');
+    debugPrint('[STEP 1] Adding 5 documents to batch queue...');
     final docs = [
       'Document_1_Invoice.pdf',
       'Document_2_Contract.pdf',
@@ -116,51 +116,51 @@ void main() {
     var qState = container.read(batchUploadQueueProvider);
     expect(qState.items.length, 5);
     expect(qState.items.every((i) => i.step == UploadStep.idle), isTrue);
-    print(' -> 5 Documents Queued:');
+    debugPrint(' -> 5 Documents Queued:');
     for (final it in qState.items) {
-      print('    • ${it.filename}: ${it.step.label}');
+      debugPrint('    • ${it.filename}: ${it.step.label}');
     }
 
     // ─────────────────────────────────────────────────────────────
     // STEP 2: Start processing (Doc 1 starts, Docs 2-5 are Processing/Queued)
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 2] Processing begins in background (Doc 1 processing, Docs 2-5 queued)...');
+    debugPrint('\n[STEP 2] Processing begins in background (Doc 1 processing, Docs 2-5 queued)...');
     final processingFuture = queueNotifier.processQueue();
 
     // Allow Doc 1 to begin uploading
     await Future.delayed(const Duration(milliseconds: 50));
     qState = container.read(batchUploadQueueProvider);
     expect(qState.isProcessing, isTrue);
-    print(' -> Current Queue State:');
-    print('    • Active Document: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
+    debugPrint(' -> Current Queue State:');
+    debugPrint('    • Active Document: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
     for (int i = 0; i < qState.items.length; i++) {
       if (i != qState.activeIndex) {
-        print('    • ${qState.items[i].filename}: ${qState.items[i].step.label}');
+        debugPrint('    • ${qState.items[i].filename}: ${qState.items[i].step.label}');
       }
     }
 
     // ─────────────────────────────────────────────────────────────
     // STEP 3: Click "All Records" tab
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 3] User clicks "All Records" tab...');
+    debugPrint('\n[STEP 3] User clicks "All Records" tab...');
     // Switching to All Records changes filter status to "All"
     filterNotifier.update((s) => s.copyWith(status: 'All'));
 
     // ─────────────────────────────────────────────────────────────
     // STEP 4: Verify uploads CONTINUE
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 4] Verifying uploads CONTINUE in background...');
+    debugPrint('\n[STEP 4] Verifying uploads CONTINUE in background...');
     await Future.delayed(const Duration(milliseconds: 150));
     qState = container.read(batchUploadQueueProvider);
     expect(qState.isProcessing, isTrue, reason: 'Queue MUST NOT stop when clicking All Records');
-    print(' -> Queue is actively running:');
-    print('    • Completed so far: ${qState.completedCount}/${qState.totalCount}');
-    print('    • Active Document: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
+    debugPrint(' -> Queue is actively running:');
+    debugPrint('    • Completed so far: ${qState.completedCount}/${qState.totalCount}');
+    debugPrint('    • Active Document: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
 
     // ─────────────────────────────────────────────────────────────
     // STEP 5: Change Filter / Search
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 5] User changes Search to "Contract" and Status to "Completed"...');
+    debugPrint('\n[STEP 5] User changes Search to "Contract" and Status to "Completed"...');
     filterNotifier.update((s) => s.copyWith(
       searchQuery: 'Contract',
       status: 'Completed',
@@ -173,33 +173,33 @@ void main() {
     // ─────────────────────────────────────────────────────────────
     // STEP 6: Verify uploads CONTINUE
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 6] Verifying uploads CONTINUE despite Filter & Search changes...');
+    debugPrint('\n[STEP 6] Verifying uploads CONTINUE despite Filter & Search changes...');
     await Future.delayed(const Duration(milliseconds: 100));
     qState = container.read(batchUploadQueueProvider);
     expect(qState.isProcessing, isTrue, reason: 'Queue MUST NOT stop on search/filter changes');
-    print(' -> Queue is still running:');
-    print('    • Completed so far: ${qState.completedCount}/${qState.totalCount}');
-    print('    • Current step of active doc: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
+    debugPrint(' -> Queue is still running:');
+    debugPrint('    • Completed so far: ${qState.completedCount}/${qState.totalCount}');
+    debugPrint('    • Current step of active doc: ${qState.items[qState.activeIndex].filename} (${qState.items[qState.activeIndex].step.label})');
 
     // ─────────────────────────────────────────────────────────────
     // STEP 7: Refresh Document List
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 7] User clicks "Refresh" (list reload)...');
+    debugPrint('\n[STEP 7] User clicks "Refresh" (list reload)...');
     await listNotifier.loadDocuments();
 
     // ─────────────────────────────────────────────────────────────
     // STEP 8: Verify active/processing documents DO NOT disappear
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 8] Verifying active/processing documents did NOT disappear after refresh...');
+    debugPrint('\n[STEP 8] Verifying active/processing documents did NOT disappear after refresh...');
     qState = container.read(batchUploadQueueProvider);
     expect(qState.items.length, 5, reason: 'Queue items MUST NOT be wiped on list refresh');
     expect(qState.isProcessing, isTrue, reason: 'Processing MUST NOT terminate on list refresh');
-    print(' -> Total items in queue: ${qState.items.length} (none disappeared)');
+    debugPrint(' -> Total items in queue: ${qState.items.length} (none disappeared)');
 
     // ─────────────────────────────────────────────────────────────
     // STEP 9: Manually Cancel ONE document (Document_3_Receipt.pdf)
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 9] User explicitly clicks CANCEL on "Document_3_Receipt.pdf"...');
+    debugPrint('\n[STEP 9] User explicitly clicks CANCEL on "Document_3_Receipt.pdf"...');
     queueNotifier.cancelItem('id_Document_3_Receipt.pdf');
 
     final doc3 = container.read(batchUploadQueueProvider).items.firstWhere(
@@ -207,20 +207,20 @@ void main() {
     );
     expect(doc3.isCancelled, isTrue);
     expect(doc3.step, UploadStep.cancelled);
-    print(' -> Document 3 is marked: ${doc3.step.label} (Cancelled by user)');
+    debugPrint(' -> Document 3 is marked: ${doc3.step.label} (Cancelled by user)');
 
     // ─────────────────────────────────────────────────────────────
     // STEP 10: Verify ONLY Document 3 was cancelled, remainder CONTINUE
     // ─────────────────────────────────────────────────────────────
-    print('\n[STEP 10] Awaiting completion of remaining queue items...');
+    debugPrint('\n[STEP 10] Awaiting completion of remaining queue items...');
     await processingFuture;
 
     final finalState = container.read(batchUploadQueueProvider);
-    print('\n======================================================');
-    print('FINAL BATCH QUEUE STATUS:');
-    print('======================================================');
+    debugPrint('\n======================================================');
+    debugPrint('FINAL BATCH QUEUE STATUS:');
+    debugPrint('======================================================');
     for (final it in finalState.items) {
-      print(' • ${it.filename}: ${it.step.label}');
+      debugPrint(' • ${it.filename}: ${it.step.label}');
     }
 
     // Exact Assertions:
@@ -249,6 +249,6 @@ void main() {
       'Document_5_Agreement.pdf',
     ]);
 
-    print('\n>>> ALL STEPS PASSED SUCCESSFULLY! EXACT FLOW VERIFIED 100% <<<\n');
+    debugPrint('\n>>> ALL STEPS PASSED SUCCESSFULLY! EXACT FLOW VERIFIED 100% <<<\n');
   });
 }

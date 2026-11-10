@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/employees_provider.dart';
-import '../mock/demo_employees.dart';
 import 'auth_service.dart';
 import 'api_config.dart';
 
@@ -32,10 +31,7 @@ class EmployeeService {
 
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
-        final list = data.map((json) => EmployeeModel.fromApi(json)).toList();
-        if (list.isNotEmpty) {
-          return list;
-        }
+        return data.map((json) => EmployeeModel.fromApi(json)).toList();
       } else if (response.statusCode == 401 && !isRetry) {
         final authService = AuthService();
         await authService.autoAuthenticateDevSession();
@@ -44,7 +40,7 @@ class EmployeeService {
     } catch (e) {
       debugPrint('EmployeeService.getEmployees error: $e');
     }
-    return DemoEmployeeData.employees;
+    return [];
   }
 
   Future<EmployeeModel> createEmployee(Map<String, dynamic> employeeData) async {

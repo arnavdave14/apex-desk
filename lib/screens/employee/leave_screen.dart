@@ -673,7 +673,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           if (isWide) const Spacer() else const SizedBox(height: 20),
 
           // Submit Button
-          Container(
+          SizedBox(
             width: double.infinity,
             height: 44,
             child: OutlinedButton(
@@ -1043,7 +1043,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                       },
                       child: filteredDocs.isEmpty
                           ? Center(
-                              key: ValueKey('empty_${_selectedStatusFilter}_${_selectedTypeFilter}_${searchQuery}'),
+                              key: ValueKey('empty_${_selectedStatusFilter}_${_selectedTypeFilter}_$searchQuery'),
                               child: Container(
                                 width: double.infinity,
                                 alignment: Alignment.center,
@@ -1078,7 +1078,7 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
                               ),
                             )
                           : ListView.builder(
-                              key: ValueKey('list_${_selectedStatusFilter}_${_selectedTypeFilter}_${searchQuery}'),
+                              key: ValueKey('list_${_selectedStatusFilter}_${_selectedTypeFilter}_$searchQuery'),
                               padding: EdgeInsets.zero,
                               itemCount: filteredDocs.length,
                               itemBuilder: (ctx, i) => _historyItem(context, filteredDocs[i], isDark),

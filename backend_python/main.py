@@ -120,6 +120,13 @@ try:
                     conn.commit()
                     logging.info(f"[Migration] Added '{c_name}' column to users (SQLite).")
 
+            res_os = conn.execute(text("PRAGMA table_info(office_settings)"))
+            cols_os = [r[1] for r in res_os.fetchall()]
+            if "login_image_url" not in cols_os:
+                conn.execute(text("ALTER TABLE office_settings ADD COLUMN login_image_url TEXT;"))
+                conn.commit()
+                logging.info("[Migration] Added 'login_image_url' column to office_settings (SQLite).")
+
             # Project Chat message pinning additions in SQLite
             res_pm = conn.execute(text("PRAGMA table_info(project_messages)"))
             cols_pm = [r[1] for r in res_pm.fetchall()]
@@ -244,6 +251,7 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_short_name VARCHAR DEFAULT 'ApexDesk';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_tagline VARCHAR DEFAULT 'Smart Enterprise Desktop Operating System.';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_logo_url TEXT;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_image_url TEXT;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS contact_email VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS support_phone VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_address VARCHAR;"))
@@ -450,77 +458,6 @@ async def lifespan(app: FastAPI):
         logging.error(f"Failed to initialize predefined admin: {e}")
     finally:
         db.close()
-
-    # 2. Seed initial leave requests if empty
-    db2 = SessionLocal()
-    try:
-        count = db2.query(models.LeaveRequest).count()
-        if count == 0:
-            logging.info("Seeding initial leave requests...")
-            now = datetime.now(timezone.utc)
-            sample_leaves = [
-                models.LeaveRequest(
-                    employee_id="EMP-101", employee_name="Rahul Sharma",
-                    leave_type="Casual Leave",
-                    from_date=now + timedelta(days=3), to_date=now + timedelta(days=4),
-                    total_days=2.0, reason="Personal Work at hometown",
-                    status="Pending", applied_on=now - timedelta(days=1)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-102", employee_name="Priya Patel",
-                    leave_type="Sick Leave",
-                    from_date=now - timedelta(days=2), to_date=now - timedelta(days=1),
-                    total_days=2.0, reason="High fever and viral infection",
-                    status="Approved", applied_on=now - timedelta(days=3),
-                    reviewed_by="ApexDesk Admin", reviewed_at=now - timedelta(days=2)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-103", employee_name="Aarav Verma",
-                    leave_type="Earned Leave",
-                    from_date=now + timedelta(days=10), to_date=now + timedelta(days=15),
-                    total_days=5.0, reason="Annual family vacation",
-                    status="Pending", applied_on=now - timedelta(hours=8)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-104", employee_name="Neha Gupta",
-                    leave_type="Casual Leave",
-                    from_date=now - timedelta(days=5), to_date=now - timedelta(days=5),
-                    total_days=1.0, reason="Urgent banking and legal documentation",
-                    status="Approved", applied_on=now - timedelta(days=6),
-                    reviewed_by="ApexDesk Admin", reviewed_at=now - timedelta(days=5)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-105", employee_name="Vikram Singh",
-                    leave_type="Casual Leave",
-                    from_date=now + timedelta(days=1), to_date=now + timedelta(days=3),
-                    total_days=3.0, reason="Attending cousin's wedding",
-                    status="Pending", applied_on=now - timedelta(hours=3)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-106", employee_name="Ananya Roy",
-                    leave_type="Sick Leave",
-                    from_date=now - timedelta(days=10), to_date=now - timedelta(days=8),
-                    total_days=3.0, reason="Doctor advised rest due to back pain",
-                    status="Rejected", applied_on=now - timedelta(days=11),
-                    reviewed_by="ApexDesk Admin", reviewed_at=now - timedelta(days=10),
-                    rejection_reason="Project milestone delivery week. Please reschedule."
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-107", employee_name="Siddharth Mehta",
-                    leave_type="Maternity/Paternity",
-                    from_date=now + timedelta(days=20), to_date=now + timedelta(days=35),
-                    total_days=15.0, reason="Paternity leave for newborn child",
-                    status="Pending", applied_on=now - timedelta(days=2)
-                ),
-            ]
-            db2.add_all(sample_leaves)
-            db2.commit()
-            logging.info("Sample leave requests seeded successfully.")
-    except Exception as e:
-        db2.rollback()
-        logging.warning(f"Could not seed leave requests: {e}")
-    finally:
-        db2.close()
 
     yield  # ── APPLICATION IS RUNNING ──────────────────────────────────────
     # Shutdown logic can go here if needed
@@ -2474,110 +2411,6 @@ def get_employee_leave_types(
     return DEFAULT_LEAVE_TYPES + active_custom
 
 
-# Seed initial sample leaves on startup if empty
-@app.on_event("startup")
-def seed_initial_leave_requests():
-    db = SessionLocal()
-    try:
-        count = db.query(models.LeaveRequest).count()
-        if count == 0:
-            logging.info("Seeding initial leave requests...")
-            now = datetime.now(timezone.utc)
-            sample_leaves = [
-                models.LeaveRequest(
-                    employee_id="EMP-101",
-                    employee_name="Rahul Sharma",
-                    leave_type="Casual Leave",
-                    from_date=now + timedelta(days=3),
-                    to_date=now + timedelta(days=4),
-                    total_days=2.0,
-                    reason="Personal Work at hometown",
-                    status="Pending",
-                    applied_on=now - timedelta(days=1)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-102",
-                    employee_name="Priya Patel",
-                    leave_type="Sick Leave",
-                    from_date=now - timedelta(days=2),
-                    to_date=now - timedelta(days=1),
-                    total_days=2.0,
-                    reason="High fever and viral infection",
-                    status="Approved",
-                    applied_on=now - timedelta(days=3),
-                    reviewed_by="ApexDesk Admin",
-                    reviewed_at=now - timedelta(days=2)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-103",
-                    employee_name="Aarav Verma",
-                    leave_type="Earned Leave",
-                    from_date=now + timedelta(days=10),
-                    to_date=now + timedelta(days=15),
-                    total_days=5.0,
-                    reason="Annual family vacation",
-                    status="Pending",
-                    applied_on=now - timedelta(hours=8)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-104",
-                    employee_name="Neha Gupta",
-                    leave_type="Casual Leave",
-                    from_date=now - timedelta(days=5),
-                    to_date=now - timedelta(days=5),
-                    total_days=1.0,
-                    reason="Urgent banking and legal documentation",
-                    status="Approved",
-                    applied_on=now - timedelta(days=6),
-                    reviewed_by="ApexDesk Admin",
-                    reviewed_at=now - timedelta(days=5)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-105",
-                    employee_name="Vikram Singh",
-                    leave_type="Casual Leave",
-                    from_date=now + timedelta(days=1),
-                    to_date=now + timedelta(days=3),
-                    total_days=3.0,
-                    reason="Attending cousin's wedding",
-                    status="Pending",
-                    applied_on=now - timedelta(hours=3)
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-106",
-                    employee_name="Ananya Roy",
-                    leave_type="Sick Leave",
-                    from_date=now - timedelta(days=10),
-                    to_date=now - timedelta(days=8),
-                    total_days=3.0,
-                    reason="Doctor advised rest due to back pain",
-                    status="Rejected",
-                    applied_on=now - timedelta(days=11),
-                    reviewed_by="ApexDesk Admin",
-                    reviewed_at=now - timedelta(days=10),
-                    rejection_reason="Project milestone delivery week. Please reschedule."
-                ),
-                models.LeaveRequest(
-                    employee_id="EMP-107",
-                    employee_name="Siddharth Mehta",
-                    leave_type="Maternity/Paternity",
-                    from_date=now + timedelta(days=20),
-                    to_date=now + timedelta(days=35),
-                    total_days=15.0,
-                    reason="Paternity leave for newborn child",
-                    status="Pending",
-                    applied_on=now - timedelta(days=2)
-                ),
-            ]
-            db.add_all(sample_leaves)
-            db.commit()
-            logging.info("Sample leave requests seeded successfully.")
-    except Exception as e:
-        db.rollback()
-        logging.warning(f"Could not seed leave requests: {e}")
-    finally:
-        db.close()
-
 # ---------------------------------------------------------
 # ADMIN STEP-UP VERIFICATION, EMPLOYEE SECURITY & IMPERSONATION
 # ---------------------------------------------------------
@@ -2864,6 +2697,8 @@ def update_admin_office_timings(
         setting.login_tagline = payload.login_tagline.strip()
     if payload.company_logo_url is not None:
         setting.company_logo_url = payload.company_logo_url
+    if payload.login_image_url is not None:
+        setting.login_image_url = payload.login_image_url
     if payload.contact_email is not None:
         setting.contact_email = payload.contact_email.strip()
     if payload.support_phone is not None:
