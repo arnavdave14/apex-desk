@@ -219,17 +219,70 @@ class SetNewPasswordRequest(BaseModel):
             raise ValueError('Passwords do not match')
         return self
 
+def _validate_emp_name(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return v
+    clean = v.strip()
+    if not re.match(r"^[a-zA-Z\s.'-]{2,50}$", clean):
+        raise ValueError("Full name must contain 2-50 alphabetic characters only.")
+    return clean
+
+
+def _validate_emp_phone(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    clean = v.strip()
+    if not clean:
+        return ""
+    if not re.match(r"^\d{10}$", clean):
+        raise ValueError("Phone number must be exactly 10 digits only (without +91).")
+    return clean
+
+
+def _validate_emp_code(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return v
+    clean = v.strip()
+    if not re.match(r"^[A-Za-z0-9_-]{2,20}$", clean):
+        raise ValueError("Employee ID must be 2-20 characters (letters, numbers, - or _).")
+    return clean
+
+
 class EmployeeCreateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: str = Field(..., min_length=2, max_length=50)
     email: EmailStr
-    employee_id: str = Field(..., min_length=1, max_length=50)
+    employee_id: str = Field(..., min_length=2, max_length=20)
     department: str = "Engineering"
     designation: str = "Staff"
     password: str = Field(..., min_length=6)
     phone: Optional[str] = None
     salary: Optional[float] = 0.0
+    joining_date: Optional[str] = None
     status: Optional[str] = "Active"
     target_hours: Optional[float] = 8.0
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v: str) -> str:
+        return _validate_emp_name(v) or ""
+
+    @field_validator("employee_id")
+    @classmethod
+    def check_employee_id(cls, v: str) -> str:
+        return _validate_emp_code(v) or ""
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_emp_phone(v)
+
+    @field_validator("salary")
+    @classmethod
+    def check_salary(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and v < 0:
+            raise ValueError("Monthly salary cannot be negative.")
+        return v
+
 
 class EmployeeUpdateRequest(BaseModel):
     name: Optional[str] = None
@@ -239,10 +292,33 @@ class EmployeeUpdateRequest(BaseModel):
     designation: Optional[str] = None
     phone: Optional[str] = None
     salary: Optional[float] = None
+    joining_date: Optional[str] = None
     status: Optional[str] = None
     is_active: Optional[bool] = None
     avatar_id: Optional[str] = None
     target_hours: Optional[float] = None
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_emp_name(v)
+
+    @field_validator("employee_id")
+    @classmethod
+    def check_employee_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_emp_code(v)
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_emp_phone(v)
+
+    @field_validator("salary")
+    @classmethod
+    def check_salary(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and v < 0:
+            raise ValueError("Monthly salary cannot be negative.")
+        return v
 
 class AdminResetEmployeePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6)
@@ -262,6 +338,7 @@ class OfficeSettingResponse(BaseModel):
     company_name: Optional[str] = "ApexDesk Technologies"
     company_short_name: Optional[str] = "ApexDesk"
     app_short_name: Optional[str] = "ApexDesk"
+    company_tagline: Optional[str] = "Smart Office Solution"
     login_tagline: Optional[str] = "Smart Enterprise Desktop Operating System."
     company_logo_url: Optional[str] = None
     login_image_url: Optional[str] = None
@@ -270,6 +347,14 @@ class OfficeSettingResponse(BaseModel):
     office_address: Optional[str] = None
     gstin_tax_id: Optional[str] = None
     default_currency: Optional[str] = "INR ₹"
+    default_paid_leaves: float = 2.0
+    carry_forward_leaves: bool = False
+    auto_approve_leave_requests: bool = False
+    date_format: str = "DD-MM-YYYY"
+    primary_accent_color: str = "0xFF4F46E5"
+    app_theme_mode: str = "light"
+    enable_animations: bool = True
+    compact_layout: bool = False
 
     # Office Network & Wi-Fi Geofence
     office_wifi_ssid: Optional[str] = None
@@ -298,6 +383,7 @@ class OfficeSettingUpdateRequest(BaseModel):
     company_name: Optional[str] = None
     company_short_name: Optional[str] = None
     app_short_name: Optional[str] = None
+    company_tagline: Optional[str] = None
     login_tagline: Optional[str] = None
     company_logo_url: Optional[str] = None
     login_image_url: Optional[str] = None
@@ -306,6 +392,14 @@ class OfficeSettingUpdateRequest(BaseModel):
     office_address: Optional[str] = None
     gstin_tax_id: Optional[str] = None
     default_currency: Optional[str] = None
+    default_paid_leaves: Optional[float] = None
+    carry_forward_leaves: Optional[bool] = None
+    auto_approve_leave_requests: Optional[bool] = None
+    date_format: Optional[str] = None
+    primary_accent_color: Optional[str] = None
+    app_theme_mode: Optional[str] = None
+    enable_animations: Optional[bool] = None
+    compact_layout: Optional[bool] = None
 
     # Office Network & Wi-Fi Geofence
     office_wifi_ssid: Optional[str] = None
@@ -552,6 +646,37 @@ class MonthlySheetEmployee(BaseModel):
     total_overtime: int = 0
     total_working_days: int = 0
     attendance_percentage: int = 0
+    monthly_salary: float = 0.0
+    month_working_days: int = 0
+    payable_days: float = 0.0
+    daily_rate: float = 0.0
+    calculated_salary: float = 0.0
+
+class EmployeeSalaryMonthItem(BaseModel):
+    month: str
+    label: str
+    joining_date: Optional[str] = None
+    monthly_salary: float = 0.0
+    month_working_days: int = 0
+    eligible_working_days: int = 0
+    present_days: float = 0.0
+    paid_leave_days: int = 0
+    unpaid_leave_days: int = 0
+    absent_days: int = 0
+    half_days: int = 0
+    payable_days: float = 0.0
+    daily_rate: float = 0.0
+    calculated_salary: float = 0.0
+    status: str = "Projected"
+
+class EmployeeSalarySummaryResponse(BaseModel):
+    success: bool = True
+    employee_id: str
+    employee_name: str
+    joining_date: Optional[str] = None
+    monthly_salary: float = 0.0
+    current_month: EmployeeSalaryMonthItem
+    history: List[EmployeeSalaryMonthItem] = []
 
 class MonthlySheetSummary(BaseModel):
     total_present: float = 0.0

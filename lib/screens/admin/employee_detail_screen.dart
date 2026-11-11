@@ -1,12 +1,14 @@
 import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../admin/admin_employees_screen.dart' show Employee, employeesProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/attendance_analytics_model.dart';
 import '../../providers/attendance_provider.dart';
+import '../../utils/form_validators.dart';
 import '../../widgets/common/custom_overlay_dropdown.dart';
 
 // ─── THEME CONSTANTS ────────────────────────────────────────────────────────
@@ -709,7 +711,9 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   void _showEditDialog() {
     final nameC = TextEditingController(text: _emp.name);
     final emailC = TextEditingController(text: _emp.email);
-    final phoneC = TextEditingController(text: _emp.phone);
+    final phoneC = TextEditingController(
+      text: FormValidators.stripCountryCode91(_emp.phone),
+    );
     final roleC = TextEditingController(text: _emp.role);
     final salaryC = TextEditingController(text: _emp.salary.toStringAsFixed(0));
     String dept = _kDepartments.contains(_emp.department)
@@ -773,12 +777,15 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
 
                     // Row 1
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: _dialogField(
                             'Full Name',
                             nameC,
                             LucideIcons.user,
+                            inputFormatters: FormValidators.nameInputFormatters,
+                            validator: FormValidators.validateName,
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -787,6 +794,10 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                             'Email',
                             emailC,
                             LucideIcons.mail,
+                            keyboardType: TextInputType.emailAddress,
+                            inputFormatters:
+                                FormValidators.emailInputFormatters,
+                            validator: FormValidators.validateEmail,
                           ),
                         ),
                       ],
@@ -795,12 +806,20 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
 
                     // Row 2
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: _dialogField(
                             'Phone',
                             phoneC,
                             LucideIcons.phone,
+                            keyboardType: TextInputType.number,
+                            hintText: '10 digits (without +91)',
+                            helperText: 'Numbers only, do not write +91',
+                            inputFormatters:
+                                FormValidators.mobile10InputFormatters,
+                            validator: (v) =>
+                                FormValidators.validateMobile10Digits(v),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -809,6 +828,9 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                             'Role / Title',
                             roleC,
                             LucideIcons.briefcase,
+                            inputFormatters:
+                                FormValidators.designationInputFormatters,
+                            validator: FormValidators.validateDesignation,
                           ),
                         ),
                       ],
@@ -845,7 +867,11 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                       'Monthly Salary (₹)',
                       salaryC,
                       LucideIcons.indianRupee,
-                      keyboardType: TextInputType.number,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters:
+                          FormValidators.decimalNumberInputFormatters,
+                      validator: FormValidators.validateSalary,
                     ),
                     const SizedBox(height: 28),
 
@@ -950,14 +976,22 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     TextEditingController c,
     IconData icon, {
     TextInputType? keyboardType,
+    String? hintText,
+    String? helperText,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: c,
       keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
       style: TextStyle(color: _kTextPrimary, fontSize: 14),
-      validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+      validator: validator ?? (v) => (v?.isEmpty ?? true) ? 'Required' : null,
       decoration: InputDecoration(
         labelText: label,
+        hintText: hintText,
+        helperText: helperText,
+        helperStyle: TextStyle(color: _kTextMuted, fontSize: 11),
         labelStyle: TextStyle(color: _kTextMuted, fontSize: 13),
         prefixIcon: Icon(icon, size: 16, color: _kTextMuted),
         filled: true,

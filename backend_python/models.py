@@ -123,6 +123,7 @@ class OfficeSetting(Base):
     company_name = Column(String, nullable=True, default="ApexDesk Technologies")
     company_short_name = Column(String, nullable=True, default="ApexDesk")
     app_short_name = Column(String, nullable=True, default="ApexDesk")
+    company_tagline = Column(String, nullable=True, default="Smart Office Solution")
     login_tagline = Column(String, nullable=True, default="Smart Enterprise Desktop Operating System.")
     company_logo_url = Column(Text, nullable=True)
     login_image_url = Column(Text, nullable=True)
@@ -131,6 +132,14 @@ class OfficeSetting(Base):
     office_address = Column(String, nullable=True)
     gstin_tax_id = Column(String, nullable=True)
     default_currency = Column(String, nullable=True, default="INR ₹")
+    default_paid_leaves = Column(Float, nullable=False, default=2.0)
+    carry_forward_leaves = Column(Boolean, nullable=False, default=False)
+    auto_approve_leave_requests = Column(Boolean, nullable=False, default=False)
+    date_format = Column(String, nullable=False, default="DD-MM-YYYY")
+    primary_accent_color = Column(String, nullable=False, default="0xFF4F46E5")
+    app_theme_mode = Column(String, nullable=False, default="light")
+    enable_animations = Column(Boolean, nullable=False, default=True)
+    compact_layout = Column(Boolean, nullable=False, default=False)
     
     # Office Network & Wi-Fi Geofence
     office_wifi_ssid = Column(String, nullable=True)
@@ -670,6 +679,17 @@ class DocumentFollowup(Base):
         Index('ix_document_followups_doc_id', 'document_id'),
         Index('ix_document_followups_date', 'followup_date'),
     )
+
+
+class UsedEmployeeId(Base):
+    """Permanent registry of all issued Employee IDs so IDs are never reused even after deletion."""
+    __tablename__ = "used_employee_ids"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    employee_id = Column(String, nullable=False)
+    normalized_id = Column(String, unique=True, index=True, nullable=False)
+    employee_name = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../providers/document_auth_provider.dart';
+import '../../widgets/common/company_watermark_badge.dart';
 import '../../widgets/dialogs/change_password_dialog.dart';
 
 class DocumentSectionLoginScreen extends ConsumerStatefulWidget {
@@ -517,57 +518,14 @@ class _DocumentSectionLoginScreenState
             ),
           ),
 
-          // ─── 6. Bottom Right Joshi Scale Branding ─────────────────────────
-          Positioned(
+          // ─── 6. Bottom Right Dynamic Company Branding ──────────────────────
+          const Positioned(
             right: 36,
             bottom: 28,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'JOSHI SCALE',
-                      style: GoogleFonts.inter(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF0F4C81),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    Text(
-                      '®',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF0F4C81),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                // Red underline beneath JOSHI part
-                Container(
-                  width: 140,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDC2626),
-                    borderRadius: BorderRadius.circular(1.5),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'WEIGHING TRUST SINCE 1960',
-                  style: GoogleFonts.inter(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF64748B),
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
+            child: CompanyWatermarkBadge(
+              titleFontSize: 22,
+              taglineFontSize: 9,
+              ruleWidth: 140,
             ),
           ),
         ],

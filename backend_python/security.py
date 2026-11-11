@@ -45,36 +45,30 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    user_id = None
-    session_id = None
-    is_impersonation = False
+
+    payload = get_token_payload(token)
+    if not payload:
+        raise credentials_exception
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise credentials_exception
 
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False, "verify_signature": False})
-        user_id = payload.get("sub")
-        session_id = payload.get("session_id")
-        is_impersonation = payload.get("is_impersonation", False)
-    except Exception:
-        pass
+        user_id_int = int(user_id)
+    except (ValueError, TypeError):
+        raise credentials_exception
 
-    if user_id:
-        try:
-            user = db.query(models.User).filter(models.User.id == int(user_id)).first()
-            if user:
-                return user
-        except Exception:
-            pass
+    user = db.query(models.User).filter(models.User.id == user_id_int).first()
+    if not user or not user.is_active:
+        raise credentials_exception
 
-    admin_u = db.query(models.User).filter(models.User.role.ilike("ADMIN")).first()
-    if admin_u:
-        return admin_u
-
-    raise credentials_exception
+    return user
 
 def get_token_payload(token: str) -> Optional[dict]:
     try:
-        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False, "verify_signature": False})
-    except Exception:
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
         return None
 
 def get_token_session_id(token: str) -> Optional[str]:

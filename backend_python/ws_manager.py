@@ -124,3 +124,33 @@ class ProjectConnectionManager:
 project_ws_manager = ProjectConnectionManager()
 
 
+class SyncConnectionManager:
+    """Broadcasts lightweight PostgreSQL mutation notifications to all connected clients."""
+
+    def __init__(self):
+        self.active_connections: Set[WebSocket] = set()
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.add(websocket)
+
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.discard(websocket)
+
+    async def broadcast(self, event: Dict[str, Any]):
+        if not self.active_connections:
+            return
+        payload = json.dumps(event, default=str)
+        dead: Set[WebSocket] = set()
+        for ws in list(self.active_connections):
+            try:
+                await ws.send_text(payload)
+            except Exception:
+                dead.add(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+
+sync_ws_manager = SyncConnectionManager()
+
+

@@ -1711,7 +1711,7 @@ const List<({String label, String key, String type, String hint})> kDocumentFiel
   (label: 'आवेदन क्रमांक', key: 'application_no', type: 'alphanumeric', hint: 'e.g. LMA-27052026-d1982'),
   (label: 'नाम प्रस्तुतकर्ता', key: 'applicant_name', type: 'text', hint: 'प्रस्तुतकर्ता का नाम'),
   (label: 'पता', key: 'address', type: 'text', hint: 'पता विवरण'),
-  (label: 'कम्पनी का नाम (मेक)', key: 'make', type: 'text', hint: 'e.g. JOSHI SCALES'),
+  (label: 'कम्पनी का नाम (मेक)', key: 'make', type: 'text', hint: 'e.g. Make / Brand'),
   (label: 'अधिकतम (मैट्रिक टन में)', key: 'capacity_max', type: 'decimal', hint: 'e.g. 100.00'),
   (label: 'सत्यापन शुल्क', key: 'verification_fee', type: 'decimal', hint: 'e.g. 2000.00'),
   (label: 'अन्य शुल्क', key: 'other_fee', type: 'decimal', hint: 'e.g. 4000.00'),

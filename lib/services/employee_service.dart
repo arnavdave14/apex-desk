@@ -1,41 +1,20 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/employees_provider.dart';
-import 'auth_service.dart';
-import 'api_config.dart';
+import 'api_client.dart';
 
 class EmployeeService {
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
-  }
+  final ApiClient _api = ApiClient.instance;
 
-  Future<List<EmployeeModel>> getEmployees({bool isRetry = false}) async {
+  Future<List<EmployeeModel>> getEmployees() async {
     try {
-      final token = await _getToken();
-      final response = await http.get(
-        Uri.parse('$apiBaseUrl/employees'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
+      final token = await _api.getToken();
+      if (token == null) return [];
 
+      final response = await _api.get('/employees');
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((json) => EmployeeModel.fromApi(json)).toList();
-      } else if (response.statusCode == 401 && !isRetry) {
-        final authService = AuthService();
-        await authService.autoAuthenticateDevSession();
-        return getEmployees(isRetry: true);
       }
     } catch (e) {
       debugPrint('EmployeeService.getEmployees error: $e');
@@ -43,58 +22,67 @@ class EmployeeService {
     return [];
   }
 
-  Future<EmployeeModel> createEmployee(Map<String, dynamic> employeeData) async {
-    final token = await _getToken();
-    final response = await http.post(
-      Uri.parse('$apiBaseUrl/employees'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(employeeData),
-    );
+  Future<Map<String, dynamic>> checkAvailability({
+    String? employeeId,
+    String? name,
+    String? email,
+    String? excludeId,
+  }) async {
+    try {
+      final token = await _api.getToken();
+      if (token == null) return {'available': true};
 
+      final params = <String, dynamic>{};
+      if (employeeId != null && employeeId.trim().isNotEmpty) {
+        params['employee_id'] = employeeId.trim();
+      }
+      if (name != null && name.trim().isNotEmpty) {
+        params['name'] = name.trim();
+      }
+      if (email != null && email.trim().isNotEmpty) {
+        params['email'] = email.trim();
+      }
+      if (excludeId != null && int.tryParse(excludeId) != null) {
+        params['exclude_id'] = int.parse(excludeId);
+      }
+      if (params.isEmpty || (params.length == 1 && params.containsKey('exclude_id'))) {
+        return {'available': true};
+      }
+
+      final response = await _api.get(
+        '/employees/check-availability',
+        queryParams: params,
+      );
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+    } catch (e) {
+      debugPrint('EmployeeService.checkAvailability error: $e');
+    }
+    return {'available': true};
+  }
+
+  Future<EmployeeModel> createEmployee(Map<String, dynamic> employeeData) async {
+    final response = await _api.post('/employees', body: employeeData);
     if (response.statusCode == 201) {
       final data = jsonDecode(response.body);
       return EmployeeModel.fromApi(data['employee']);
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to create employee: ${response.body}');
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to create employee'));
   }
 
   Future<EmployeeModel> updateEmployee(String id, Map<String, dynamic> employeeData) async {
-    final token = await _getToken();
-    final response = await http.patch(
-      Uri.parse('$apiBaseUrl/employees/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(employeeData),
-    );
-
+    final response = await _api.patch('/employees/$id', body: employeeData);
     if (response.statusCode == 200) {
       return EmployeeModel.fromApi(jsonDecode(response.body));
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to update employee: ${response.body}');
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to update employee'));
   }
 
   Future<void> deleteEmployee(String id) async {
-    final token = await _getToken();
-    final response = await http.delete(
-      Uri.parse('$apiBaseUrl/employees/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    );
-
+    final response = await _api.delete('/employees/$id');
     if (response.statusCode != 200) {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to delete employee: ${response.body}');
+      throw Exception(ApiClient.extractError(response, fallback: 'Failed to delete employee'));
     }
   }
 }

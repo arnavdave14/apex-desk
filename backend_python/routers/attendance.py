@@ -1387,6 +1387,219 @@ def get_employee_attendance(
     )
 
 
+def _resolve_joining_date(emp: models.User) -> Optional[date]:
+    if emp.joining_date:
+        try:
+            return datetime.strptime(str(emp.joining_date).split("T")[0], "%Y-%m-%d").date()
+        except Exception:
+            pass
+    if emp.created_at:
+        return emp.created_at.date() if hasattr(emp.created_at, "date") else emp.created_at
+    return None
+
+
+def _is_unpaid_leave_type(leave_type: Optional[str]) -> bool:
+    lt = (leave_type or "").strip().lower()
+    return "unpaid" in lt or lt == "lwp"
+
+
+def _calculate_method_a_salary(
+    monthly_salary: float,
+    month_working_days: int,
+    payable_days: float,
+) -> tuple[float, float]:
+    if month_working_days <= 0 or monthly_salary <= 0:
+        return 0.0, 0.0
+    daily_rate = round(monthly_salary / month_working_days, 2)
+    if payable_days >= month_working_days:
+        return daily_rate, round(monthly_salary, 2)
+    return daily_rate, round((monthly_salary / month_working_days) * payable_days, 2)
+
+
+def _compute_employee_month_data(
+    emp: models.User,
+    target_year: int,
+    target_month: int,
+    today: date,
+    weekly_offs_raw: List[str],
+    holiday_map: Dict[date, str],
+    leaves_map: Dict[date, str],
+    logs_map: Dict[date, models.AttendanceLog],
+    half_day_min_mins: int,
+) -> Dict[str, Any]:
+    _, days_in_month = calendar.monthrange(target_year, target_month)
+    join_dt = _resolve_joining_date(emp)
+    monthly_salary = float(getattr(emp, "salary", 0.0) or 0.0)
+
+    month_working_days = 0
+    for d in range(1, days_in_month + 1):
+        cd = date(target_year, target_month, d)
+        if cd.strftime("%A").lower() not in weekly_offs_raw and cd not in holiday_map:
+            month_working_days += 1
+
+    days_dict: Dict[str, schemas.MonthlyDayAttendanceItem] = {}
+    emp_present = 0.0
+    emp_absent = 0
+    emp_late = 0
+    emp_leave = 0
+    emp_paid_leave = 0
+    emp_unpaid_leave = 0
+    emp_half_day = 0
+    emp_overtime = 0
+    emp_scheduled_workdays = 0
+
+    for d in range(1, days_in_month + 1):
+        curr_date = date(target_year, target_month, d)
+        day_key = str(d)
+        is_future = curr_date > today
+        is_pre_joining = join_dt is not None and curr_date < join_dt
+        is_joining_day = join_dt is not None and curr_date == join_dt
+
+        if is_pre_joining:
+            days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                status="DOJ",
+                note=f"Joins on {join_dt.strftime('%d %b %Y')}",
+            )
+            continue
+
+        is_weekend = curr_date.strftime("%A").lower() in weekly_offs_raw
+        is_holiday = curr_date in holiday_map
+        leave_type = leaves_map.get(curr_date)
+        is_leave = leave_type is not None
+        att_log = logs_map.get(curr_date)
+
+        if is_joining_day and not att_log:
+            days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                status="DOJ",
+                note=f"Date of Joining ({join_dt.strftime('%d %b %Y')})",
+            )
+            continue
+
+        if is_future:
+            days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                status="--",
+                note="Upcoming day",
+            )
+            continue
+
+        if not is_weekend and not is_holiday:
+            emp_scheduled_workdays += 1
+
+        if att_log:
+            p_in = att_log.punch_in.strftime("%I:%M %p") if att_log.punch_in else "--"
+            p_out = att_log.punch_out.strftime("%I:%M %p") if att_log.punch_out else "--"
+            w_hours = att_log.working_hours or (
+                _format_duration(timedelta(minutes=att_log.working_minutes))
+                if att_log.working_minutes
+                else "--"
+            )
+            late_m = att_log.late_minutes or 0
+            ot_m = att_log.overtime_minutes or 0
+            is_wfh = att_log.work_mode == "WFH" or att_log.wfh_status == "APPROVED"
+            is_reg = att_log.source == "MANUAL_CORRECTION"
+
+            status_str = "P"
+            note_parts: List[str] = []
+            if is_joining_day:
+                note_parts.append("Joining Day (DOJ)")
+            if is_reg:
+                note_parts.append("Regularized by Admin")
+            if is_wfh:
+                note_parts.append("Work From Home")
+
+            if att_log.status == "HALF_DAY" or (
+                0 < (att_log.working_minutes or 0) < half_day_min_mins and curr_date != today
+            ):
+                status_str = "HD"
+                emp_present += 0.5
+                emp_half_day += 1
+                note_parts.append("Half Day")
+            elif late_m > 0 or att_log.status == "LATE":
+                status_str = "LT"
+                emp_present += 1.0
+                emp_late += 1
+                note_parts.append(f"Late by {late_m} mins" if late_m > 0 else "Late Arrival")
+            elif ot_m > 0 and (is_weekend or is_holiday or att_log.status == "OVERTIME"):
+                status_str = "O"
+                emp_present += 1.0
+                emp_overtime += 1
+                note_parts.append(f"+{ot_m} mins Overtime")
+            else:
+                status_str = "P"
+                emp_present += 1.0
+
+            days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                status=status_str,
+                clock_in=p_in,
+                clock_out=p_out,
+                working_hours=w_hours,
+                working_minutes=att_log.working_minutes or 0,
+                late_minutes=late_m,
+                overtime_minutes=ot_m,
+                is_wfh=is_wfh,
+                is_regularized=is_reg,
+                note=" · ".join(note_parts) if note_parts else "Present",
+            )
+        else:
+            if is_holiday:
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="H",
+                    note=holiday_map.get(curr_date, "Holiday"),
+                )
+            elif is_weekend:
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="H",
+                    note="Weekly Off",
+                )
+            elif is_leave:
+                unpaid = _is_unpaid_leave_type(leave_type)
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="L",
+                    note=f"Approved {leave_type}" if leave_type else "Approved Leave",
+                )
+                emp_leave += 1
+                if unpaid:
+                    emp_unpaid_leave += 1
+                else:
+                    emp_paid_leave += 1
+            else:
+                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
+                    status="A",
+                    note="Absent",
+                )
+                emp_absent += 1
+
+    effective_workdays = max(1, emp_scheduled_workdays - emp_leave) if emp_scheduled_workdays > 0 else 0
+    att_pct = round(min(100.0, (emp_present / effective_workdays) * 100.0)) if effective_workdays > 0 else 0
+
+    payable_days = round(emp_present + emp_paid_leave, 2)
+    daily_rate, calculated_salary = _calculate_method_a_salary(
+        monthly_salary=monthly_salary,
+        month_working_days=month_working_days,
+        payable_days=payable_days,
+    )
+
+    return {
+        "join_dt": join_dt,
+        "days_dict": days_dict,
+        "emp_present": emp_present,
+        "emp_absent": emp_absent,
+        "emp_late": emp_late,
+        "emp_leave": emp_leave,
+        "emp_paid_leave": emp_paid_leave,
+        "emp_unpaid_leave": emp_unpaid_leave,
+        "emp_half_day": emp_half_day,
+        "emp_overtime": emp_overtime,
+        "emp_scheduled_workdays": emp_scheduled_workdays,
+        "month_working_days": month_working_days,
+        "monthly_salary": monthly_salary,
+        "payable_days": payable_days,
+        "daily_rate": daily_rate,
+        "calculated_salary": calculated_salary,
+        "att_pct": att_pct,
+    }
+
+
 @router.get("/monthly-sheet", response_model=schemas.MonthlySheetResponse)
 def get_monthly_sheet(
     month: Optional[str] = Query(None, description="Month in YYYY-MM format"),
@@ -1395,8 +1608,8 @@ def get_monthly_sheet(
 ):
     """
     Admin endpoint to fetch complete company-wide monthly attendance sheet.
-    Computes exact real statuses (P, A, HD, L, LT, H, O, --), shift settings,
-    and KPI summaries in a single batch.
+    Computes real statuses (P, A, HD, L, LT, H, O, DOJ, --), shift settings,
+    KPI summaries, and Method A working-day prorated salary.
     """
     settings = get_active_office_settings(db)
     now_local = _get_local_now(settings)
@@ -1420,49 +1633,44 @@ def get_monthly_sheet(
 
     today_day = today.day if (today.year == target_year and today.month == target_month) else None
 
-    # Weekly offs from OfficeSetting
     weekly_offs_raw = [d.strip().lower() for d in (settings.weekly_off_days or "Sunday").split(",") if d.strip()]
 
-    # Official Holidays in this month
     holidays = db.query(models.Holiday).filter(
         models.Holiday.date >= month_start_dt,
         models.Holiday.date <= month_end_dt
     ).all()
-    holiday_map = {}
-    holiday_days = []
+    holiday_map: Dict[date, str] = {}
+    holiday_days: List[int] = []
     for h in holidays:
         if h.date:
-            h_d = h.date.date() if hasattr(h.date, 'date') else h.date
-            holiday_map[h_d] = getattr(h, 'name', None) or getattr(h, 'title', None) or "Holiday"
+            h_d = h.date.date() if hasattr(h.date, "date") else h.date
+            holiday_map[h_d] = getattr(h, "name", None) or getattr(h, "title", None) or "Holiday"
             holiday_days.append(h_d.day)
 
-    # Approved Leaves in this month
     approved_leaves = db.query(models.LeaveRequest).filter(
-        models.LeaveRequest.status == "APPROVED",
+        func.upper(models.LeaveRequest.status) == "APPROVED",
         models.LeaveRequest.from_date <= month_end_dt,
         models.LeaveRequest.to_date >= month_start_dt
     ).all()
-    leaves_by_emp = {}
+    leaves_by_emp: Dict[str, Dict[date, str]] = {}
     for lr in approved_leaves:
         if lr.from_date and lr.to_date:
-            curr_l = lr.from_date.date() if hasattr(lr.from_date, 'date') else lr.from_date
-            end_l = lr.to_date.date() if hasattr(lr.to_date, 'date') else lr.to_date
+            curr_l = lr.from_date.date() if hasattr(lr.from_date, "date") else lr.from_date
+            end_l = lr.to_date.date() if hasattr(lr.to_date, "date") else lr.to_date
             while curr_l <= end_l:
                 if curr_l.year == target_year and curr_l.month == target_month:
-                    leaves_by_emp.setdefault(lr.employee_id, set()).add(curr_l)
+                    leaves_by_emp.setdefault(lr.employee_id, {})[curr_l] = lr.leave_type or "Leave"
                 curr_l += timedelta(days=1)
 
-    # All attendance logs for this month
     all_logs = db.query(models.AttendanceLog).filter(
         models.AttendanceLog.attendance_date >= month_start_dt,
         models.AttendanceLog.attendance_date <= month_end_dt
     ).all()
-    logs_by_emp_date = {}
+    logs_by_emp: Dict[str, Dict[date, models.AttendanceLog]] = {}
     for l in all_logs:
-        l_date = l.attendance_date.date() if hasattr(l.attendance_date, 'date') else l.attendance_date
-        logs_by_emp_date[(l.employee_id, l_date)] = l
+        l_date = l.attendance_date.date() if hasattr(l.attendance_date, "date") else l.attendance_date
+        logs_by_emp.setdefault(l.employee_id, {})[l_date] = l
 
-    # All Employees
     employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").order_by(models.User.name.asc()).all()
 
     emp_responses = []
@@ -1477,165 +1685,46 @@ def get_monthly_sheet(
 
     for emp in employees:
         emp_id = emp.employee_id or f"EMP-{emp.id}"
-        emp_leaves = leaves_by_emp.get(emp_id, set())
+        computed = _compute_employee_month_data(
+            emp=emp,
+            target_year=target_year,
+            target_month=target_month,
+            today=today,
+            weekly_offs_raw=weekly_offs_raw,
+            holiday_map=holiday_map,
+            leaves_map=leaves_by_emp.get(emp_id, {}),
+            logs_map=logs_by_emp.get(emp_id, {}),
+            half_day_min_mins=half_day_min_mins,
+        )
 
-        # Determine joining date
-        join_dt = None
-        if emp.joining_date:
-            try:
-                join_dt = datetime.strptime(str(emp.joining_date).split('T')[0], "%Y-%m-%d").date()
-            except Exception:
-                pass
-        if not join_dt and emp.created_at:
-            join_dt = emp.created_at.date() if hasattr(emp.created_at, 'date') else emp.created_at
+        total_company_present += computed["emp_present"]
+        total_company_absent += computed["emp_absent"]
+        total_company_leave += computed["emp_leave"]
+        total_company_late += computed["emp_late"]
+        total_company_half_day += computed["emp_half_day"]
+        total_company_overtime += computed["emp_overtime"]
 
-        days_dict = {}
-        emp_present = 0.0
-        emp_absent = 0
-        emp_late = 0
-        emp_leave = 0
-        emp_half_day = 0
-        emp_overtime = 0
-        emp_scheduled_workdays = 0
-
-        for d in range(1, days_in_month + 1):
-            curr_date = date(target_year, target_month, d)
-            day_key = str(d)
-
-            # Future day check
-            is_future = False
-            if target_year > today.year:
-                is_future = True
-            elif target_year == today.year:
-                if target_month > today.month:
-                    is_future = True
-                elif target_month == today.month and d > today.day:
-                    is_future = True
-
-            # Pre-joining check
-            is_pre_joining = (join_dt is not None and curr_date < join_dt)
-
-            if is_pre_joining:
-                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                    status="--",
-                    note=f"Joined on {join_dt.strftime('%d %b %Y')}" if join_dt else "Not yet joined"
-                )
-                continue
-
-            if is_future:
-                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                    status="--",
-                    note="Upcoming day"
-                )
-                continue
-
-            is_weekend = (curr_date.strftime("%A").lower() in weekly_offs_raw)
-            is_holiday = (curr_date in holiday_map)
-            is_leave = (curr_date in emp_leaves)
-            att_log = logs_by_emp_date.get((emp_id, curr_date))
-
-            # Not weekend and not holiday -> regular scheduled workday
-            if not is_weekend and not is_holiday:
-                emp_scheduled_workdays += 1
-
-            if att_log:
-                p_in = att_log.punch_in.strftime("%I:%M %p") if att_log.punch_in else "--"
-                p_out = att_log.punch_out.strftime("%I:%M %p") if att_log.punch_out else "--"
-                w_hours = att_log.working_hours or (_format_duration(timedelta(minutes=att_log.working_minutes)) if att_log.working_minutes else "--")
-                late_m = att_log.late_minutes or 0
-                ot_m = att_log.overtime_minutes or 0
-                is_wfh = (att_log.work_mode == "WFH" or att_log.wfh_status == "APPROVED")
-                is_reg = (att_log.source == "MANUAL_CORRECTION")
-
-                status_str = "P"
-                note_parts = []
-                if is_reg:
-                    note_parts.append("Regularized by Admin")
-                if is_wfh:
-                    note_parts.append("Work From Home")
-
-                if att_log.status == "HALF_DAY" or (0 < (att_log.working_minutes or 0) < half_day_min_mins and curr_date != today):
-                    status_str = "HD"
-                    emp_present += 0.5
-                    emp_half_day += 1
-                    total_company_half_day += 1
-                    total_company_present += 0.5
-                    note_parts.append("Half Day")
-                elif late_m > 0 or att_log.status == "LATE":
-                    status_str = "LT"
-                    emp_present += 1.0
-                    emp_late += 1
-                    total_company_late += 1
-                    total_company_present += 1.0
-                    note_parts.append(f"Late by {late_m} mins" if late_m > 0 else "Late Arrival")
-                elif ot_m > 0 and (is_weekend or is_holiday or att_log.status == "OVERTIME"):
-                    status_str = "O"
-                    emp_present += 1.0
-                    emp_overtime += 1
-                    total_company_overtime += 1
-                    total_company_present += 1.0
-                    note_parts.append(f"+{ot_m} mins Overtime")
-                else:
-                    status_str = "P"
-                    emp_present += 1.0
-                    total_company_present += 1.0
-
-                days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                    status=status_str,
-                    clock_in=p_in,
-                    clock_out=p_out,
-                    working_hours=w_hours,
-                    working_minutes=att_log.working_minutes or 0,
-                    late_minutes=late_m,
-                    overtime_minutes=ot_m,
-                    is_wfh=is_wfh,
-                    is_regularized=is_reg,
-                    note=" · ".join(note_parts) if note_parts else ("Present" if status_str == "P" else "")
-                )
-            else:
-                if is_holiday:
-                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                        status="H",
-                        note=holiday_map.get(curr_date, "Holiday")
-                    )
-                elif is_weekend:
-                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                        status="H",
-                        note="Weekly Off"
-                    )
-                elif is_leave:
-                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                        status="L",
-                        note="Approved Leave"
-                    )
-                    emp_leave += 1
-                    total_company_leave += 1
-                else:
-                    days_dict[day_key] = schemas.MonthlyDayAttendanceItem(
-                        status="A",
-                        note="Absent"
-                    )
-                    emp_absent += 1
-                    total_company_absent += 1
-
-        effective_workdays = max(1, emp_scheduled_workdays - emp_leave) if emp_scheduled_workdays > 0 else 0
-        att_pct = round(min(100.0, (emp_present / effective_workdays) * 100.0)) if effective_workdays > 0 else 0
-
+        join_dt = computed["join_dt"]
         emp_responses.append(schemas.MonthlySheetEmployee(
             employee_id=emp_id,
             user_id=emp.id,
             name=emp.name,
             department=emp.department or "General",
             joining_date=str(join_dt) if join_dt else None,
-            days=days_dict,
-            total_present=emp_present,
-            total_absent=emp_absent,
-            total_late=emp_late,
-            total_leave=emp_leave,
-            total_half_day=emp_half_day,
-            total_overtime=emp_overtime,
-            total_working_days=emp_scheduled_workdays,
-            attendance_percentage=att_pct
+            days=computed["days_dict"],
+            total_present=computed["emp_present"],
+            total_absent=computed["emp_absent"],
+            total_late=computed["emp_late"],
+            total_leave=computed["emp_leave"],
+            total_half_day=computed["emp_half_day"],
+            total_overtime=computed["emp_overtime"],
+            total_working_days=computed["emp_scheduled_workdays"],
+            attendance_percentage=computed["att_pct"],
+            monthly_salary=computed["monthly_salary"],
+            month_working_days=computed["month_working_days"],
+            payable_days=computed["payable_days"],
+            daily_rate=computed["daily_rate"],
+            calculated_salary=computed["calculated_salary"],
         ))
 
     summary = schemas.MonthlySheetSummary(
@@ -1659,4 +1748,124 @@ def get_monthly_sheet(
         holiday_days=holiday_days,
         summary=summary,
         employees=emp_responses
+    )
+
+
+@router.get("/salary-summary", response_model=schemas.EmployeeSalarySummaryResponse)
+def get_employee_salary_summary(
+    months: int = Query(6, ge=1, le=12),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Computes live Method A working-day prorated salary for the logged-in employee
+    (current month + recent months since joining date).
+    """
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today = now_local.date()
+    emp_id = current_user.employee_id or f"EMP-{current_user.id}"
+    join_dt = _resolve_joining_date(current_user)
+    weekly_offs_raw = [d.strip().lower() for d in (settings.weekly_off_days or "Sunday").split(",") if d.strip()]
+    half_day_min_mins = int(settings.half_day_minimum_hours * 60)
+
+    items: List[schemas.EmployeeSalaryMonthItem] = []
+    cur_y, cur_m = today.year, today.month
+
+    for offset in range(months):
+        m = cur_m - offset
+        y = cur_y
+        while m <= 0:
+            m += 12
+            y -= 1
+
+        if join_dt and (y, m) < (join_dt.year, join_dt.month):
+            break
+
+        _, dim = calendar.monthrange(y, m)
+        m_start = datetime(y, m, 1, 0, 0, 0)
+        m_end = datetime(y, m, dim, 23, 59, 59)
+
+        holidays = db.query(models.Holiday).filter(
+            models.Holiday.date >= m_start,
+            models.Holiday.date <= m_end,
+        ).all()
+        holiday_map = {
+            (h.date.date() if hasattr(h.date, "date") else h.date): (getattr(h, "name", None) or "Holiday")
+            for h in holidays if h.date
+        }
+
+        approved_leaves = db.query(models.LeaveRequest).filter(
+            models.LeaveRequest.employee_id == emp_id,
+            func.upper(models.LeaveRequest.status) == "APPROVED",
+            models.LeaveRequest.from_date <= m_end,
+            models.LeaveRequest.to_date >= m_start,
+        ).all()
+        leaves_map: Dict[date, str] = {}
+        for lr in approved_leaves:
+            if lr.from_date and lr.to_date:
+                cl = lr.from_date.date() if hasattr(lr.from_date, "date") else lr.from_date
+                el = lr.to_date.date() if hasattr(lr.to_date, "date") else lr.to_date
+                while cl <= el:
+                    if cl.year == y and cl.month == m:
+                        leaves_map[cl] = lr.leave_type or "Leave"
+                    cl += timedelta(days=1)
+
+        logs = db.query(models.AttendanceLog).filter(
+            models.AttendanceLog.employee_id == emp_id,
+            models.AttendanceLog.attendance_date >= m_start,
+            models.AttendanceLog.attendance_date <= m_end,
+        ).all()
+        logs_map = {
+            (l.attendance_date.date() if hasattr(l.attendance_date, "date") else l.attendance_date): l
+            for l in logs
+        }
+
+        computed = _compute_employee_month_data(
+            emp=current_user,
+            target_year=y,
+            target_month=m,
+            today=today,
+            weekly_offs_raw=weekly_offs_raw,
+            holiday_map=holiday_map,
+            leaves_map=leaves_map,
+            logs_map=logs_map,
+            half_day_min_mins=half_day_min_mins,
+        )
+
+        items.append(
+            schemas.EmployeeSalaryMonthItem(
+                month=f"{y}-{m:02d}",
+                label=date(y, m, 1).strftime("%B %Y"),
+                joining_date=str(join_dt) if join_dt else None,
+                monthly_salary=computed["monthly_salary"],
+                month_working_days=computed["month_working_days"],
+                eligible_working_days=computed["emp_scheduled_workdays"],
+                present_days=computed["emp_present"],
+                paid_leave_days=computed["emp_paid_leave"],
+                unpaid_leave_days=computed["emp_unpaid_leave"],
+                absent_days=computed["emp_absent"],
+                half_days=computed["emp_half_day"],
+                payable_days=computed["payable_days"],
+                daily_rate=computed["daily_rate"],
+                calculated_salary=computed["calculated_salary"],
+                status="In Progress" if offset == 0 else "Finalized",
+            )
+        )
+
+    current_item = items[0] if items else schemas.EmployeeSalaryMonthItem(
+        month=f"{today.year}-{today.month:02d}",
+        label=today.strftime("%B %Y"),
+        joining_date=str(join_dt) if join_dt else None,
+        monthly_salary=float(getattr(current_user, "salary", 0.0) or 0.0),
+    )
+
+    return schemas.EmployeeSalarySummaryResponse(
+        success=True,
+        employee_id=emp_id,
+        employee_name=current_user.name,
+        joining_date=str(join_dt) if join_dt else None,
+        monthly_salary=float(getattr(current_user, "salary", 0.0) or 0.0),
+        current_month=current_item,
+        history=items,
     )

@@ -9,9 +9,9 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../database/ledger_database.dart';
 import '../../models/ledger_models.dart';
 import '../../providers/ledger_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/whatsapp_template_service.dart';
 import '../../widgets/common/apex_action_menu.dart';
 
@@ -650,11 +650,16 @@ Future<void> sendWhatsAppReminderHelper({
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final bal = party.balance.abs().toStringAsFixed(2);
   final isDue = party.balance > 0;
-  final savedTemplate = await WhatsAppTemplateService.getLedgerTemplate(isDue: isDue);
+  final companySettings = ref.read(companySettingsProvider);
+  final savedTemplate = await WhatsAppTemplateService.getLedgerTemplate(
+    isDue: isDue,
+    companySettings: companySettings,
+  );
   final defaultMsg = WhatsAppTemplateService.formatLedgerTemplate(
     savedTemplate,
     clientName: party.name,
     balance: bal,
+    companySettings: companySettings,
   );
 
   var initialPhone = (party.phone ?? '').trim();
@@ -863,7 +868,7 @@ Future<void> sendWhatsAppReminderHelper({
     // Save phone if it was updated
     final enteredPhone = phoneCtrl.text.trim();
     if (enteredPhone.isNotEmpty && enteredPhone != (party.phone ?? '').trim()) {
-      await LedgerDatabase.instance.updatePartyPhone(party.id, enteredPhone);
+      await LedgerApi.updateParty(party.id, party.name, enteredPhone);
       ref.invalidate(partiesProvider);
     }
 
@@ -1077,6 +1082,7 @@ class _PartyDetailViewState extends ConsumerState<_PartyDetailView> {
   }
 
   Future<void> _exportPartyPdf(Party party, List<LedgerTransaction> txns) async {
+    final companySettings = ref.read(companySettingsProvider);
     final pdf = pw.Document();
     final isPositive = party.balance >= 0;
     final balanceStatus = party.balance == 0
@@ -1103,11 +1109,15 @@ class _PartyDetailViewState extends ConsumerState<_PartyDetailView> {
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('SANJEEV JOSHI',
+                    pw.Text(companySettings.displayCompanyName.toUpperCase(),
                         style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF0F172A))),
                     pw.SizedBox(height: 3),
-                    pw.Text('Kanta / Weighbridge Sales & Services Ledger',
-                        style: pw.TextStyle(fontSize: 10, color: const PdfColor.fromInt(0xFF64748B))),
+                    pw.Text(
+                      companySettings.companyTagline.trim().isNotEmpty
+                          ? '${companySettings.companyTagline.trim()} — Account Ledger'
+                          : 'Sales & Services Account Ledger',
+                      style: pw.TextStyle(fontSize: 10, color: const PdfColor.fromInt(0xFF64748B)),
+                    ),
                   ],
                 ),
                 pw.Column(

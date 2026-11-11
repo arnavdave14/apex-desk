@@ -1,18 +1,20 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/document_model.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/document_service.dart';
 import '../../services/document_storage_service.dart';
 import '../../services/whatsapp_template_service.dart';
 import '../../theme/app_colors.dart';
 
-class WhatsAppReminderDialog extends StatefulWidget {
+class WhatsAppReminderDialog extends ConsumerStatefulWidget {
   final ProjectDocumentModel doc;
   final DateTime? dueDate;
   final bool sendDocumentAlso;
@@ -42,10 +44,11 @@ class WhatsAppReminderDialog extends StatefulWidget {
   }
 
   @override
-  State<WhatsAppReminderDialog> createState() => _WhatsAppReminderDialogState();
+  ConsumerState<WhatsAppReminderDialog> createState() =>
+      _WhatsAppReminderDialogState();
 }
 
-class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
+class _WhatsAppReminderDialogState extends ConsumerState<WhatsAppReminderDialog> {
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   late TextEditingController _messageController;
@@ -83,7 +86,10 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
   }
 
   Future<void> _loadTemplateAndBuildMessage(String clientName) async {
-    final template = await WhatsAppTemplateService.getDocumentTemplate();
+    final companySettings = ref.read(companySettingsProvider);
+    final template = await WhatsAppTemplateService.getDocumentTemplate(
+      companySettings: companySettings,
+    );
     if (!mounted) return;
     final activeName = _nameController.text.trim().isNotEmpty
         ? _nameController.text.trim()
@@ -118,6 +124,7 @@ class _WhatsAppReminderDialogState extends State<WhatsAppReminderDialog> {
       clientName: clientName,
       dueDate: dateStr,
       daysText: daysText,
+      companySettings: ref.read(companySettingsProvider),
     );
   }
 

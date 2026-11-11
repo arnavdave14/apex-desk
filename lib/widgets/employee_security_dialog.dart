@@ -23,8 +23,10 @@ class EmployeeSecurityDialog extends ConsumerStatefulWidget {
     if (_isOpen) return;
     _isOpen = true;
     try {
+      final navCtx = rootNavigatorKey.currentContext ?? context;
       await showDialog(
-        context: context,
+        context: navCtx,
+        useRootNavigator: true,
         barrierDismissible: true,
         builder: (ctx) =>
             EmployeeSecurityDialog(initialEmployeeId: initialEmployeeId),
@@ -160,7 +162,7 @@ class _EmployeeSecurityDialogState
       }
 
       if (mounted) {
-        Navigator.of(context).pop(); // Close Main Security Dialog
+        Navigator.of(context, rootNavigator: true).pop();
       }
 
       final targetCtx = rootNavigatorKey.currentContext;

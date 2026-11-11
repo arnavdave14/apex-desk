@@ -310,6 +310,25 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
     }
   }
 
+  String _formatDojShort(String? iso) {
+    if (iso == null || iso.trim().isEmpty) return '--';
+    final parsed = DateTime.tryParse(iso.split('T').first);
+    if (parsed == null) return iso;
+    return DateFormat('dd MMM yy').format(parsed);
+  }
+
+  String _formatPayDays(double val) =>
+      val % 1 == 0 ? val.toInt().toString() : val.toStringAsFixed(1);
+
+  String _formatCurrency(double amount) {
+    final rounded = amount.round();
+    final str = rounded.toString().replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+$)'),
+      (m) => '${m[1]},',
+    );
+    return '₹$str';
+  }
+
   String get _monthYearDocId => DateFormat('MMMM yyyy').format(_selectedMonth);
 
   Map<String, String> _getDayDetails(
@@ -318,7 +337,9 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
   ) {
     if (dayData != null) {
       String title = 'Present';
-      if (status == 'HD') {
+      if (status == 'DOJ') {
+        title = 'Date of Joining (Pre-DOJ)';
+      } else if (status == 'HD') {
         title = 'Half Day (0.5d)';
       } else if (status == 'LT' || status == 'T') {
         title = 'Late Arrival (${dayData.lateMinutes}m late)';
@@ -417,11 +438,16 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
         [
           'Employee Name',
           'Department',
+          'DOJ',
           'Present (P)',
           'Absent (A)',
           'Half Day (HD)',
           'Leave (L)',
           'Late (LT)',
+          'Month Working Days',
+          'Payable Days',
+          'Monthly Salary',
+          'Payable Salary (Method A)',
           'Attendance %',
         ],
       ];
@@ -431,11 +457,16 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
         rows.add([
           emp.name,
           emp.department,
+          _formatDojShort(emp.joiningDate),
           emp.totalPresent,
           emp.totalAbsent,
           emp.totalHalfDay,
           emp.totalLeave,
           emp.totalLate,
+          emp.monthWorkingDays,
+          emp.payableDays,
+          emp.monthlySalary.toStringAsFixed(0),
+          emp.calculatedSalary.toStringAsFixed(2),
           '${emp.attendancePercentage.toStringAsFixed(1)}%',
         ]);
       }
@@ -482,12 +513,13 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
       final pdf = pw.Document();
       final headers = [
         'Name',
-        'Department',
-        'Present',
-        'Absent',
-        'Half Day',
-        'Leave',
-        'Late',
+        'Dept',
+        'DOJ',
+        'P',
+        'A',
+        'L',
+        'Payable',
+        'EOM Salary',
         '%',
       ];
       final dataRows = <List<String>>[];
@@ -497,11 +529,12 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
         dataRows.add([
           emp.name,
           emp.department,
-          emp.totalPresent.toString(),
+          _formatDojShort(emp.joiningDate),
+          _formatPayDays(emp.totalPresent),
           emp.totalAbsent.toString(),
-          emp.totalHalfDay.toString(),
           emp.totalLeave.toString(),
-          emp.totalLate.toString(),
+          '${_formatPayDays(emp.payableDays)}/${emp.monthWorkingDays}d',
+          _formatCurrency(emp.calculatedSalary),
           '${emp.attendancePercentage.toStringAsFixed(0)}%',
         ]);
       }
@@ -616,6 +649,10 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
       case 'O':
         bg = kPurple;
         label = 'Overtime';
+        break;
+      case 'DOJ':
+        bg = const Color(0xFF6366F1);
+        label = 'DOJ / Pre-Join';
         break;
       default:
         bg = kTextMuted;
@@ -773,12 +810,39 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '$dept  ·  $_monthYearDocId',
+                                  empSheet != null
+                                      ? '$dept  ·  $_monthYearDocId  ·  DOJ: ${_formatDojShort(empSheet.joiningDate)}'
+                                      : '$dept  ·  $_monthYearDocId',
                                   style: TextStyle(
                                     color: kTextMuted,
                                     fontSize: 12,
                                   ),
                                 ),
+                                if (empSheet != null && empSheet.monthlySalary > 0) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        'Monthly: ${_formatCurrency(empSheet.monthlySalary)}',
+                                        style: TextStyle(fontSize: 11.5, color: kTextMuted, fontWeight: FontWeight.w500),
+                                      ),
+                                      Text(
+                                        'Working Days: ${_formatPayDays(empSheet.payableDays)} / ${empSheet.monthWorkingDays}',
+                                        style: TextStyle(fontSize: 11.5, color: kAccent, fontWeight: FontWeight.w600),
+                                      ),
+                                      Text(
+                                        'Daily Rate: ${_formatCurrency(empSheet.dailyRate)}',
+                                        style: TextStyle(fontSize: 11.5, color: kTextMuted, fontWeight: FontWeight.w500),
+                                      ),
+                                      Text(
+                                        'Payable EOM Salary: ${_formatCurrency(empSheet.calculatedSalary)}',
+                                        style: TextStyle(fontSize: 11.5, color: kSuccess, fontWeight: FontWeight.bold),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1711,7 +1775,9 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                           minWidth: 200.0 +
                               130.0 +
                               (daysInMonth * 34.0) +
-                              (4 * 44.0),
+                              (4 * 44.0) +
+                              74.0 +
+                              96.0,
                           columns: [
                             const DataColumn2(
                               fixedWidth: 200,
@@ -1837,6 +1903,30 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                               ),
                               tooltip: 'Attendance Percentage',
                             ),
+                            const DataColumn2(
+                              fixedWidth: 74,
+                              headingRowAlignment: MainAxisAlignment.center,
+                              label: Text(
+                                'Payable',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF6366F1),
+                                ),
+                              ),
+                              tooltip: 'Payable Days / Full Month Working Days',
+                            ),
+                            const DataColumn2(
+                              fixedWidth: 96,
+                              headingRowAlignment: MainAxisAlignment.center,
+                              label: Text(
+                                'EOM Salary',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                              tooltip: 'Method A Working-Day Prorated Salary',
+                            ),
                           ],
                           rows: sheetEmployees.map((emp) {
                             final present = emp.totalPresent % 1 == 0
@@ -1879,15 +1969,32 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                             ),
                                           ),
                                           const SizedBox(width: 8),
-                                          Flexible(
-                                            child: Text(
-                                              emp.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 13,
-                                                color: AppColors.primary,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
+                                          Expanded(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  emp.name,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 13,
+                                                    color: AppColors.primary,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                if (emp.joiningDate != null && emp.joiningDate!.isNotEmpty)
+                                                  Text(
+                                                    'DOJ: ${_formatDojShort(emp.joiningDate)}',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w500,
+                                                      color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                                    ),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                              ],
                                             ),
                                           ),
                                         ],
@@ -2022,6 +2129,41 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                           color: isGood
                                               ? AppColors.success
                                               : AppColors.error,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Center(
+                                    child: Text(
+                                      emp.monthWorkingDays > 0
+                                          ? '${_formatPayDays(emp.payableDays)}/${emp.monthWorkingDays}d'
+                                          : '--',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF6366F1),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Center(
+                                    child: Tooltip(
+                                      message: emp.monthlySalary > 0
+                                          ? 'Monthly: ${_formatCurrency(emp.monthlySalary)} · Rate: ${_formatCurrency(emp.dailyRate)}/day'
+                                          : 'Monthly salary not configured',
+                                      child: Text(
+                                        emp.monthlySalary > 0
+                                            ? _formatCurrency(emp.calculatedSalary)
+                                            : '--',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: emp.monthlySalary > 0
+                                              ? AppColors.success
+                                              : (isDark ? Colors.white38 : const Color(0xFF94A3B8)),
                                         ),
                                       ),
                                     ),
@@ -2695,6 +2837,14 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
           width: 0.8,
         );
         break;
+      case 'DOJ':
+        bg = const Color(0xFF6366F1).withValues(alpha: 0.14);
+        text = const Color(0xFF6366F1);
+        border = Border.all(
+          color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+          width: 0.8,
+        );
+        break;
       default:
         // Elegant structured placeholder card for upcoming / blank dates
         bg = isDark
@@ -2728,9 +2878,13 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
         child: Center(
           child: Text(
             displayLabel,
+            maxLines: 1,
+            softWrap: false,
             style: TextStyle(
               color: text,
-              fontSize: (displayLabel.length > 1) ? 9 : 10,
+              fontSize: displayLabel.length >= 3
+                  ? 8
+                  : (displayLabel.length > 1 ? 9 : 10),
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -2844,6 +2998,17 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                     ),
                   ),
                 ),
+              if (details['note'] != null && details['note']!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    details['note']!,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2908,6 +3073,8 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
           _legendItem('H', 'Holiday', const Color(0xFF6B7280), isDark),
           _legendDivider(dividerColor),
           _legendItem('O', 'Overtime', const Color(0xFF8B5CF6), isDark),
+          _legendDivider(dividerColor),
+          _legendItem('DOJ', 'Joined / Pre-DOJ', const Color(0xFF6366F1), isDark),
         ],
       ),
     );

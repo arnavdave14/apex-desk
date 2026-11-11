@@ -7,6 +7,7 @@ import '../models/attendance_model.dart';
 import '../models/attendance_analytics_model.dart';
 import '../models/monthly_sheet_model.dart';
 import 'api_config.dart';
+import 'api_client.dart';
 import 'auth_service.dart';
 
 class AttendanceService {
@@ -713,5 +714,27 @@ class AttendanceService {
   }
   Stream<List<AttendanceRecord>> watchAttendanceHistory(String userId, {int limit = 30}) async* {
     yield await getMyAttendance();
+  }
+
+  Future<EmployeeSalarySummaryResponse?> getEmployeeSalarySummary({
+    int months = 6,
+  }) async {
+    try {
+      final token = await ApiClient.instance.getToken();
+      if (token == null) return null;
+      final response = await ApiClient.instance.get(
+        '/attendance/salary-summary',
+        queryParams: {'months': months},
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (data['success'] == true) {
+          return EmployeeSalarySummaryResponse.fromJson(data);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching salary summary: $e');
+    }
+    return null;
   }
 }

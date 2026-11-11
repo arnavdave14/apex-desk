@@ -1,49 +1,28 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ledger_models.dart';
-import 'api_config.dart';
-import 'auth_service.dart';
+import 'api_client.dart';
 
 class PaymentLedgerService {
   static final PaymentLedgerService instance = PaymentLedgerService._internal();
   PaymentLedgerService._internal();
   factory PaymentLedgerService() => instance;
 
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
-  }
-
-  Map<String, String> _headers(String token) => {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      };
+  final ApiClient _api = ApiClient.instance;
 
   /// Fetch overall financial metrics for the business khata
   Future<FinanceSummary> fetchFinanceSummary() async {
     try {
-      final token = await _getToken();
-      if (token == null) return FinanceSummary.empty();
-
-      final uri = Uri.parse('${ApiConfig.baseUrl}/api/ledger/summary');
-      final response = await http.get(uri, headers: _headers(token));
-      ApiConfig.checkRevokedSession(response);
-
+      if (await _api.getToken() == null) return FinanceSummary.empty();
+      final response = await _api.get('/api/ledger/summary');
       if (response.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        return FinanceSummary.fromMap(data);
-      } else {
-        debugPrint(
-            'fetchFinanceSummary error: ${response.statusCode} -> ${response.body}');
+        return FinanceSummary.fromMap(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
       }
+      debugPrint(
+        'fetchFinanceSummary error: ${response.statusCode} -> ${response.body}',
+      );
     } catch (e) {
       debugPrint('fetchFinanceSummary exception: $e');
     }
@@ -53,30 +32,21 @@ class PaymentLedgerService {
   /// Fetch parties (filtered by customer/supplier or search)
   Future<List<Party>> fetchParties({String? partyType, String? search}) async {
     try {
-      final token = await _getToken();
-      if (token == null) return [];
-
-      final queryParams = <String, String>{};
-      if (partyType != null && partyType.isNotEmpty) {
-        queryParams['party_type'] = partyType;
-      }
-      if (search != null && search.isNotEmpty) {
-        queryParams['search'] = search;
-      }
-
-      final uri = Uri.parse('${ApiConfig.baseUrl}/api/ledger/parties').replace(
-          queryParameters: queryParams.isNotEmpty ? queryParams : null);
-
-      final response = await http.get(uri, headers: _headers(token));
-      ApiConfig.checkRevokedSession(response);
-
+      if (await _api.getToken() == null) return [];
+      final response = await _api.get(
+        '/api/ledger/parties',
+        queryParams: {
+          if (partyType != null && partyType.isNotEmpty) 'party_type': partyType,
+          if (search != null && search.isNotEmpty) 'search': search,
+        },
+      );
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((json) => Party.fromMap(json)).toList();
-      } else {
-        debugPrint(
-            'fetchParties error: ${response.statusCode} -> ${response.body}');
       }
+      debugPrint(
+        'fetchParties error: ${response.statusCode} -> ${response.body}',
+      );
     } catch (e) {
       debugPrint('fetchParties exception: $e');
     }
@@ -93,30 +63,24 @@ class PaymentLedgerService {
     int? projectId,
   }) async {
     try {
-      final token = await _getToken();
-      if (token == null) return null;
-
-      final uri = Uri.parse('${ApiConfig.baseUrl}/api/ledger/parties');
-      final body = jsonEncode({
-        'name': name,
-        'phone': phone,
-        'company_name': companyName,
-        'email': email,
-        'party_type': partyType,
-        'project_id': projectId,
-      });
-
-      final response =
-          await http.post(uri, headers: _headers(token), body: body);
-      ApiConfig.checkRevokedSession(response);
-
+      if (await _api.getToken() == null) return null;
+      final response = await _api.post(
+        '/api/ledger/parties',
+        body: {
+          'name': name,
+          'phone': phone,
+          'company_name': companyName,
+          'email': email,
+          'party_type': partyType,
+          'project_id': projectId,
+        },
+      );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        return Party.fromMap(data);
-      } else {
-        final err = jsonDecode(response.body);
-        throw Exception(err['detail'] ?? 'Failed to create party');
+        return Party.fromMap(jsonDecode(response.body) as Map<String, dynamic>);
       }
+      throw Exception(
+        ApiClient.extractError(response, fallback: 'Failed to create party'),
+      );
     } catch (e) {
       debugPrint('createParty exception: $e');
       rethrow;
@@ -126,21 +90,12 @@ class PaymentLedgerService {
   /// Auto-sync parties from existing projects
   Future<Map<String, dynamic>> syncPartiesFromProjects() async {
     try {
-      final token = await _getToken();
-      if (token == null) {
+      if (await _api.getToken() == null) {
         return {'status': 'error', 'message': 'Not authenticated'};
       }
-
-      final uri = Uri.parse(
-          '${ApiConfig.baseUrl}/api/ledger/parties/sync-from-projects');
-      final response = await http.post(uri, headers: _headers(token));
-      ApiConfig.checkRevokedSession(response);
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      } else {
-        return {'status': 'error', 'message': response.body};
-      }
+      final response = await _api.post('/api/ledger/parties/sync-from-projects');
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'status': 'error', 'message': response.body};
     } catch (e) {
       return {'status': 'error', 'message': e.toString()};
     }
@@ -149,21 +104,15 @@ class PaymentLedgerService {
   /// Fetch transactions for a specific party
   Future<List<LedgerTransaction>> fetchTransactions(int partyId) async {
     try {
-      final token = await _getToken();
-      if (token == null) return [];
-
-      final uri = Uri.parse(
-          '${ApiConfig.baseUrl}/api/ledger/parties/$partyId/transactions');
-      final response = await http.get(uri, headers: _headers(token));
-      ApiConfig.checkRevokedSession(response);
-
+      if (await _api.getToken() == null) return [];
+      final response = await _api.get('/api/ledger/parties/$partyId/transactions');
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((json) => LedgerTransaction.fromMap(json)).toList();
-      } else {
-        debugPrint(
-            'fetchTransactions error: ${response.statusCode} -> ${response.body}');
       }
+      debugPrint(
+        'fetchTransactions error: ${response.statusCode} -> ${response.body}',
+      );
     } catch (e) {
       debugPrint('fetchTransactions exception: $e');
     }
@@ -173,7 +122,7 @@ class PaymentLedgerService {
   /// Record a payment (GOT) or an invoice (GAVE)
   Future<LedgerTransaction> createTransaction({
     required int partyId,
-    required String type, // 'GAVE' or 'GOT'
+    required String type,
     required double amount,
     String? description,
     String? attachmentUrl,
@@ -184,40 +133,31 @@ class PaymentLedgerService {
     String? referenceNo,
   }) async {
     try {
-      final token = await _getToken();
-      if (token == null) throw Exception('Not authenticated. Please log in.');
-
-      final uri = Uri.parse(
-          '${ApiConfig.baseUrl}/api/ledger/parties/$partyId/transactions');
-      final body = jsonEncode({
-        'type': type,
-        'amount': amount,
-        'description': description,
-        'attachment_url': attachmentUrl,
-        'transaction_date': transactionDate.toIso8601String(),
-        'project_id': projectId,
-        'invoice_reference': invoiceReference,
-        'payment_mode': paymentMode,
-        'reference_no': referenceNo,
-      });
-
-      final response =
-          await http.post(uri, headers: _headers(token), body: body);
-      ApiConfig.checkRevokedSession(response);
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        return LedgerTransaction.fromMap(data);
-      } else {
-        String msg = 'Failed to record transaction';
-        try {
-          final err = jsonDecode(response.body);
-          if (err is Map && err.containsKey('detail')) {
-            msg = err['detail'].toString();
-          }
-        } catch (_) {}
-        throw Exception(msg);
+      if (await _api.getToken() == null) {
+        throw Exception('Not authenticated. Please log in.');
       }
+      final response = await _api.post(
+        '/api/ledger/parties/$partyId/transactions',
+        body: {
+          'type': type,
+          'amount': amount,
+          'description': description,
+          'attachment_url': attachmentUrl,
+          'transaction_date': transactionDate.toIso8601String(),
+          'project_id': projectId,
+          'invoice_reference': invoiceReference,
+          'payment_mode': paymentMode,
+          'reference_no': referenceNo,
+        },
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return LedgerTransaction.fromMap(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
+      }
+      throw Exception(
+        ApiClient.extractError(response, fallback: 'Failed to record transaction'),
+      );
     } catch (e) {
       debugPrint('createTransaction exception: $e');
       rethrow;
@@ -227,14 +167,8 @@ class PaymentLedgerService {
   /// Delete a transaction
   Future<bool> deleteTransaction(int transactionId) async {
     try {
-      final token = await _getToken();
-      if (token == null) return false;
-
-      final uri = Uri.parse(
-          '${ApiConfig.baseUrl}/api/ledger/transactions/$transactionId');
-      final response = await http.delete(uri, headers: _headers(token));
-      ApiConfig.checkRevokedSession(response);
-
+      if (await _api.getToken() == null) return false;
+      final response = await _api.delete('/api/ledger/transactions/$transactionId');
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('deleteTransaction error: $e');
@@ -245,32 +179,17 @@ class PaymentLedgerService {
   /// Upload receipt / proof attachment
   Future<String?> uploadReceipt(Uint8List fileBytes, String filename) async {
     try {
-      final token = await _getToken();
-      if (token == null) return null;
-
-      final uri = Uri.parse('${ApiConfig.baseUrl}/api/ledger/upload');
-      final request = http.MultipartRequest('POST', uri);
-      request.headers['Authorization'] = 'Bearer $token';
-
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'file',
-          fileBytes,
-          filename: filename,
-        ),
+      if (await _api.getToken() == null) return null;
+      final response = await _api.uploadBytes(
+        '/api/ledger/upload',
+        fileBytes,
+        filename,
       );
-
-      final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
-      ApiConfig.checkRevokedSession(response);
-
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
         return data['url'] as String?;
-      } else {
-        debugPrint(
-            'uploadReceipt failed: ${response.statusCode} -> ${response.body}');
       }
+      debugPrint('uploadReceipt failed: ${response.statusCode} -> ${response.body}');
     } catch (e) {
       debugPrint('uploadReceipt error: $e');
     }

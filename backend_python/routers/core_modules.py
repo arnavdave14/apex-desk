@@ -3,7 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 # pyrefly: ignore [missing-import]
 from sqlalchemy.orm import Session
 # pyrefly: ignore [missing-import]
-from sqlalchemy import func, or_, and_, String
+from sqlalchemy import func, or_, and_, String, case
+from collections import defaultdict
 from typing import List, Optional
 from datetime import datetime, date as datetime_date, timedelta, timezone
 import zoneinfo
@@ -14,7 +15,7 @@ import shutil
 from database import get_db
 import models
 import schemas
-from security import get_current_user, is_user_authorized_for_project, is_user_authorized_for_project_chat, is_user_project_manager_or_admin
+from security import get_current_user, require_admin, is_user_authorized_for_project, is_user_authorized_for_project_chat, is_user_project_manager_or_admin
 from ws_manager import project_ws_manager
 
 router = APIRouter(
@@ -145,19 +146,45 @@ def get_projects(
         )
 
     projects = query.order_by(models.Project.created_at.desc()).all()
+    if not projects:
+        return []
+
+    project_ids = [p.id for p in projects]
+
+    # Batch aggregate task stats & member counts in O(1) queries instead of N+1 loops
+    task_stats_rows = db.query(
+        models.Task.project_id,
+        func.count(models.Task.id),
+        func.sum(
+            case(
+                (func.lower(func.coalesce(models.Task.status, "")).in_(["done", "completed"]), 1),
+                else_=0,
+            )
+        ),
+    ).filter(models.Task.project_id.in_(project_ids)).group_by(models.Task.project_id).all()
+
+    task_stats_map = {
+        pid: (int(total or 0), int(done or 0))
+        for pid, total, done in task_stats_rows
+    }
+
+    member_count_rows = db.query(
+        models.ProjectMember.project_id,
+        func.count(models.ProjectMember.id),
+    ).filter(models.ProjectMember.project_id.in_(project_ids)).group_by(models.ProjectMember.project_id).all()
+
+    member_count_map = {pid: int(cnt or 0) for pid, cnt in member_count_rows}
 
     result = []
+    progress_dirty = False
     for p in projects:
-        tasks = db.query(models.Task).filter(models.Task.project_id == p.id).all()
-        total_tasks = len(tasks)
-        completed_tasks = len([t for t in tasks if (t.status or "").lower() in ["done", "completed"]])
+        total_tasks, completed_tasks = task_stats_map.get(p.id, (0, 0))
         calc_progress = round((completed_tasks / total_tasks * 100.0), 1) if total_tasks > 0 else (p.progress or 0.0)
-        member_count = db.query(models.ProjectMember).filter(models.ProjectMember.project_id == p.id).count()
+        member_count = member_count_map.get(p.id, 0)
 
         if total_tasks > 0 and p.progress != calc_progress:
             p.progress = calc_progress
-            db.commit()
-            db.refresh(p)
+            progress_dirty = True
 
         p_dict = schemas.ProjectResponse.model_validate(p).model_dump()
         p_dict["member_count"] = member_count
@@ -167,6 +194,10 @@ def get_projects(
         if not is_admin and (p.manager_id != (current_user.employee_id or "")):
             p_dict["budget"] = 0.0
         result.append(schemas.ProjectResponse(**p_dict))
+
+    if progress_dirty:
+        db.commit()
+
     return result
 
 @router.get("/projects/{id}", response_model=schemas.ProjectDetailResponse)
@@ -918,8 +949,16 @@ def get_inquiries(
     inquiries = query.order_by(models.Inquiry.created_at.desc()).all()
     
     if is_admin:
-        for inq in inquiries:
-            inq.contacts = db.query(models.LeadContact).filter(models.LeadContact.lead_id == inq.id).order_by(models.LeadContact.created_at.asc()).all()
+        if inquiries:
+            lead_ids = [inq.id for inq in inquiries]
+            all_contacts = db.query(models.LeadContact).filter(
+                models.LeadContact.lead_id.in_(lead_ids)
+            ).order_by(models.LeadContact.created_at.asc()).all()
+            contacts_by_lead = defaultdict(list)
+            for contact in all_contacts:
+                contacts_by_lead[contact.lead_id].append(contact)
+            for inq in inquiries:
+                inq.contacts = contacts_by_lead.get(inq.id, [])
         return [schemas.InquiryResponse.model_validate(inq) for inq in inquiries]
     else:
         # Return sanitized employee response
@@ -2659,28 +2698,46 @@ def global_search(
     ]
 
     # 3. Projects
-    proj_q = db.query(models.Project).filter(
+    proj_query = db.query(models.Project).filter(
         or_(
-            models.Project.title.ilike(term),
+            models.Project.name.ilike(term),
             models.Project.description.ilike(term),
-            models.Project.project_code.ilike(term),
+            models.Project.company_name.ilike(term),
             models.Project.client_name.ilike(term)
         )
-    ).limit(8).all()
+    )
+    if not is_admin:
+        member_proj_ids = [
+            pm.project_id
+            for pm in db.query(models.ProjectMember.project_id).filter(
+                or_(
+                    models.ProjectMember.user_id == current_user.id,
+                    models.ProjectMember.employee_id == emp_id
+                )
+            ).all()
+        ]
+        proj_query = proj_query.filter(
+            or_(
+                models.Project.manager_id == emp_id,
+                models.Project.id.in_(member_proj_ids) if member_proj_ids else False
+            )
+        )
+    proj_q = proj_query.limit(8).all()
     projects_res = [
         {
             "id": str(p.id),
-            "title": p.title,
+            "title": p.name,
+            "name": p.name,
             "description": p.description or "",
-            "project_code": p.project_code or "",
+            "company_name": p.company_name or "",
             "status": p.status or "In Progress",
             "client_name": p.client_name or "",
         }
         for p in proj_q
     ]
 
-    # 4. Documents & Files (Reusing existing searchable document data: title, filename, OCR text, extracted data)
-    doc_q = db.query(models.ProjectDocument).filter(
+    # 4. Documents & Files (respect project RBAC for non-admin users)
+    doc_query = db.query(models.ProjectDocument).filter(
         or_(
             models.ProjectDocument.title.ilike(term),
             models.ProjectDocument.original_filename.ilike(term),
@@ -2689,7 +2746,22 @@ def global_search(
             models.ProjectDocument.raw_ocr_text.ilike(term),
             func.cast(models.ProjectDocument.extracted_data, String).ilike(term)
         )
-    ).limit(8).all()
+    )
+    if not is_admin:
+        doc_query = doc_query.filter(
+            or_(
+                models.ProjectDocument.uploaded_by_id == current_user.id,
+                models.ProjectDocument.project_id.in_(
+                    db.query(models.ProjectMember.project_id).filter(
+                        or_(
+                            models.ProjectMember.user_id == current_user.id,
+                            models.ProjectMember.employee_id == emp_id
+                        )
+                    )
+                )
+            )
+        )
+    doc_q = doc_query.limit(8).all()
 
     docs_res = []
     for d in doc_q:
@@ -2821,6 +2893,43 @@ def global_search(
         "payments": payments_res,
         "notifications": notifs_res,
     }
+
+
+# ---------------------------------------------------------
+# APP SETTINGS (POSTGRESQL KEY-VALUE PERSISTENCE)
+# ---------------------------------------------------------
+@router.get("/app-settings/{key}")
+def get_app_setting(
+    key: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    setting = db.query(models.AppSetting).filter(models.AppSetting.key == key).first()
+    if not setting:
+        return {"key": key, "value": None}
+    return {"key": setting.key, "value": setting.value, "updated_at": setting.updated_at}
+
+
+@router.put("/app-settings/{key}")
+def upsert_app_setting(
+    key: str,
+    payload: schemas.AppSettingBase,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(require_admin)
+):
+    clean_key = (key or "").strip()
+    if not clean_key:
+        raise HTTPException(status_code=400, detail="Setting key cannot be empty.")
+
+    setting = db.query(models.AppSetting).filter(models.AppSetting.key == clean_key).first()
+    if not setting:
+        setting = models.AppSetting(key=clean_key, value=payload.value)
+        db.add(setting)
+    else:
+        setting.value = payload.value
+    db.commit()
+    db.refresh(setting)
+    return {"key": setting.key, "value": setting.value, "updated_at": setting.updated_at}
 
 
 

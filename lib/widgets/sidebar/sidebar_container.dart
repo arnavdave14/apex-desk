@@ -103,7 +103,8 @@ class SidebarContainer extends ConsumerWidget {
               SidebarNavigationItem(title: 'Reports', route: '/admin/reports', icon: LucideIcons.barChart2),
               SidebarNavigationItem(title: 'Notifications', route: '/admin/notifications', icon: LucideIcons.bell, badgeCount: unreadCount),
               SidebarNavigationItem(title: 'Settings', route: '/admin/settings', icon: LucideIcons.settings),
-              SidebarNavigationItem(title: 'Documents', route: '/admin/documents', icon: LucideIcons.fileStack),
+              // Document Section intentionally hidden from sidebar (kept intact, not deleted)
+              // SidebarNavigationItem(title: 'Documents', route: '/admin/documents', icon: LucideIcons.fileStack),
             ];
 
             final currentItems = items ?? adminNavItems;

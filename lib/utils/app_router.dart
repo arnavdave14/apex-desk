@@ -44,16 +44,22 @@ import '../screens/admin/admin_documents_screen.dart';
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
 );
-final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>(
-  debugLabel: 'shell',
-);
+final GlobalKey<NavigatorState> adminShellNavigatorKey =
+    GlobalKey<NavigatorState>(debugLabel: 'adminShell');
+final GlobalKey<NavigatorState> employeeShellNavigatorKey =
+    GlobalKey<NavigatorState>(debugLabel: 'employeeShell');
 
 const bool kDocumentsOnlyMode = bool.fromEnvironment('DOCUMENTS_ONLY', defaultValue: false);
 
+final initialRouteProvider = Provider<String>(
+  (ref) => kDocumentsOnlyMode ? '/admin/documents' : '/admin',
+);
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final initialRoute = ref.watch(initialRouteProvider);
   return GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: kDocumentsOnlyMode ? '/admin/documents' : '/admin',
+    initialLocation: initialRoute,
     routes: [
       GoRoute(
         path: '/',
@@ -155,16 +161,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       ShellRoute(
-        navigatorKey: shellNavigatorKey,
+        navigatorKey: adminShellNavigatorKey,
         builder: (context, state, child) {
           if (kDocumentsOnlyMode) {
             return child;
-          }
-          // Determine role based on the current location
-          final location = state.uri.toString();
-          final isAdmin = location.startsWith('/admin');
-          if (!isAdmin) {
-            return EmployeeShell(child: child);
           }
 
           final navItems = [
@@ -221,13 +221,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               iconColor: Colors.blueGrey.shade400,
             ),
             // System
-            NavigationItem(
-              title: 'Documents',
-              icon: Icons.folder_special_rounded,
-              route: '/admin/documents',
-              group: 'System',
-              iconColor: Colors.blueGrey.shade400,
-            ),
+            // Document Section intentionally hidden from navigation (kept intact, not deleted)
+            // NavigationItem(
+            //   title: 'Documents',
+            //   icon: Icons.folder_special_rounded,
+            //   route: '/admin/documents',
+            //   group: 'System',
+            //   iconColor: Colors.blueGrey.shade400,
+            // ),
             NavigationItem(
               title: 'Employees',
               icon: Icons.people_rounded,
@@ -272,15 +273,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/admin/accounting',
             name: 'adminAccounting',
             builder: (context, state) => const AdminAccountingScreen(),
-          ),
-          GoRoute(
-            path: '/employee',
-            name: 'employee',
-            builder: (context, state) => const EmployeeDashboardScreen(),
-          ),
-          GoRoute(
-            path: '/employee/dashboard',
-            builder: (context, state) => const EmployeeDashboardScreen(),
           ),
           GoRoute(
             path: '/admin/employees',
@@ -392,6 +384,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   state.uri.queryParameters['initialChatUserId'];
               return SupportScreen(initialChatUserId: initialChatUserId);
             },
+          ),
+        ],
+      ),
+      ShellRoute(
+        navigatorKey: employeeShellNavigatorKey,
+        builder: (context, state, child) => EmployeeShell(child: child),
+        routes: [
+          GoRoute(
+            path: '/employee',
+            name: 'employee',
+            builder: (context, state) => const EmployeeDashboardScreen(),
+          ),
+          GoRoute(
+            path: '/employee/dashboard',
+            builder: (context, state) => const EmployeeDashboardScreen(),
           ),
           GoRoute(
             path: '/employee/leads',

@@ -249,6 +249,7 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_name VARCHAR DEFAULT 'ApexDesk Technologies';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_short_name VARCHAR DEFAULT 'ApexDesk';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_short_name VARCHAR DEFAULT 'ApexDesk';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_tagline VARCHAR DEFAULT 'Smart Office Solution';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_tagline VARCHAR DEFAULT 'Smart Enterprise Desktop Operating System.';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS company_logo_url TEXT;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS login_image_url TEXT;"))
@@ -257,6 +258,14 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_address VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_paid_leaves DOUBLE PRECISION DEFAULT 2.0;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS carry_forward_leaves BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS auto_approve_leave_requests BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS date_format VARCHAR DEFAULT 'DD-MM-YYYY';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS primary_accent_color VARCHAR DEFAULT '0xFF4F46E5';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS app_theme_mode VARCHAR DEFAULT 'light';"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS enable_animations BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS compact_layout BOOLEAN DEFAULT FALSE;"))
 
             # Ledger & Khata payment migrations
             conn.execute(text("ALTER TABLE parties ADD COLUMN IF NOT EXISTS company_name VARCHAR;"))
@@ -459,6 +468,51 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
+    # 2. Ensure default OfficeSetting and DocumentTypes exist on a clean PostgreSQL DB
+    db_seed = SessionLocal()
+    try:
+        if db_seed.query(models.OfficeSetting).count() == 0:
+            db_seed.add(models.OfficeSetting())
+            db_seed.commit()
+            logging.info("Default OfficeSetting row initialized in PostgreSQL.")
+
+        # Backfill permanent UsedEmployeeId registry for any existing users
+        existing_users_with_id = db_seed.query(models.User).filter(
+            models.User.employee_id.isnot(None),
+            models.User.employee_id != ""
+        ).all()
+        if existing_users_with_id:
+            known_norm = {
+                row[0]
+                for row in db_seed.query(models.UsedEmployeeId.normalized_id).all()
+            }
+            added_reserve = False
+            for u in existing_users_with_id:
+                raw_eid = (u.employee_id or "").strip()
+                norm_eid = raw_eid.upper()
+                if norm_eid and norm_eid not in known_norm:
+                    db_seed.add(models.UsedEmployeeId(
+                        employee_id=raw_eid,
+                        normalized_id=norm_eid,
+                        employee_name=u.name,
+                    ))
+                    known_norm.add(norm_eid)
+                    added_reserve = True
+            if added_reserve:
+                db_seed.commit()
+                logging.info("Synchronized UsedEmployeeId permanent reservation table.")
+    except Exception as e:
+        db_seed.rollback()
+        logging.error(f"Failed to seed default OfficeSetting: {e}")
+    finally:
+        db_seed.close()
+
+    try:
+        from init_document_tables import init_tables
+        init_tables()
+    except Exception as e:
+        logging.error(f"Failed to ensure default DocumentTypes: {e}")
+
     yield  # ── APPLICATION IS RUNNING ──────────────────────────────────────
     # Shutdown logic can go here if needed
 
@@ -478,10 +532,57 @@ async def favicon():
 
 # ── Register modular routers immediately after app creation ──
 from routers import attendance, core_modules, documents as doc_router, ledger
+from ws_manager import sync_ws_manager
 app.include_router(attendance.router)
 app.include_router(core_modules.router)
 app.include_router(doc_router.router, prefix="/api")
 app.include_router(ledger.router)
+
+
+def _resolve_sync_domain(path: str) -> str:
+    if path.startswith("/attendance"):
+        return "attendance"
+    if path.startswith("/core/tasks"):
+        return "tasks"
+    if path.startswith("/core/projects"):
+        return "projects"
+    if path.startswith("/core/inquiries"):
+        return "leads"
+    if path.startswith("/core/notifications"):
+        return "notifications"
+    if path.startswith("/core/holidays") or path.startswith("/core/announcements"):
+        return "dashboard"
+    if path.startswith("/core/app-settings") or path.startswith("/admin/settings"):
+        return "settings"
+    if path.startswith("/api/ledger"):
+        return "ledger"
+    if path.startswith("/api/documents"):
+        return "documents"
+    if path.startswith("/employees"):
+        return "employees"
+    if path.startswith("/admin/leave") or path.startswith("/employee/leave"):
+        return "leaves"
+    return "general"
+
+
+@app.middleware("http")
+async def realtime_sync_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and 200 <= response.status_code < 300:
+        path = request.url.path
+        if not path.startswith("/auth/"):
+            domain = _resolve_sync_domain(path)
+            try:
+                await sync_ws_manager.broadcast({
+                    "type": "sync",
+                    "domain": domain,
+                    "path": path,
+                    "method": request.method,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                })
+            except Exception as sync_err:
+                logging.debug(f"Sync broadcast skipped: {sync_err}")
+    return response
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
@@ -564,28 +665,36 @@ def _save_avatar_file(filename: str, file_bytes: bytes):
 @app.get("/uploads/{file_path:path}")
 def serve_upload_file(file_path: str):
     # Security: Project documents must NOT be accessed unauthenticated via static URLs.
-    norm_path = file_path.replace("\\", "/").strip("/").lower()
-    if norm_path.startswith("documents") or "/documents/" in f"/{norm_path}/":
+    norm_path = file_path.replace("\\", "/").strip("/")
+    lower_path = norm_path.lower()
+    if (
+        not norm_path
+        or ".." in norm_path.split("/")
+        or lower_path.startswith("documents")
+        or "/documents/" in f"/{lower_path}/"
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Direct static access to project documents is forbidden. Please use authenticated document endpoints."
+            detail="Direct static access to project documents or traversal paths is forbidden."
         )
 
     candidates = [
-        os.path.join(_UPLOADS_DIR, file_path),
-        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads", file_path),
-        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads", file_path),
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads", file_path),
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", file_path),
-        os.path.join(os.path.abspath("uploads"), file_path),
-        os.path.join("uploads", file_path),
+        _UPLOADS_DIR,
+        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads"),
+        os.path.abspath("uploads"),
     ]
-    for p in candidates:
-        if os.path.isfile(p):
-            return FileResponse(p)
+    for base in candidates:
+        real_base = os.path.realpath(base)
+        real_target = os.path.realpath(os.path.join(real_base, norm_path))
+        try:
+            if os.path.commonpath([real_base, real_target]) == real_base and os.path.isfile(real_target):
+                return FileResponse(real_target)
+        except ValueError:
+            continue
     raise HTTPException(status_code=404, detail=f"Uploaded file '{file_path}' not found.")
-
-app.mount("/uploads", StaticFiles(directory=_UPLOADS_DIR), name="uploads")
 
 # CORS middleware for Flutter Desktop / Web
 app.add_middleware(
@@ -619,7 +728,11 @@ def health_check():
 def test_db_connection(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
-        return {"success": True, "database": "connected"}
+        return {
+            "success": True,
+            "database": "connected",
+            "dialect": engine.dialect.name,
+        }
     except Exception as e:
         logging.error(f"Database connection failed: {e}")
         raise HTTPException(status_code=500, detail="Database connection failed")
@@ -676,7 +789,8 @@ def _generate_and_send_otp(db: Session, user: models.User, otp_type: str) -> Non
     db.add(new_otp)
     db.commit()
 
-    # 5. Send via Email / Simulator
+    # 5. Send via Email / Simulator & log visibly in terminal
+    print(f"\n[OTP] Email: {user.email} | Code: {plain_otp} | Type: {otp_type}\n", flush=True)
     try:
         with open(os.path.join(os.path.dirname(__file__), "latest_otp.txt"), "w") as f:
             f.write(f"Timestamp: {datetime.now()}\nEmail: {user.email}\nOTP Code: {plain_otp}\nType: {otp_type}\n")
@@ -859,8 +973,13 @@ def unified_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(
 @app.post("/auth/test-token", include_in_schema=False)
 def get_test_token(db: Session = Depends(get_db)):
     """
-    Returns a valid admin session & access token for dev/testing mode.
+    Returns a valid admin session & access token ONLY when APEXDESK_ENABLE_DEV_TOKEN=true.
     """
+    if os.getenv("APEXDESK_ENABLE_DEV_TOKEN", "false").lower() != "true":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Dev token endpoint is disabled."
+        )
     admin = db.query(models.User).filter(models.User.role == "ADMIN").first()
     if not admin:
         admin = db.query(models.User).first()
@@ -1646,6 +1765,74 @@ def signup(user: schemas.UserSignup, db: Session = Depends(get_db)):
 # 4. ADMIN PANEL: EMPLOYEE MANAGEMENT (STRICT ADMIN ONLY)
 # ---------------------------------------------------------
 
+def _check_employee_conflicts(
+    db: Session,
+    *,
+    employee_id: Optional[str] = None,
+    name: Optional[str] = None,
+    email: Optional[str] = None,
+    exclude_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Checks PostgreSQL for duplicate Employee Name, Email, or existing/previously-used Employee ID."""
+    conflicts: Dict[str, Any] = {
+        "employee_id_exists": False,
+        "employee_id_message": None,
+        "name_exists": False,
+        "name_message": None,
+        "email_exists": False,
+        "email_message": None,
+    }
+
+    if email is not None and email.strip():
+        norm_email = email.strip().lower()
+        q = db.query(models.User).filter(func.lower(func.trim(models.User.email)) == norm_email)
+        if exclude_user_id is not None:
+            q = q.filter(models.User.id != exclude_user_id)
+        if q.first():
+            conflicts["email_exists"] = True
+            conflicts["email_message"] = "An employee with this email already exists."
+
+    if name is not None and name.strip():
+        norm_name = name.strip().lower()
+        q = db.query(models.User).filter(func.lower(func.trim(models.User.name)) == norm_name)
+        if exclude_user_id is not None:
+            q = q.filter(models.User.id != exclude_user_id)
+        if q.first():
+            conflicts["name_exists"] = True
+            conflicts["name_message"] = "Employee name already exists."
+
+    if employee_id is not None and employee_id.strip():
+        norm_eid = employee_id.strip().upper()
+        q = db.query(models.User).filter(
+            func.upper(func.trim(models.User.employee_id)) == norm_eid
+        )
+        if exclude_user_id is not None:
+            q = q.filter(models.User.id != exclude_user_id)
+        active_dup = q.first()
+        reserved_dup = db.query(models.UsedEmployeeId).filter(
+            models.UsedEmployeeId.normalized_id == norm_eid
+        ).first()
+        # Allow a user's own current ID when editing without changing ID
+        is_own_reserved = False
+        if exclude_user_id is not None and not active_dup:
+            own_user = db.query(models.User).filter(models.User.id == exclude_user_id).first()
+            if own_user and (own_user.employee_id or "").strip().upper() == norm_eid:
+                is_own_reserved = True
+
+        if active_dup or (reserved_dup and not is_own_reserved):
+            conflicts["employee_id_exists"] = True
+            conflicts["employee_id_message"] = (
+                "Employee ID already exists or was previously used and cannot be reused."
+            )
+
+    conflicts["available"] = not (
+        conflicts["employee_id_exists"]
+        or conflicts["name_exists"]
+        or conflicts["email_exists"]
+    )
+    return conflicts
+
+
 @app.post("/employees", status_code=status.HTTP_201_CREATED)
 def create_employee(
     emp: schemas.EmployeeCreateRequest,
@@ -1654,25 +1841,39 @@ def create_employee(
 ):
     normalized_email = emp.email.lower().strip()
     emp_id = emp.employee_id.strip()
+    emp_name = emp.name.strip()
 
-    # Check for duplicate email
-    if db.query(models.User).filter(models.User.email == normalized_email).first():
+    conflicts = _check_employee_conflicts(
+        db,
+        employee_id=emp_id,
+        name=emp_name,
+        email=normalized_email,
+    )
+    if conflicts["name_exists"]:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"success": False, "message": "An employee with this email already exists."}
+            detail={"success": False, "field": "name", "message": conflicts["name_message"]}
         )
-
-    # Check for duplicate employee_id
-    if db.query(models.User).filter(models.User.employee_id == emp_id).first():
+    if conflicts["email_exists"]:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"success": False, "message": "An employee with this Employee ID already exists."}
+            detail={"success": False, "field": "email", "message": conflicts["email_message"]}
+        )
+    if conflicts["employee_id_exists"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"success": False, "field": "employee_id", "message": conflicts["employee_id_message"]}
         )
 
     hashed_pw = hash_password(emp.password)
+    join_date_str = None
+    if emp.joining_date and str(emp.joining_date).strip():
+        join_date_str = str(emp.joining_date).strip().split("T")[0]
+    else:
+        join_date_str = date.today().isoformat()
 
     new_employee = models.User(
-        name=emp.name.strip(),
+        name=emp_name,
         email=normalized_email,
         employee_id=emp_id,
         password_hash=hashed_pw,
@@ -1681,6 +1882,7 @@ def create_employee(
         designation=emp.designation,
         phone=emp.phone,
         salary=emp.salary or 0.0,
+        joining_date=join_date_str,
         status=emp.status or "Active",
         target_hours=emp.target_hours if emp.target_hours is not None else 8.0,
         password_status="NOT SET",  # Mandatory first-login change required
@@ -1689,6 +1891,17 @@ def create_employee(
     )
 
     db.add(new_employee)
+    db.flush()
+
+    # Permanently reserve this Employee ID so it can never be reused for a new employee
+    norm_eid = emp_id.upper()
+    if not db.query(models.UsedEmployeeId).filter(models.UsedEmployeeId.normalized_id == norm_eid).first():
+        db.add(models.UsedEmployeeId(
+            employee_id=emp_id,
+            normalized_id=norm_eid,
+            employee_name=emp_name,
+        ))
+
     db.commit()
     db.refresh(new_employee)
 
@@ -1848,6 +2061,24 @@ def get_employees(
     return res
 
 
+@app.get("/employees/check-availability")
+def check_employee_availability(
+    employee_id: Optional[str] = None,
+    name: Optional[str] = None,
+    email: Optional[str] = None,
+    exclude_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_admin),
+):
+    return _check_employee_conflicts(
+        db,
+        employee_id=employee_id,
+        name=name,
+        email=email,
+        exclude_user_id=exclude_id,
+    )
+
+
 @app.get("/employees/{id}", response_model=schemas.UserResponse)
 def get_employee(
     id: str,
@@ -1885,19 +2116,25 @@ def update_employee(
         raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
 
     if update_data.name is not None:
-        employee.name = update_data.name.strip()
+        clean_name = update_data.name.strip()
+        conflicts = _check_employee_conflicts(db, name=clean_name, exclude_user_id=id)
+        if conflicts["name_exists"]:
+            raise HTTPException(status_code=409, detail={"success": False, "field": "name", "message": conflicts["name_message"]})
+        employee.name = clean_name
     if update_data.email is not None:
         norm_email = update_data.email.lower().strip()
-        existing = db.query(models.User).filter(models.User.email == norm_email, models.User.id != id).first()
-        if existing:
-            raise HTTPException(status_code=409, detail={"success": False, "message": "Email already in use."})
+        conflicts = _check_employee_conflicts(db, email=norm_email, exclude_user_id=id)
+        if conflicts["email_exists"]:
+            raise HTTPException(status_code=409, detail={"success": False, "field": "email", "message": conflicts["email_message"]})
         employee.email = norm_email
     if update_data.employee_id is not None:
         norm_eid = update_data.employee_id.strip()
-        existing_eid = db.query(models.User).filter(models.User.employee_id == norm_eid, models.User.id != id).first()
-        if existing_eid:
-            raise HTTPException(status_code=409, detail={"success": False, "message": "Employee ID already in use."})
+        conflicts = _check_employee_conflicts(db, employee_id=norm_eid, exclude_user_id=id)
+        if conflicts["employee_id_exists"]:
+            raise HTTPException(status_code=409, detail={"success": False, "field": "employee_id", "message": conflicts["employee_id_message"]})
         employee.employee_id = norm_eid
+        if norm_eid and not db.query(models.UsedEmployeeId).filter(models.UsedEmployeeId.normalized_id == norm_eid.upper()).first():
+            db.add(models.UsedEmployeeId(employee_id=norm_eid, normalized_id=norm_eid.upper(), employee_name=employee.name))
     if update_data.department is not None:
         employee.department = update_data.department
     if update_data.designation is not None:
@@ -1906,6 +2143,8 @@ def update_employee(
         employee.phone = update_data.phone
     if update_data.salary is not None:
         employee.salary = update_data.salary
+    if update_data.joining_date is not None and str(update_data.joining_date).strip():
+        employee.joining_date = str(update_data.joining_date).strip().split("T")[0]
     if update_data.status is not None:
         employee.status = update_data.status
     if update_data.is_active is not None:
@@ -2693,6 +2932,8 @@ def update_admin_office_timings(
         setting.company_short_name = payload.company_short_name.strip()
     if payload.app_short_name is not None:
         setting.app_short_name = payload.app_short_name.strip()
+    if payload.company_tagline is not None:
+        setting.company_tagline = payload.company_tagline.strip()
     if payload.login_tagline is not None:
         setting.login_tagline = payload.login_tagline.strip()
     if payload.company_logo_url is not None:
@@ -2709,6 +2950,22 @@ def update_admin_office_timings(
         setting.gstin_tax_id = payload.gstin_tax_id.strip()
     if payload.default_currency is not None:
         setting.default_currency = payload.default_currency.strip()
+    if payload.default_paid_leaves is not None:
+        setting.default_paid_leaves = max(0.0, float(payload.default_paid_leaves))
+    if payload.carry_forward_leaves is not None:
+        setting.carry_forward_leaves = payload.carry_forward_leaves
+    if payload.auto_approve_leave_requests is not None:
+        setting.auto_approve_leave_requests = payload.auto_approve_leave_requests
+    if payload.date_format is not None:
+        setting.date_format = payload.date_format.strip()
+    if payload.primary_accent_color is not None:
+        setting.primary_accent_color = payload.primary_accent_color.strip()
+    if payload.app_theme_mode is not None:
+        setting.app_theme_mode = payload.app_theme_mode.strip()
+    if payload.enable_animations is not None:
+        setting.enable_animations = payload.enable_animations
+    if payload.compact_layout is not None:
+        setting.compact_layout = payload.compact_layout
 
     # Network Geofence Settings
     if payload.office_wifi_ssid is not None:
@@ -2835,14 +3092,14 @@ def get_employee_attendance_analytics(
     # Query approved leaves
     approved_leaves = db.query(models.LeaveRequest).filter(
         models.LeaveRequest.employee_id == effective_emp_id,
-        models.LeaveRequest.status == "APPROVED"
+        func.upper(models.LeaveRequest.status) == "APPROVED"
     ).all()
 
     leave_dates = set()
     for lr in approved_leaves:
-        if lr.start_date and lr.end_date:
-            curr_l = lr.start_date.date() if hasattr(lr.start_date, 'date') else lr.start_date
-            end_l = lr.end_date.date() if hasattr(lr.end_date, 'date') else lr.end_date
+        if lr.from_date and lr.to_date:
+            curr_l = lr.from_date.date() if hasattr(lr.from_date, 'date') else lr.from_date
+            end_l = lr.to_date.date() if hasattr(lr.to_date, 'date') else lr.to_date
             while curr_l <= end_l:
                 if curr_l.year == target_year and curr_l.month == target_month:
                     leave_dates.add(curr_l)
@@ -3484,6 +3741,35 @@ async def project_chat_websocket(
             project_ws_manager.disconnect(project_id, websocket)
     finally:
         db.close()
+
+
+@app.websocket("/ws/sync")
+async def global_sync_websocket(websocket: WebSocket):
+    """Real-time PostgreSQL mutation sync channel for connected Flutter clients."""
+    token = websocket.query_params.get("token")
+    if not token:
+        await websocket.accept()
+        await websocket.send_text('{"type":"auth_invalid"}')
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    payload = get_token_payload(token)
+    if not payload:
+        await websocket.accept()
+        await websocket.send_text('{"type":"auth_invalid"}')
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    await sync_ws_manager.connect(websocket)
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            if raw == "ping":
+                await websocket.send_text('{"type":"pong"}')
+    except WebSocketDisconnect:
+        sync_ws_manager.disconnect(websocket)
+    except Exception:
+        sync_ws_manager.disconnect(websocket)
 
 
 if __name__ == "__main__":

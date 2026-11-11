@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../providers/employees_provider.dart';
 import '../../theme/app_colors.dart';
+import '../../utils/form_validators.dart';
 import '../../utils/workspace_utils.dart';
 import '../common/custom_overlay_dropdown.dart';
+import '../premium/toast_service.dart';
 
 const List<String> _employeeDepartments = [
   'Engineering',
@@ -59,8 +64,13 @@ class _AddEditEmployeeDialogContentState
 
   late String _dept;
   late String _status;
+  late DateTime _joiningDate;
   String? _avatarId;
   bool _isSaving = false;
+  Timer? _checkDebounce;
+  String? _nameDupError;
+  String? _emailDupError;
+  String? _empIdDupError;
 
   @override
   void initState() {
@@ -68,7 +78,9 @@ class _AddEditEmployeeDialogContentState
     final e = widget.existing;
     _nameC = TextEditingController(text: e?.name ?? '');
     _emailC = TextEditingController(text: e?.email ?? '');
-    _phoneC = TextEditingController(text: e?.phone ?? '');
+    _phoneC = TextEditingController(
+      text: e != null ? FormValidators.stripCountryCode91(e.phone) : '',
+    );
     _empIdC = TextEditingController(text: e?.employeeId ?? '');
     _designationC = TextEditingController(
       text: (e?.designation != null && e!.designation.isNotEmpty)
@@ -92,11 +104,13 @@ class _AddEditEmployeeDialogContentState
     _status = (e != null && _employeeStatuses.contains(e.status))
         ? e.status
         : 'Active';
+    _joiningDate = e?.joinDate ?? DateTime.now();
     _avatarId = e?.avatarId;
   }
 
   @override
   void dispose() {
+    _checkDebounce?.cancel();
     _nameC.dispose();
     _emailC.dispose();
     _phoneC.dispose();
@@ -108,12 +122,79 @@ class _AddEditEmployeeDialogContentState
     super.dispose();
   }
 
+  void _scheduleAvailabilityCheck() {
+    _checkDebounce?.cancel();
+    _checkDebounce = Timer(const Duration(milliseconds: 300), () {
+      _runAvailabilityCheck();
+    });
+  }
+
+  Future<bool> _runAvailabilityCheck() async {
+    final isEdit = widget.existing != null;
+    final name = _nameC.text.trim();
+    final email = _emailC.text.trim();
+    final empId = isEdit ? null : _empIdC.text.trim();
+
+    if (name.isEmpty && email.isEmpty && (empId == null || empId.isEmpty)) {
+      if (mounted) {
+        setState(() {
+          _nameDupError = null;
+          _emailDupError = null;
+          _empIdDupError = null;
+        });
+      }
+      return true;
+    }
+
+    final result = await ref.read(employeeServiceProvider).checkAvailability(
+      employeeId: empId,
+      name: name,
+      email: email,
+      excludeId: widget.existing?.id,
+    );
+
+    if (!mounted) return true;
+    setState(() {
+      _nameDupError = result['name_exists'] == true
+          ? (result['name_message']?.toString() ?? 'Employee name already exists.')
+          : null;
+      _emailDupError = result['email_exists'] == true
+          ? (result['email_message']?.toString() ?? 'An employee with this email already exists.')
+          : null;
+      _empIdDupError = result['employee_id_exists'] == true
+          ? (result['employee_id_message']?.toString() ??
+              'Employee ID already exists or was previously used.')
+          : null;
+    });
+    return result['available'] != false;
+  }
+
+  Future<void> _pickJoiningDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _joiningDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _joiningDate = picked);
+    }
+  }
+
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final available = await _runAvailabilityCheck();
+    if (!available) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        _formKey.currentState!.validate();
+      }
+      return;
+    }
+    final joinDateIso = DateFormat('yyyy-MM-dd').format(_joiningDate);
 
     try {
       if (widget.existing == null) {
@@ -129,6 +210,7 @@ class _AddEditEmployeeDialogContentState
           'password': _passwordC.text,
           'phone': _phoneC.text.trim(),
           'salary': double.tryParse(_salaryC.text.replaceAll(',', '')) ?? 0.0,
+          'joining_date': joinDateIso,
           'status': _status,
           'avatar_id': _avatarId,
           'target_hours': targetH,
@@ -148,7 +230,7 @@ class _AddEditEmployeeDialogContentState
           department: _dept,
           status: _status,
           passwordStatus: existing.passwordStatus,
-          joinDate: existing.joinDate,
+          joinDate: _joiningDate,
           salary: double.tryParse(_salaryC.text.replaceAll(',', '')) ?? 0.0,
           avatarId: _avatarId,
           targetHours: targetH,
@@ -158,26 +240,22 @@ class _AddEditEmployeeDialogContentState
 
       if (mounted) {
         navigator.pop();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.existing == null
-                  ? 'Employee created successfully.'
-                  : 'Employee updated successfully.',
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.success(
+          context,
+          widget.existing == null
+              ? 'Employee added (DOJ: ${DateFormat('dd MMM yyyy').format(_joiningDate)}).'
+              : 'Employee details updated.',
+          title: widget.existing == null ? 'Employee Added' : 'Updated',
+          source: 'Employees',
         );
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          e.toString(),
+          title: 'Save Failed',
+          source: 'Employees',
         );
       }
     } finally {
@@ -279,8 +357,21 @@ class _AddEditEmployeeDialogContentState
                         controller: _nameC,
                         icon: LucideIcons.user,
                         isDark: isDark,
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        hintText: 'e.g. Aarav Sharma',
+                        inputFormatters: FormValidators.nameInputFormatters,
+                        errorText: _nameDupError,
+                        onChanged: (_) {
+                          if (_nameDupError != null) {
+                            setState(() => _nameDupError = null);
+                          }
+                          _scheduleAvailabilityCheck();
+                        },
+                        validator: (v) {
+                          final regErr = FormValidators.validateName(v);
+                          if (regErr != null) return regErr;
+                          if (_nameDupError != null) return _nameDupError;
+                          return null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -290,12 +381,20 @@ class _AddEditEmployeeDialogContentState
                         controller: _emailC,
                         icon: LucideIcons.mail,
                         isDark: isDark,
+                        hintText: 'name@company.com',
                         keyboardType: TextInputType.emailAddress,
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Required';
-                          if (!v.contains('@') || !v.contains('.')) {
-                            return 'Invalid email';
+                        inputFormatters: FormValidators.emailInputFormatters,
+                        errorText: _emailDupError,
+                        onChanged: (_) {
+                          if (_emailDupError != null) {
+                            setState(() => _emailDupError = null);
                           }
+                          _scheduleAvailabilityCheck();
+                        },
+                        validator: (v) {
+                          final regErr = FormValidators.validateEmail(v);
+                          if (regErr != null) return regErr;
+                          if (_emailDupError != null) return _emailDupError;
                           return null;
                         },
                       ),
@@ -315,8 +414,22 @@ class _AddEditEmployeeDialogContentState
                         icon: LucideIcons.idCard,
                         isDark: isDark,
                         enabled: !isEdit,
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        hintText: 'e.g. EMP001',
+                        inputFormatters:
+                            FormValidators.employeeIdInputFormatters,
+                        errorText: _empIdDupError,
+                        onChanged: (_) {
+                          if (_empIdDupError != null) {
+                            setState(() => _empIdDupError = null);
+                          }
+                          _scheduleAvailabilityCheck();
+                        },
+                        validator: (v) {
+                          final regErr = FormValidators.validateEmployeeId(v);
+                          if (regErr != null) return regErr;
+                          if (_empIdDupError != null) return _empIdDupError;
+                          return null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -328,9 +441,15 @@ class _AddEditEmployeeDialogContentState
                           icon: LucideIcons.lock,
                           isDark: isDark,
                           obscureText: true,
+                          hintText: 'Min 6 chars (no spaces)',
+                          inputFormatters: [
+                            FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                          ],
                           validator: (v) {
                             if (v == null || v.isEmpty) return 'Required';
-                            if (v.length < 6) return 'Min 6 characters';
+                            if (!RegExp(r'^\S{6,64}$').hasMatch(v)) {
+                              return 'Min 6 characters, no spaces';
+                            }
                             return null;
                           },
                         ),
@@ -342,7 +461,13 @@ class _AddEditEmployeeDialogContentState
                           controller: _phoneC,
                           icon: LucideIcons.phone,
                           isDark: isDark,
-                          keyboardType: TextInputType.phone,
+                          hintText: '10 digits (without +91)',
+                          helperText: 'Numbers only, do not write +91',
+                          keyboardType: TextInputType.number,
+                          inputFormatters:
+                              FormValidators.mobile10InputFormatters,
+                          validator: (v) =>
+                              FormValidators.validateMobile10Digits(v),
                         ),
                       ),
                   ],
@@ -360,7 +485,13 @@ class _AddEditEmployeeDialogContentState
                           controller: _phoneC,
                           icon: LucideIcons.phone,
                           isDark: isDark,
-                          keyboardType: TextInputType.phone,
+                          hintText: '10 digits (without +91)',
+                          helperText: 'Numbers only, do not write +91',
+                          keyboardType: TextInputType.number,
+                          inputFormatters:
+                              FormValidators.mobile10InputFormatters,
+                          validator: (v) =>
+                              FormValidators.validateMobile10Digits(v),
                         ),
                       )
                     else
@@ -401,8 +532,10 @@ class _AddEditEmployeeDialogContentState
                         controller: _designationC,
                         icon: LucideIcons.briefcase,
                         isDark: isDark,
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        hintText: 'e.g. Software Engineer',
+                        inputFormatters:
+                            FormValidators.designationInputFormatters,
+                        validator: FormValidators.validateDesignation,
                       ),
                     ),
                   ],
@@ -449,22 +582,91 @@ class _AddEditEmployeeDialogContentState
                         label: 'Monthly Salary (₹) *',
                         controller: _salaryC,
                         icon: LucideIcons.indianRupee,
-                        prefixText: '₹ ',
                         isDark: isDark,
-                        keyboardType: TextInputType.number,
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return 'Required';
-                          final num = double.tryParse(v.replaceAll(',', ''));
-                          if (num == null || num < 0) return 'Invalid salary';
-                          return null;
-                        },
+                        hintText: 'e.g. 25000',
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters:
+                            FormValidators.decimalNumberInputFormatters,
+                        validator: FormValidators.validateSalary,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
 
-                // ── Row 5: Daily Shift / Working Hours ───────────────
+                // ── Row 5: Date of Joining (DOJ) ───────────────────
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Date of Joining (DOJ) *',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: labelColor,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    InkWell(
+                      onTap: _pickJoiningDate,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              LucideIcons.calendarDays,
+                              size: 16,
+                              color: isDark
+                                  ? AppColors.primaryLight
+                                  : AppColors.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                DateFormat('dd MMM yyyy (EEE)')
+                                    .format(_joiningDate),
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                            Text(
+                              'Change',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.primaryLight
+                                    : AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // ── Row 6: Daily Shift / Working Hours ───────────────
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -497,13 +699,12 @@ class _AddEditEmployeeDialogContentState
                       controller: _targetHoursC,
                       icon: LucideIcons.clock,
                       isDark: isDark,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) return 'Required';
-                        final h = double.tryParse(v.trim());
-                        if (h == null || h <= 0 || h > 24) return 'Enter 1 to 24 hours';
-                        return null;
-                      },
+                      hintText: 'e.g. 8',
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters:
+                          FormValidators.decimalNumberInputFormatters,
+                      validator: FormValidators.validateShiftHours,
                     ),
                   ],
                 ),
@@ -603,7 +804,11 @@ class _AddEditEmployeeDialogContentState
     bool enabled = true,
     bool obscureText = false,
     TextInputType? keyboardType,
-    String? prefixText,
+    String? hintText,
+    String? helperText,
+    List<TextInputFormatter>? inputFormatters,
+    String? errorText,
+    ValueChanged<String>? onChanged,
     String? Function(String?)? validator,
   }) {
     final labelColor =
@@ -612,20 +817,24 @@ class _AddEditEmployeeDialogContentState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: labelColor,
+        if (label.isNotEmpty) ...[
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: labelColor,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
+          const SizedBox(height: 6),
+        ],
         TextFormField(
           controller: controller,
           enabled: enabled,
           obscureText: obscureText,
           keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
+          onChanged: onChanged,
           validator: validator,
           style: TextStyle(
             fontSize: 13.5,
@@ -633,18 +842,24 @@ class _AddEditEmployeeDialogContentState
           ),
           decoration: InputDecoration(
             isDense: true,
+            hintText: hintText,
+            hintStyle: TextStyle(
+              fontSize: 12.5,
+              color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+            ),
+            helperText: helperText,
+            helperStyle: TextStyle(
+              fontSize: 11,
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+            ),
+            errorText: errorText,
+            errorMaxLines: 2,
             filled: true,
             fillColor: isDark
                 ? (enabled
                     ? const Color(0xFF0F172A)
                     : Colors.white.withValues(alpha: 0.02))
                 : (enabled ? const Color(0xFFF8FAFC) : const Color(0xFFF1F5F9)),
-            prefixText: prefixText,
-            prefixStyle: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : const Color(0xFF334155),
-            ),
             prefixIcon: Icon(
               icon,
               size: 16,

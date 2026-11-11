@@ -4,14 +4,30 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart'
     show StateNotifier, StateNotifierProvider;
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/project_task_model.dart';
-import '../services/api_config.dart';
-import '../services/auth_service.dart';
+import '../services/api_client.dart';
 import 'profile_provider.dart';
 import 'auth_provider.dart';
 import 'impersonation_provider.dart';
+
+bool _tasksDiffer(List<ProjectTask> next, List<ProjectTask> curr) {
+  if (next.length != curr.length) return true;
+  for (int i = 0; i < next.length; i++) {
+    final a = next[i];
+    final b = curr[i];
+    if (a.id != b.id ||
+        a.title != b.title ||
+        a.status != b.status ||
+        a.priority != b.priority ||
+        a.assignedTo != b.assignedTo ||
+        a.rejectionReason != b.rejectionReason ||
+        a.githubLink != b.githubLink ||
+        a.dueDate != b.dueDate) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // ---- Project Tasks Provider ----
 final projectTasksProvider =
@@ -21,6 +37,7 @@ final projectTasksProvider =
 
 class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
   final Ref _ref;
+  final ApiClient _api = ApiClient.instance;
   Timer? _pollingTimer;
 
   ProjectTasksNotifier(Ref ref) : _ref = ref, super([]) {
@@ -30,51 +47,40 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
 
   void _startPolling() {
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _pollingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _fetchTasksFromApi(silent: true);
     });
   }
 
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
+  void _invalidateScoped(String projectId) {
+    try {
+      _ref.invalidate(projectScopedTasksProvider(projectId));
+    } catch (_) {}
   }
 
   Future<void> _fetchTasksFromApi({bool silent = false}) async {
     try {
-      final token = await _getToken();
+      final token = await _api.getToken();
       if (token == null) {
         if (!silent) state = [];
         return;
       }
 
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/tasks'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-      );
-
+      final response = await _api.get('/core/tasks');
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         if (data.isNotEmpty) {
-          final newTasks = data.map((json) => ProjectTask.fromMap(json, json['id'].toString())).toList();
-          // Only update state if data changed to avoid unnecessary rebuilds
-          if (newTasks.toString() != state.toString()) {
+          final newTasks = data
+              .map((json) => ProjectTask.fromMap(json, json['id'].toString()))
+              .toList();
+          if (_tasksDiffer(newTasks, state)) {
             state = newTasks;
           }
-        } else {
-          if (!silent || state.isNotEmpty) state = [];
+        } else if (!silent || state.isNotEmpty) {
+          state = [];
         }
-      } else {
-        if (!silent) state = [];
+      } else if (!silent) {
+        state = [];
       }
     } catch (e) {
       debugPrint("ProjectTasksNotifier API error: $e");
@@ -95,15 +101,11 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
     String status = 'Pending',
   }) async {
     try {
-      final token = await _getToken();
+      final token = await _api.getToken();
       if (token != null) {
-        final response = await http.post(
-          Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/tasks'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
+        final response = await _api.post(
+          '/core/projects/$projectId/tasks',
+          body: {
             'title': title,
             'description': description,
             'status': status,
@@ -112,15 +114,13 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
             'assigned_to': assignedTo,
             'assigned_employee_name': assignedEmployeeName,
             'due_date': dueDate.toIso8601String(),
-          }),
+          },
         );
         if (response.statusCode == 201) {
           final data = jsonDecode(response.body);
           final newTask = ProjectTask.fromMap(data, data['id'].toString());
           state = [newTask, ...state];
-          try {
-            _ref.invalidate(projectScopedTasksProvider(projectId));
-          } catch (_) {}
+          _invalidateScoped(projectId);
           return;
         }
       }
@@ -128,9 +128,8 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
       debugPrint("Error adding task to API: $e");
     }
 
-    final newId = "task_${DateTime.now().millisecondsSinceEpoch}";
     final newTask = ProjectTask(
-      id: newId,
+      id: "task_${DateTime.now().millisecondsSinceEpoch}",
       projectId: projectId,
       title: title,
       description: description,
@@ -142,38 +141,42 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
       dueDate: dueDate,
     );
     state = [newTask, ...state];
-    try {
-      _ref.invalidate(projectScopedTasksProvider(projectId));
-    } catch (_) {}
+    _invalidateScoped(projectId);
   }
 
-  Future<void> updateTaskStatus(String taskId, String newStatus) async {
-    final prev = state.where((t) => t.id == taskId).firstOrNull;
-    state = state
-        .map((t) => t.id == taskId ? t.copyWith(status: newStatus) : t)
-        .toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
-
+  Future<void> _patchRemoteTask(
+    String taskId,
+    Map<String, dynamic> body,
+    String label,
+  ) async {
     try {
-      final token = await _getToken();
+      final token = await _api.getToken();
       if (token != null) {
-        await http.patch(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'status': newStatus}),
-        );
+        await _api.patch('/core/tasks/$taskId', body: body);
       }
     } catch (e) {
-      debugPrint("Error updating task status via API: $e");
+      debugPrint("Error $label: $e");
     }
   }
+
+  Future<void> _mutateTask(
+    String taskId,
+    ProjectTask Function(ProjectTask) transform,
+    Map<String, dynamic> body,
+    String label,
+  ) async {
+    final prev = state.where((t) => t.id == taskId).firstOrNull;
+    state = state.map((t) => t.id == taskId ? transform(t) : t).toList();
+    if (prev != null) _invalidateScoped(prev.projectId);
+    await _patchRemoteTask(taskId, body, label);
+  }
+
+  Future<void> updateTaskStatus(String taskId, String newStatus) => _mutateTask(
+        taskId,
+        (t) => t.copyWith(status: newStatus),
+        {'status': newStatus},
+        'updating task status via API',
+      );
 
   Future<void> updateTask({
     required String taskId,
@@ -183,170 +186,65 @@ class ProjectTasksNotifier extends StateNotifier<List<ProjectTask>> {
     String? assignedEmployeeName,
     DateTime? dueDate,
     String? status,
-  }) async {
-    final prev = state.where((t) => t.id == taskId).firstOrNull;
-    state = state.map((t) {
-      if (t.id != taskId) return t;
-      return t.copyWith(
+  }) {
+    final body = <String, dynamic>{
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (assignedTo != null) 'assigned_to': assignedTo,
+      if (assignedEmployeeName != null) 'assigned_employee_name': assignedEmployeeName,
+      if (dueDate != null) 'due_date': dueDate.toIso8601String(),
+      if (status != null) 'status': status,
+    };
+    return _mutateTask(
+      taskId,
+      (t) => t.copyWith(
         title: title ?? t.title,
         description: description ?? t.description,
         assignedTo: assignedTo ?? t.assignedTo,
         assignedEmployeeName: assignedEmployeeName ?? t.assignedEmployeeName,
         dueDate: dueDate ?? t.dueDate,
         status: status ?? t.status,
+      ),
+      body,
+      'updating task via API',
+    );
+  }
+
+  Future<void> submitForReview(String taskId, String notes) => _mutateTask(
+        taskId,
+        (t) => t.copyWith(githubLink: notes, status: 'Review'),
+        {'status': 'Review', 'github_link': notes},
+        'submitting task for review',
       );
-    }).toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
 
-    try {
-      final token = await _getToken();
-      if (token != null) {
-        final body = <String, dynamic>{};
-        if (title != null) body['title'] = title;
-        if (description != null) body['description'] = description;
-        if (assignedTo != null) body['assigned_to'] = assignedTo;
-        if (assignedEmployeeName != null) body['assigned_employee_name'] = assignedEmployeeName;
-        if (dueDate != null) body['due_date'] = dueDate.toIso8601String();
-        if (status != null) body['status'] = status;
+  Future<void> approveTask(String taskId) => updateTaskStatus(taskId, 'Done');
 
-        await http.patch(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode(body),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error updating task via API: $e");
-    }
-  }
+  Future<void> rejectTask(String taskId, String reason) => _mutateTask(
+        taskId,
+        (t) => t.copyWith(status: 'Rejected', rejectionReason: reason),
+        {'status': 'Rejected', 'rejection_reason': reason},
+        'rejecting task',
+      );
 
-  Future<void> submitForReview(String taskId, String notes) async {
-    final prev = state.where((t) => t.id == taskId).firstOrNull;
-    state = state
-        .map(
-          (t) => t.id == taskId
-              ? t.copyWith(githubLink: notes, status: 'Review')
-              : t,
-        )
-        .toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
+  Future<void> sendToRework(String taskId, String reason) => _mutateTask(
+        taskId,
+        (t) => t.copyWith(status: 'Rework', rejectionReason: reason),
+        {'status': 'Rework', 'rejection_reason': reason},
+        'sending task for rework',
+      );
 
-    try {
-      final token = await _getToken();
-      if (token != null) {
-        await http.patch(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'status': 'Review', 'github_link': notes}),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error submitting task for review: $e");
-    }
-  }
-
-  Future<void> approveTask(String taskId) async {
-    await updateTaskStatus(taskId, 'Done');
-  }
-
-  Future<void> rejectTask(String taskId, String reason) async {
-    final prev = state.where((t) => t.id == taskId).firstOrNull;
-    state = state
-        .map(
-          (t) => t.id == taskId
-              ? t.copyWith(status: 'Rejected', rejectionReason: reason)
-              : t,
-        )
-        .toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
-
-    try {
-      final token = await _getToken();
-      if (token != null) {
-        await http.patch(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'status': 'Rejected', 'rejection_reason': reason}),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error rejecting task: $e");
-    }
-  }
-
-  Future<void> sendToRework(String taskId, String reason) async {
-    final prev = state.where((t) => t.id == taskId).firstOrNull;
-    state = state
-        .map(
-          (t) => t.id == taskId
-              ? t.copyWith(status: 'Rework', rejectionReason: reason)
-              : t,
-        )
-        .toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
-
-    try {
-      final token = await _getToken();
-      if (token != null) {
-        await http.patch(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'status': 'Rework', 'rejection_reason': reason}),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error sending task for rework: $e");
-    }
-  }
-
-  Future<void> reworkTask(String taskId) async {
-    await updateTaskStatus(taskId, 'In Progress');
-  }
+  Future<void> reworkTask(String taskId) =>
+      updateTaskStatus(taskId, 'In Progress');
 
   Future<void> deleteTask(String taskId) async {
     final prev = state.where((t) => t.id == taskId).firstOrNull;
     state = state.where((t) => t.id != taskId).toList();
-    if (prev != null) {
-      try {
-        _ref.invalidate(projectScopedTasksProvider(prev.projectId));
-      } catch (_) {}
-    }
+    if (prev != null) _invalidateScoped(prev.projectId);
 
     try {
-      final token = await _getToken();
+      final token = await _api.getToken();
       if (token != null) {
-        await http.delete(
-          Uri.parse('${ApiConfig.baseUrl}/core/tasks/$taskId'),
-          headers: {'Authorization': 'Bearer $token'},
-        );
+        await _api.delete('/core/tasks/$taskId');
       }
     } catch (e) {
       debugPrint("Error deleting task from API: $e");
@@ -388,20 +286,15 @@ final tasksForEmployeeInProjectProvider =
               ? currentUser!.employeeId!.trim().toLowerCase()
               : userProfile.employeeId.trim().toLowerCase());
 
-      final matched = projectTasks.where((t) {
+      return projectTasks.where((t) {
         final assignedTo = t.assignedTo.trim().toLowerCase();
         final assignedEmpName = t.assignedEmployeeName?.trim().toLowerCase() ?? '';
 
-        // Match by employeeId if available
         if (empId.isNotEmpty && (assignedTo == empId || assignedEmpName == empId)) {
           return true;
         }
-
-        // Match by employeeName
         if (empName.isNotEmpty) {
-          if (assignedTo == empName || assignedEmpName == empName) {
-            return true;
-          }
+          if (assignedTo == empName || assignedEmpName == empName) return true;
           if (assignedEmpName.isNotEmpty &&
               (assignedEmpName.contains(empName) || empName.contains(assignedEmpName))) {
             return true;
@@ -413,15 +306,9 @@ final tasksForEmployeeInProjectProvider =
         }
         return false;
       }).toList();
-
-      return matched;
     });
 
 // ---- Project-Scoped All Tasks Provider ----
-// Fetches ALL authorized tasks for a specific project via GET /core/projects/{id}/tasks.
-// Unlike projectTasksProvider (which uses /core/tasks and is pre-filtered by employee role),
-// this uses the project-scoped endpoint that returns all tasks visible to the authorized user
-// (any project member, manager, or admin). Used for the "All Tasks" view in Task Distribution.
 final projectScopedTasksProvider =
     StateNotifierProvider.family<ProjectScopedTasksNotifier, List<ProjectTask>, String>(
   (ref, projectId) => ProjectScopedTasksNotifier(projectId),
@@ -429,6 +316,7 @@ final projectScopedTasksProvider =
 
 class ProjectScopedTasksNotifier extends StateNotifier<List<ProjectTask>> {
   final String projectId;
+  final ApiClient _api = ApiClient.instance;
   Timer? _pollingTimer;
 
   ProjectScopedTasksNotifier(this.projectId) : super([]) {
@@ -438,52 +326,30 @@ class ProjectScopedTasksNotifier extends StateNotifier<List<ProjectTask>> {
 
   void _startPolling() {
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _pollingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _fetchFromApi(silent: true);
     });
   }
 
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
-  }
-
   Future<void> _fetchFromApi({bool silent = false}) async {
     try {
-      final token = await _getToken();
+      final token = await _api.getToken();
       if (token == null) {
         if (!silent) state = [];
         return;
       }
 
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/core/projects/$projectId/tasks'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-      );
-
+      final response = await _api.get('/core/projects/$projectId/tasks');
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         final newTasks = data
             .map((json) => ProjectTask.fromMap(json, json['id'].toString()))
             .toList();
-        // Only update state if data changed to avoid unnecessary rebuilds
-        if (newTasks.toString() != state.toString()) {
+        if (_tasksDiffer(newTasks, state)) {
           state = newTasks;
         }
-      } else if (response.statusCode == 403 || response.statusCode == 404) {
-        // Not authorized for this project or not found — return empty, don't error
-        if (!silent) state = [];
-      } else {
-        if (!silent) state = [];
+      } else if (!silent) {
+        state = [];
       }
     } catch (e) {
       debugPrint('ProjectScopedTasksNotifier[$projectId] API error: $e');

@@ -1,130 +1,66 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/leave_request_model.dart';
-import 'api_config.dart';
-
-import 'auth_service.dart';
+import 'api_client.dart';
 
 class LeaveService {
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
-  }
+  final ApiClient _api = ApiClient.instance;
 
   Future<List<LeaveRequestModel>> getAdminLeaveRequests() async {
     try {
-      final token = await _getToken();
-      final uri = Uri.parse('${ApiConfig.baseUrl}/admin/leave-requests');
-
-      final response = await http.get(
-        uri,
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 4));
-
+      final token = await _api.getToken();
+      if (token == null) return [];
+      final response = await _api.get(
+        '/admin/leave-requests',
+        timeout: const Duration(seconds: 4),
+      );
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((json) => LeaveRequestModel.fromJson(json)).toList();
       }
     } catch (_) {}
-
     return [];
   }
 
   Future<LeaveRequestModel> getLeaveRequestDetail(int id) async {
-    final token = await _getToken();
-    final response = await http.get(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-requests/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    );
-
+    final response = await _api.get('/admin/leave-requests/$id');
     if (response.statusCode == 200) {
       return LeaveRequestModel.fromJson(jsonDecode(response.body));
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to load leave request detail: ${response.body}');
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to load leave request detail'));
   }
 
   Future<LeaveRequestModel> approveLeaveRequest(int id) async {
-    final token = await _getToken();
-    final response = await http.put(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-requests/$id/approve'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    );
-
+    final response = await _api.put('/admin/leave-requests/$id/approve');
     if (response.statusCode == 200) {
       return LeaveRequestModel.fromJson(jsonDecode(response.body));
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to approve leave request: ${response.body}');
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to approve leave request'));
   }
 
   Future<LeaveRequestModel> rejectLeaveRequest(int id, {String? rejectionReason}) async {
-    final token = await _getToken();
-    final response = await http.put(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-requests/$id/reject'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
-        'rejection_reason': rejectionReason,
-      }),
+    final response = await _api.put(
+      '/admin/leave-requests/$id/reject',
+      body: {'rejection_reason': rejectionReason},
     );
-
     if (response.statusCode == 200) {
       return LeaveRequestModel.fromJson(jsonDecode(response.body));
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception('Failed to reject leave request: ${response.body}');
     }
-  }
-
-  String _parseError(http.Response response, String fallback) {
-    ApiConfig.checkRevokedSession(response);
-    try {
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded.containsKey('detail')) {
-        return decoded['detail'].toString();
-      }
-    } catch (_) {}
-    return '$fallback (${response.statusCode}): ${response.body}';
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to reject leave request'));
   }
 
   Future<List<LeaveRequestModel>> getEmployeeLeaveRequests() async {
-    final token = await _getToken();
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/employee/leave-requests'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 8));
-
+      final token = await _api.getToken();
+      if (token == null) return [];
+      final response = await _api.get(
+        '/employee/leave-requests',
+        timeout: const Duration(seconds: 8),
+      );
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((json) => LeaveRequestModel.fromJson(json)).toList();
-      } else {
-        throw Exception(_parseError(response, 'Failed to load employee leave requests'));
       }
+      throw Exception(ApiClient.extractError(response, fallback: 'Failed to load employee leave requests'));
     } catch (e) {
       if (e.toString().contains('Failed to load') || e.toString().contains('revoked')) {
         rethrow;
@@ -134,90 +70,69 @@ class LeaveService {
   }
 
   Future<LeaveRequestModel> createEmployeeLeaveRequest(Map<String, dynamic> data) async {
-    final token = await _getToken();
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/employee/leave-requests'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(data),
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.post(
+      '/employee/leave-requests',
+      body: data,
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode == 200 || response.statusCode == 201) {
       return LeaveRequestModel.fromJson(jsonDecode(response.body));
-    } else {
-      throw Exception(_parseError(response, 'Failed to submit leave request'));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to submit leave request'));
   }
 
   Future<void> deleteEmployeeLeaveRequest(int id) async {
-    final token = await _getToken();
-    final response = await http.delete(
-      Uri.parse('${ApiConfig.baseUrl}/employee/leave-requests/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.delete(
+      '/employee/leave-requests/$id',
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode != 200 && response.statusCode != 204) {
-      throw Exception(_parseError(response, 'Failed to delete leave request'));
+      throw Exception(ApiClient.extractError(response, fallback: 'Failed to delete leave request'));
     }
   }
 
   Future<LeaveRequestModel> updateEmployeeLeaveRequest(int id, Map<String, dynamic> data) async {
-    final token = await _getToken();
-    final response = await http.put(
-      Uri.parse('${ApiConfig.baseUrl}/employee/leave-requests/$id'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(data),
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.put(
+      '/employee/leave-requests/$id',
+      body: data,
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode == 200) {
       return LeaveRequestModel.fromJson(jsonDecode(response.body));
-    } else {
-      throw Exception(_parseError(response, 'Failed to update leave request'));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to update leave request'));
   }
 
   // ─── Leave Types Management ────────────────────────────────────────────────
   Future<List<String>> getEmployeeLeaveTypes() async {
-    final token = await _getToken();
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/employee/leave-types'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 5));
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return data.map((e) => e['name'].toString()).toList();
+      final token = await _api.getToken();
+      if (token != null) {
+        final response = await _api.get(
+          '/employee/leave-types',
+          timeout: const Duration(seconds: 5),
+        );
+        if (response.statusCode == 200) {
+          final List<dynamic> data = jsonDecode(response.body);
+          return data.map((e) => e['name'].toString()).toList();
+        }
       }
     } catch (_) {}
     return ['Casual Leave', 'Sick Leave', 'Earned Leave', 'Unpaid Leave'];
   }
 
   Future<List<Map<String, dynamic>>> getAdminLeaveTypes() async {
-    final token = await _getToken();
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/admin/leave-types'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      ).timeout(const Duration(seconds: 5));
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return data.cast<Map<String, dynamic>>();
+      final token = await _api.getToken();
+      if (token != null) {
+        final response = await _api.get(
+          '/admin/leave-types',
+          timeout: const Duration(seconds: 5),
+        );
+        if (response.statusCode == 200) {
+          final List<dynamic> data = jsonDecode(response.body);
+          return data.cast<Map<String, dynamic>>();
+        }
       }
     } catch (_) {}
     return [
@@ -229,55 +144,38 @@ class LeaveService {
   }
 
   Future<Map<String, dynamic>> createCustomLeaveType(Map<String, dynamic> data) async {
-    final token = await _getToken();
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-types'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(data),
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.post(
+      '/admin/leave-types',
+      body: data,
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode == 200 || response.statusCode == 201) {
       return jsonDecode(response.body);
-    } else {
-      throw Exception(_parseError(response, 'Failed to create leave type'));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to create leave type'));
   }
 
   Future<Map<String, dynamic>> updateCustomLeaveType(String name, Map<String, dynamic> data) async {
-    final token = await _getToken();
     final encodedName = Uri.encodeComponent(name);
-    final response = await http.put(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-types/$encodedName'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(data),
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.put(
+      '/admin/leave-types/$encodedName',
+      body: data,
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
-    } else {
-      throw Exception(_parseError(response, 'Failed to update leave type'));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Failed to update leave type'));
   }
 
   Future<void> deleteCustomLeaveType(String name) async {
-    final token = await _getToken();
     final encodedName = Uri.encodeComponent(name);
-    final response = await http.delete(
-      Uri.parse('${ApiConfig.baseUrl}/admin/leave-types/$encodedName'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    ).timeout(const Duration(seconds: 8));
-
+    final response = await _api.delete(
+      '/admin/leave-types/$encodedName',
+      timeout: const Duration(seconds: 8),
+    );
     if (response.statusCode != 200 && response.statusCode != 204) {
-      throw Exception(_parseError(response, 'Failed to delete leave type'));
+      throw Exception(ApiClient.extractError(response, fallback: 'Failed to delete leave type'));
     }
   }
 }

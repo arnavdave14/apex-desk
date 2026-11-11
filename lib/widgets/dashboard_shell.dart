@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'sidebar/sidebar_container.dart';
-import 'sidebar/sidebar_toggle_button.dart';
 import 'app_glass_container.dart';
 import '../screens/admin/admin_dashboard.dart' show OpenSearchNotification;
 import '../providers/auth_provider.dart';
@@ -465,14 +464,6 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                             padding: EdgeInsets.symmetric(horizontal: isDesktop ? 24 : 12),
                             child: Row(
                               children: [
-                                if (isDesktop && _isSidebarCollapsed) ...[
-                                  SidebarToggleButton(
-                                    isCollapsed: true,
-                                    isDark: isDark,
-                                    onToggle: _toggleSidebar,
-                                  ),
-                                  const SizedBox(width: 10),
-                                ],
                                 // ── Feature 1: Page Header (Title + Date) ──
                                 Expanded(
                                   child: _buildPageHeader(context, isDark),

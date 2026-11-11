@@ -17,7 +17,6 @@ import 'notifications/notification_drawer.dart';
 import 'dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import 'package:project_office/utils/workspace_utils.dart';
 import 'sidebar/sidebar_container.dart';
-import 'sidebar/sidebar_toggle_button.dart';
 
 class EmployeeShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -540,16 +539,6 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
       ),
       child: Row(
         children: [
-          if (isDesktop && uiPrefs.collapsedSidebar) ...[
-            SidebarToggleButton(
-              isCollapsed: true,
-              isDark: isDark,
-              onToggle: () => ref
-                  .read(employeeUiProvider.notifier)
-                  .toggleCollapsedSidebar(),
-            ),
-            const SizedBox(width: 10),
-          ],
           if (isDesktop) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

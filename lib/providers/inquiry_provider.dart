@@ -160,11 +160,20 @@ class LeadsNotifier extends StateNotifier<LeadsState> {
         state.copyWith(leads: state.leads.where((l) => l.id != id).toList());
   }
 
-  // ── Frontend-only Batch Delete ──────────────────────────────
-  void deleteMultipleLocal(Set<String> ids) {
+  // ── Batch Delete (persisted in PostgreSQL backend) ──────────
+  Future<void> deleteMultiple(Set<String> ids) async {
+    final deletedIds = <String>{};
+    for (final id in ids) {
+      await _service.deleteInquiry(id);
+      deletedIds.add(id);
+    }
     state = state.copyWith(
-      leads: state.leads.where((l) => !ids.contains(l.id)).toList(),
+      leads: state.leads.where((l) => !deletedIds.contains(l.id)).toList(),
     );
+  }
+
+  void deleteMultipleLocal(Set<String> ids) {
+    deleteMultiple(ids);
   }
 
   // ── Frontend-only Reorder ───────────────────────────────────

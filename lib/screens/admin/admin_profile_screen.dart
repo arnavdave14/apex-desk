@@ -12,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class AdminProfileScreen extends ConsumerStatefulWidget {
   const AdminProfileScreen({super.key});
@@ -134,21 +135,21 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
           _isEditingPersonal = false;
           _isSavingPersonal = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✓ Profile updated successfully'),
-            backgroundColor: AppColors.success,
-          ),
+        ToastService.success(
+          context,
+          'Profile updated successfully',
+          title: 'Saved',
+          source: 'Admin Profile',
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isSavingPersonal = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-            backgroundColor: AppColors.error,
-          ),
+        ToastService.error(
+          context,
+          e.toString(),
+          title: 'Update Failed',
+          source: 'Admin Profile',
         );
       }
     }
@@ -182,21 +183,21 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
             );
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✓ Profile picture updated'),
-              backgroundColor: AppColors.success,
-            ),
+          ToastService.success(
+            context,
+            'Profile picture updated',
+            title: 'Photo Saved',
+            source: 'Admin Profile',
           );
         }
       } catch (e) {
         debugPrint('Avatar upload error: $e');
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(e.toString().replaceAll('Exception: ', '')),
-              backgroundColor: AppColors.error,
-            ),
+          ToastService.error(
+            context,
+            e.toString(),
+            title: 'Upload Failed',
+            source: 'Admin Profile',
           );
         }
       } finally {
@@ -844,24 +845,23 @@ class _AdminProfileScreenState extends ConsumerState<AdminProfileScreen> {
                               _otherSessionsRevoked += count;
                               _isRevokingSessions = false;
                             });
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(count > 0
-                                    ? '✓ Revoked $count other active session(s).'
-                                    : 'No other active sessions were active.'),
-                                backgroundColor: AppColors.success,
-                              ),
+                            ToastService.success(
+                              context,
+                              count > 0
+                                  ? 'Revoked $count other active session(s).'
+                                  : 'No other active sessions were active.',
+                              title: 'Sessions Updated',
+                              source: 'Security',
                             );
                           }
                         } catch (e) {
                           if (mounted) {
                             setState(() => _isRevokingSessions = false);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    e.toString().replaceAll('Exception: ', '')),
-                                backgroundColor: AppColors.error,
-                              ),
+                            ToastService.error(
+                              context,
+                              e.toString(),
+                              title: 'Session Error',
+                              source: 'Security',
                             );
                           }
                         }
@@ -1112,12 +1112,11 @@ class _OtpPasswordModalState extends ConsumerState<_OtpPasswordModal> {
       );
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✓ Password updated successfully! Your account remains securely logged in.'),
-            backgroundColor: AppColors.success,
-            duration: Duration(seconds: 4),
-          ),
+        ToastService.success(
+          context,
+          'Password updated successfully! Your account remains securely logged in.',
+          title: 'Password Updated',
+          source: 'Security',
         );
       }
     } catch (e) {

@@ -71,6 +71,9 @@ class SettingsService {
         if (data['app_short_name'] != null && (data['app_short_name'] as String).isNotEmpty) {
           merged['appShortName'] = data['app_short_name'];
         }
+        if (data['company_tagline'] != null && (data['company_tagline'] as String).isNotEmpty) {
+          merged['companyTagline'] = data['company_tagline'];
+        }
         if (data['login_tagline'] != null && (data['login_tagline'] as String).isNotEmpty) {
           merged['loginTagline'] = data['login_tagline'];
         }
@@ -85,6 +88,16 @@ class SettingsService {
         if (data['office_address'] != null) merged['officeAddress'] = data['office_address'];
         if (data['gstin_tax_id'] != null) merged['gstinTaxId'] = data['gstin_tax_id'];
         if (data['default_currency'] != null) merged['defaultCurrency'] = data['default_currency'];
+        if (data['default_paid_leaves'] != null) merged['defaultPaidLeaves'] = data['default_paid_leaves'];
+        if (data['carry_forward_leaves'] != null) merged['carryForwardLeaves'] = data['carry_forward_leaves'];
+        if (data['auto_approve_leave_requests'] != null) {
+          merged['autoApproveLeaveRequests'] = data['auto_approve_leave_requests'];
+        }
+        if (data['date_format'] != null) merged['dateFormat'] = data['date_format'];
+        if (data['primary_accent_color'] != null) merged['primaryAccentColor'] = data['primary_accent_color'];
+        if (data['app_theme_mode'] != null) merged['appThemeMode'] = data['app_theme_mode'];
+        if (data['enable_animations'] != null) merged['enableAnimations'] = data['enable_animations'];
+        if (data['compact_layout'] != null) merged['compactLayout'] = data['compact_layout'];
 
         final weeklyOffRaw = data['weekly_off_days'];
         if (weeklyOffRaw is String) {
@@ -198,6 +211,7 @@ class SettingsService {
             'company_name': updatedSettings['companyName'],
             'company_short_name': updatedSettings['companyShortName'],
             'app_short_name': updatedSettings['appShortName'],
+            'company_tagline': updatedSettings['companyTagline'],
             'login_tagline': updatedSettings['loginTagline'],
             'company_logo_url': updatedSettings['companyLogoUrl'],
             'login_image_url': updatedSettings['loginImageUrl'],
@@ -206,6 +220,14 @@ class SettingsService {
             'office_address': updatedSettings['officeAddress'],
             'gstin_tax_id': updatedSettings['gstinTaxId'],
             'default_currency': updatedSettings['defaultCurrency'],
+            'default_paid_leaves': updatedSettings['defaultPaidLeaves'] ?? 2.0,
+            'carry_forward_leaves': updatedSettings['carryForwardLeaves'] ?? false,
+            'auto_approve_leave_requests': updatedSettings['autoApproveLeaveRequests'] ?? false,
+            'date_format': updatedSettings['dateFormat'] ?? 'DD-MM-YYYY',
+            'primary_accent_color': updatedSettings['primaryAccentColor'] ?? '0xFF4F46E5',
+            'app_theme_mode': updatedSettings['appThemeMode'] ?? 'light',
+            'enable_animations': updatedSettings['enableAnimations'] ?? true,
+            'compact_layout': updatedSettings['compactLayout'] ?? false,
             'office_wifi_ssid': updatedSettings['officeWifiSsid'],
             'office_wifi_bssid': updatedSettings['officeWifiBssid'],
             'office_ip_range': updatedSettings['officeIpRange'],

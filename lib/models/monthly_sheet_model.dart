@@ -54,6 +54,11 @@ class MonthlySheetEmployee {
   final int totalOvertime;
   final int totalWorkingDays;
   final int attendancePercentage;
+  final double monthlySalary;
+  final int monthWorkingDays;
+  final double payableDays;
+  final double dailyRate;
+  final double calculatedSalary;
 
   const MonthlySheetEmployee({
     required this.employeeId,
@@ -70,6 +75,11 @@ class MonthlySheetEmployee {
     required this.totalOvertime,
     required this.totalWorkingDays,
     required this.attendancePercentage,
+    this.monthlySalary = 0.0,
+    this.monthWorkingDays = 0,
+    this.payableDays = 0.0,
+    this.dailyRate = 0.0,
+    this.calculatedSalary = 0.0,
   });
 
   factory MonthlySheetEmployee.fromJson(Map<String, dynamic> json) {
@@ -101,6 +111,103 @@ class MonthlySheetEmployee {
       totalWorkingDays: (json['total_working_days'] as num?)?.toInt() ?? 0,
       attendancePercentage:
           (json['attendance_percentage'] as num?)?.toInt() ?? 0,
+      monthlySalary: (json['monthly_salary'] as num?)?.toDouble() ?? 0.0,
+      monthWorkingDays: (json['month_working_days'] as num?)?.toInt() ?? 0,
+      payableDays: (json['payable_days'] as num?)?.toDouble() ?? 0.0,
+      dailyRate: (json['daily_rate'] as num?)?.toDouble() ?? 0.0,
+      calculatedSalary: (json['calculated_salary'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class EmployeeSalaryMonthItem {
+  final String month;
+  final String label;
+  final String? joiningDate;
+  final double monthlySalary;
+  final int monthWorkingDays;
+  final int eligibleWorkingDays;
+  final double presentDays;
+  final int paidLeaveDays;
+  final int unpaidLeaveDays;
+  final int absentDays;
+  final int halfDays;
+  final double payableDays;
+  final double dailyRate;
+  final double calculatedSalary;
+  final String status;
+
+  const EmployeeSalaryMonthItem({
+    required this.month,
+    required this.label,
+    this.joiningDate,
+    this.monthlySalary = 0.0,
+    this.monthWorkingDays = 0,
+    this.eligibleWorkingDays = 0,
+    this.presentDays = 0.0,
+    this.paidLeaveDays = 0,
+    this.unpaidLeaveDays = 0,
+    this.absentDays = 0,
+    this.halfDays = 0,
+    this.payableDays = 0.0,
+    this.dailyRate = 0.0,
+    this.calculatedSalary = 0.0,
+    this.status = 'In Progress',
+  });
+
+  factory EmployeeSalaryMonthItem.fromJson(Map<String, dynamic> json) {
+    return EmployeeSalaryMonthItem(
+      month: json['month'] as String? ?? '',
+      label: json['label'] as String? ?? '',
+      joiningDate: json['joining_date'] as String?,
+      monthlySalary: (json['monthly_salary'] as num?)?.toDouble() ?? 0.0,
+      monthWorkingDays: (json['month_working_days'] as num?)?.toInt() ?? 0,
+      eligibleWorkingDays:
+          (json['eligible_working_days'] as num?)?.toInt() ?? 0,
+      presentDays: (json['present_days'] as num?)?.toDouble() ?? 0.0,
+      paidLeaveDays: (json['paid_leave_days'] as num?)?.toInt() ?? 0,
+      unpaidLeaveDays: (json['unpaid_leave_days'] as num?)?.toInt() ?? 0,
+      absentDays: (json['absent_days'] as num?)?.toInt() ?? 0,
+      halfDays: (json['half_days'] as num?)?.toInt() ?? 0,
+      payableDays: (json['payable_days'] as num?)?.toDouble() ?? 0.0,
+      dailyRate: (json['daily_rate'] as num?)?.toDouble() ?? 0.0,
+      calculatedSalary: (json['calculated_salary'] as num?)?.toDouble() ?? 0.0,
+      status: json['status'] as String? ?? 'In Progress',
+    );
+  }
+}
+
+class EmployeeSalarySummaryResponse {
+  final String employeeId;
+  final String employeeName;
+  final String? joiningDate;
+  final double monthlySalary;
+  final EmployeeSalaryMonthItem currentMonth;
+  final List<EmployeeSalaryMonthItem> history;
+
+  const EmployeeSalarySummaryResponse({
+    required this.employeeId,
+    required this.employeeName,
+    this.joiningDate,
+    this.monthlySalary = 0.0,
+    required this.currentMonth,
+    this.history = const [],
+  });
+
+  factory EmployeeSalarySummaryResponse.fromJson(Map<String, dynamic> json) {
+    return EmployeeSalarySummaryResponse(
+      employeeId: json['employee_id'] as String? ?? '',
+      employeeName: json['employee_name'] as String? ?? '',
+      joiningDate: json['joining_date'] as String?,
+      monthlySalary: (json['monthly_salary'] as num?)?.toDouble() ?? 0.0,
+      currentMonth: EmployeeSalaryMonthItem.fromJson(
+        (json['current_month'] as Map<String, dynamic>?) ?? const {},
+      ),
+      history: (json['history'] as List<dynamic>?)
+              ?.map((e) => EmployeeSalaryMonthItem.fromJson(
+                  Map<String, dynamic>.from(e as Map)))
+              .toList() ??
+          [],
     );
   }
 }

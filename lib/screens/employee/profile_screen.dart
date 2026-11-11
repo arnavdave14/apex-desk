@@ -13,6 +13,7 @@ import '../../providers/profile_provider.dart';
 import '../../services/api_config.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/form_validators.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
   final String userRole;
@@ -145,28 +146,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
         if (mounted) {
           setState(() => _isUploadingPhoto = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Row(
-                children: [
-                  Icon(LucideIcons.checkCircle2, color: Colors.white, size: 20),
-                  SizedBox(width: 10),
-                  Text('Profile photo updated successfully!'),
-                ],
-              ),
-              backgroundColor: Color(0xFF10B981),
-            ),
+          ToastService.success(
+            context,
+            'Profile photo updated successfully!',
+            title: 'Photo Updated',
+            source: 'Profile',
           );
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isUploadingPhoto = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-            backgroundColor: const Color(0xFFEF4444),
-          ),
+        ToastService.error(
+          context,
+          e.toString(),
+          title: 'Upload Failed',
+          source: 'Profile',
         );
       }
     }
@@ -174,11 +169,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please correct the validation errors before saving.'),
-          backgroundColor: Color(0xFFEF4444),
-        ),
+      ToastService.warning(
+        context,
+        'Please correct the validation errors before saving.',
+        title: 'Validation Error',
+        source: 'Profile',
       );
       return;
     }
@@ -224,27 +219,21 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           _initFromUser(updatedUser);
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(LucideIcons.checkCircle2, color: Colors.white, size: 20),
-                SizedBox(width: 10),
-                Text('Profile changes saved successfully!'),
-              ],
-            ),
-            backgroundColor: Color(0xFF10B981),
-          ),
+        ToastService.success(
+          context,
+          'Profile changes saved successfully!',
+          title: 'Saved',
+          source: 'Profile',
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-            backgroundColor: const Color(0xFFEF4444),
-          ),
+        ToastService.error(
+          context,
+          e.toString(),
+          title: 'Save Failed',
+          source: 'Profile',
         );
       }
     }
@@ -427,7 +416,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       : () async {
                           if (!dialogFormKey.currentState!.validate()) return;
                           setDialogState(() => isUpdating = true);
-                          final messenger = ScaffoldMessenger.of(context);
 
                           try {
                             final authService = ref.read(authServiceProvider);
@@ -443,34 +431,26 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                             if (ctx.mounted) {
                               Navigator.of(ctx).pop();
                             }
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Row(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.checkCircle2,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                    SizedBox(width: 10),
-                                    Text('Password updated successfully!'),
-                                  ],
-                                ),
-                                backgroundColor: Color(0xFF10B981),
-                              ),
-                            );
+                            if (mounted) {
+                              ToastService.success(
+                                this.context,
+                                'Password updated successfully!',
+                                title: 'Password Updated',
+                                source: 'Security',
+                              );
+                            }
                           } catch (e) {
                             if (ctx.mounted) {
                               setDialogState(() => isUpdating = false);
                             }
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  e.toString().replaceAll('Exception: ', ''),
-                                ),
-                                backgroundColor: const Color(0xFFEF4444),
-                              ),
-                            );
+                            if (mounted) {
+                              ToastService.error(
+                                this.context,
+                                e.toString(),
+                                title: 'Password Update Failed',
+                                source: 'Security',
+                              );
+                            }
                           }
                         },
                   style: OutlinedButton.styleFrom(

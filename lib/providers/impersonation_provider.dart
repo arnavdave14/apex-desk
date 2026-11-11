@@ -199,15 +199,19 @@ class ImpersonationNotifier extends StateNotifier<ImpersonationState> {
     ref.invalidate(employeesProvider);
 
     if (context.mounted) {
-      context.go('/admin/employees');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text("Exited employee view. Returned to Admin Panel."),
-          backgroundColor: const Color(0xFF10B981),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          context.go('/admin/employees');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text("Exited employee view. Returned to Admin Panel."),
+              backgroundColor: const Color(0xFF10B981),
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          );
+        }
+      });
     }
   }
 }

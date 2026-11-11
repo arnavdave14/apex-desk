@@ -1,8 +1,5 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-import 'api_config.dart';
-import 'auth_service.dart';
+import 'api_client.dart';
 
 class EmployeeSecurityModel {
   final int id;
@@ -90,135 +87,58 @@ class EmployeeSecurityModel {
 }
 
 class SecurityService {
-  Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('jwt_token');
-    if (token == null || token.isEmpty) {
-      final authService = AuthService();
-      await authService.autoAuthenticateDevSession();
-      token = prefs.getString('jwt_token');
-    }
-    return token;
-  }
+  final ApiClient _api = ApiClient.instance;
 
-  Future<Map<String, dynamic>> initiateAdminStepUp({String action = "SECURITY_ACCESS"}) async {
-    final token = await _getToken();
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/admin/security/step-up/initiate'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({'action': action}),
+  Future<Map<String, dynamic>> initiateAdminStepUp({
+    String action = "SECURITY_ACCESS",
+  }) async {
+    final response = await _api.post(
+      '/admin/security/step-up/initiate',
+      body: {'action': action},
     );
-
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception(_extractErrorMessage(response));
-    }
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception(ApiClient.extractError(response, fallback: 'Operation failed.'));
   }
 
   Future<String> verifyAdminStepUp({
     required String otp,
     String action = "SECURITY_ACCESS",
   }) async {
-    final token = await _getToken();
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/admin/security/step-up/verify'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
-        'otp': otp.trim(),
-        'action': action,
-      }),
+    final response = await _api.post(
+      '/admin/security/step-up/verify',
+      body: {'otp': otp.trim(), 'action': action},
     );
-
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
       return data['step_up_token'] ?? '';
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception(_extractErrorMessage(response));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Operation failed.'));
   }
 
   Future<List<EmployeeSecurityModel>> getEmployeeSecuritySummary() async {
-    final token = await _getToken();
-    final response = await http.get(
-      Uri.parse('${ApiConfig.baseUrl}/admin/employees/security-summary'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    );
-
+    final response = await _api.get('/admin/employees/security-summary');
     if (response.statusCode == 200) {
       final List<dynamic> list = jsonDecode(response.body);
       return list.map((json) => EmployeeSecurityModel.fromJson(json)).toList();
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception(_extractErrorMessage(response));
     }
+    throw Exception(ApiClient.extractError(response, fallback: 'Operation failed.'));
   }
 
   Future<Map<String, dynamic>> impersonateEmployee({
     required String employeeId,
     String? stepUpToken,
   }) async {
-    final token = await _getToken();
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-    if (stepUpToken != null) {
-      headers['X-Step-Up-Token'] = stepUpToken;
-    }
-
-    final response = await http.post(
-      Uri.parse('${ApiConfig.baseUrl}/admin/employees/$employeeId/impersonate'),
-      headers: headers,
+    final response = await _api.post(
+      '/admin/employees/$employeeId/impersonate',
+      extraHeaders: stepUpToken != null ? {'X-Step-Up-Token': stepUpToken} : null,
     );
-
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception(_extractErrorMessage(response));
-    }
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception(ApiClient.extractError(response, fallback: 'Operation failed.'));
   }
 
   Future<Map<String, dynamic>> getEmployeeAuditLogs(String employeeId) async {
-    final token = await _getToken();
-    final response = await http.get(
-      Uri.parse('${ApiConfig.baseUrl}/admin/employees/$employeeId/audit-logs'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-    );
-
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      ApiConfig.checkRevokedSession(response);
-      throw Exception(_extractErrorMessage(response));
-    }
-  }
-
-  String _extractErrorMessage(http.Response response) {
-    try {
-      final err = jsonDecode(response.body);
-      if (err['detail'] != null) {
-        if (err['detail'] is Map) {
-          return err['detail']['message'] ?? err['detail'].toString();
-        }
-        return err['detail'].toString();
-      }
-    } catch (_) {}
-    return "Operation failed. (${response.statusCode})";
+    final response = await _api.get('/admin/employees/$employeeId/audit-logs');
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception(ApiClient.extractError(response, fallback: 'Operation failed.'));
   }
 }

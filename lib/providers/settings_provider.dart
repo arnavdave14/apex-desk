@@ -198,6 +198,36 @@ class CompanySettings {
     );
   }
 
+  String get displayCompanyName {
+    final name = companyName.trim();
+    if (name.isNotEmpty) return name;
+    final shortName = companyShortName.trim();
+    if (shortName.isNotEmpty) return shortName;
+    final app = appShortName.trim();
+    return app.isNotEmpty ? app : 'ApexDesk';
+  }
+
+  String get displayShortName {
+    final shortName = companyShortName.trim();
+    if (shortName.isNotEmpty) return shortName;
+    final app = appShortName.trim();
+    return app.isNotEmpty ? app : 'ApexDesk';
+  }
+
+  String get displayAppName {
+    final app = appShortName.trim();
+    if (app.isNotEmpty) return app;
+    final shortName = companyShortName.trim();
+    return shortName.isNotEmpty ? shortName : 'ApexDesk';
+  }
+
+  String get displayTagline {
+    final tagline = companyTagline.trim();
+    if (tagline.isNotEmpty) return tagline;
+    final cleanLogin = loginTagline.replaceAll('\n', ' ').trim();
+    return cleanLogin.isNotEmpty ? cleanLogin : 'Smart Office Solution';
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'companyName': companyName,

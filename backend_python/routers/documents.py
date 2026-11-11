@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, desc, func, String
+from sqlalchemy import or_, desc, func, String, case
 
 logger = logging.getLogger(__name__)
 
@@ -317,18 +317,30 @@ def _process_document_extraction(doc_id: int, db: Session):
 @router.get("/types")
 def list_document_types(db: Session = Depends(get_db)):
     types = db.query(models.DocumentType).order_by(models.DocumentType.id.asc()).all()
+    if not types:
+        return []
+
+    type_ids = [t.id for t in types]
+    field_rows = db.query(
+        models.DocumentExtractionField.document_type_id,
+        func.count(models.DocumentExtractionField.id),
+        func.sum(case((models.DocumentExtractionField.is_searchable == True, 1), else_=0)),
+    ).filter(
+        models.DocumentExtractionField.document_type_id.in_(type_ids)
+    ).group_by(models.DocumentExtractionField.document_type_id).all()
+    field_counts = {tid: (int(total or 0), int(searchable or 0)) for tid, total, searchable in field_rows}
+
+    doc_rows = db.query(
+        models.ProjectDocument.document_type_id,
+        func.count(models.ProjectDocument.id),
+    ).filter(
+        models.ProjectDocument.document_type_id.in_(type_ids)
+    ).group_by(models.ProjectDocument.document_type_id).all()
+    doc_counts = {tid: int(cnt or 0) for tid, cnt in doc_rows}
+
     result = []
     for t in types:
-        fields_count = db.query(models.DocumentExtractionField).filter(
-            models.DocumentExtractionField.document_type_id == t.id
-        ).count()
-        searchable_count = db.query(models.DocumentExtractionField).filter(
-            models.DocumentExtractionField.document_type_id == t.id,
-            models.DocumentExtractionField.is_searchable == True
-        ).count()
-        docs_count = db.query(models.ProjectDocument).filter(
-            models.ProjectDocument.document_type_id == t.id
-        ).count()
+        fields_count, searchable_count = field_counts.get(t.id, (0, 0))
         result.append({
             "id": t.id,
             "name": t.name,
@@ -338,7 +350,7 @@ def list_document_types(db: Session = Depends(get_db)):
             "is_active": t.is_active,
             "fields_count": fields_count,
             "searchable_fields_count": searchable_count,
-            "docs_count": docs_count,
+            "docs_count": doc_counts.get(t.id, 0),
             "created_at": t.created_at.isoformat() if t.created_at else None,
         })
     return result

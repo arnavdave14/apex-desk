@@ -9,6 +9,7 @@ import '../../models/leave_request_model.dart';
 import '../../providers/leave_provider.dart';
 import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/common/apex_action_menu.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class LeaveScreen extends ConsumerStatefulWidget {
   final String? targetId;
@@ -1619,22 +1620,23 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           OutlinedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              final messenger = ScaffoldMessenger.of(context);
               try {
                 await ref.read(employeeLeavesProvider.notifier).deleteLeave(leave.id);
                 if (mounted) {
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Leave request withdrawn successfully'),
-                      backgroundColor: Colors.green,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                  ToastService.success(
+                    this.context,
+                    'Leave request withdrawn successfully',
+                    title: 'Withdrawn',
+                    source: 'Leaves',
                   );
                 }
               } catch (e) {
                 if (mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
+                  ToastService.error(
+                    this.context,
+                    e.toString(),
+                    title: 'Withdraw Failed',
+                    source: 'Leaves',
                   );
                 }
               }
@@ -1656,22 +1658,31 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
   // ─── Submit Form with Strict Overlap Validation ────────────────────────────
   void _submitLeave() async {
     if (_fromDate == null || _toDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select From Date and To Date.'), backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating),
+      ToastService.warning(
+        context,
+        'Please select From Date and To Date.',
+        title: 'Missing Dates',
+        source: 'Leaves',
       );
       return;
     }
 
     if (_fromDate!.isAfter(_toDate!)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('From Date cannot be after To Date.'), backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating),
+      ToastService.warning(
+        context,
+        'From Date cannot be after To Date.',
+        title: 'Invalid Date Range',
+        source: 'Leaves',
       );
       return;
     }
 
     if (_reasonCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a reason for your leave.'), backgroundColor: Colors.orange, behavior: SnackBarBehavior.floating),
+      ToastService.warning(
+        context,
+        'Please enter a reason for your leave.',
+        title: 'Reason Required',
+        source: 'Leaves',
       );
       return;
     }
@@ -1692,12 +1703,11 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
       if (isOverlapping) {
         final conflictFromStr = DateFormat('dd MMM yyyy').format(l.fromDate);
         final conflictToStr = DateFormat('dd MMM yyyy').format(l.toDate);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Dates conflict with an existing ${l.status} leave (${l.leaveType}) from $conflictFromStr to $conflictToStr.'),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.error(
+          context,
+          'Dates conflict with an existing ${l.status} leave (${l.leaveType}) from $conflictFromStr to $conflictToStr.',
+          title: 'Schedule Conflict',
+          source: 'Leaves',
         );
         return;
       }
@@ -1735,20 +1745,23 @@ class _LeaveScreenState extends ConsumerState<LeaveScreen> {
           _selectedLeaveType = 'Casual Leave';
         });
         _reasonCtrl.clear();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(wasEditing ? 'Leave request updated successfully!' : 'Leave application submitted successfully!'),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
-          ),
+        ToastService.success(
+          context,
+          wasEditing
+              ? 'Leave request updated successfully!'
+              : 'Leave application submitted successfully!',
+          title: wasEditing ? 'Updated' : 'Submitted',
+          source: 'Leaves',
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isSubmitting = false);
-        final cleanMsg = e.toString().replaceFirst('Exception: ', '');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(cleanMsg), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
+        ToastService.error(
+          context,
+          e.toString(),
+          title: 'Submission Failed',
+          source: 'Leaves',
         );
       }
     }

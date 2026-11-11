@@ -10,6 +10,7 @@ import 'dialogs/add_today_task_dialog.dart';
 import 'desktop_scroll_propagator.dart';
 import '../tasks/task_date_navigator.dart';
 import '../tasks/task_row_item.dart';
+import '../tasks/today_tasks_header_bar.dart';
 
 /// Refined Enterprise Admin Today's Tasks Card — Unified Architecture & UX
 ///
@@ -202,82 +203,13 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
     required TodayTaskTab selectedTab,
     required ValueChanged<TodayTaskTab> onTabChanged,
   }) {
-    final titleColor = isDark ? Colors.white : const Color(0xFF1E293B);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Top Row: Title on Left, Date Navigator + Add Task together on Right
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // Title with accent icon
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  LucideIcons.listTodo,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  "Today's Tasks",
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: titleColor,
-                  ),
-                ),
-              ],
-            ),
-
-            const Spacer(),
-
-            // Compact Date Navigator Capsule Pill (Left of Add Task)
-            TaskDateNavigator(isDark: isDark),
-
-            const SizedBox(width: 8),
-
-            // Add Task Capsule Pill (Styled to match the Date Navigator!)
-            InkWell(
-              onTap: () => showAddTodayTaskDialog(context),
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
-                decoration: BoxDecoration(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: isDark ? Colors.white70 : const Color(0xFF475569),
-                    width: 1.0,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      LucideIcons.plus,
-                      size: 13,
-                      color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Add Task',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white70 : const Color(0xFF334155),
-                        letterSpacing: -0.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        TodayTasksHeaderBar(
+          isDark: isDark,
+          onAddTask: () => showAddTodayTaskDialog(context),
         ),
 
         const SizedBox(height: 12),

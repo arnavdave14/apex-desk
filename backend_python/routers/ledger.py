@@ -120,30 +120,38 @@ def get_parties(
         projects = db.query(models.Project.id, models.Project.name).filter(models.Project.id.in_(project_ids)).all()
         project_names = {p[0]: p[1] for p in projects}
 
+    # Batch sum GAVE / GOT transactions per party in a single query instead of 2N queries
+    totals_map = {}
+    if parties:
+        party_ids = [p.id for p in parties]
+        tx_rows = db.query(
+            models.LedgerTransaction.party_id,
+            models.LedgerTransaction.type,
+            func.sum(models.LedgerTransaction.amount),
+        ).filter(models.LedgerTransaction.party_id.in_(party_ids)).group_by(
+            models.LedgerTransaction.party_id,
+            models.LedgerTransaction.type,
+        ).all()
+        for pid, tx_type, total in tx_rows:
+            totals_map[(pid, tx_type)] = float(total or 0.0)
+
     response_list = []
     for p in parties:
-        gave_total = db.query(func.sum(models.LedgerTransaction.amount)).filter(
-            models.LedgerTransaction.party_id == p.id,
-            models.LedgerTransaction.type == 'GAVE'
-        ).scalar() or 0.0
-        
-        got_total = db.query(func.sum(models.LedgerTransaction.amount)).filter(
-            models.LedgerTransaction.party_id == p.id,
-            models.LedgerTransaction.type == 'GOT'
-        ).scalar() or 0.0
-        
+        gave_total = totals_map.get((p.id, 'GAVE'), 0.0)
+        got_total = totals_map.get((p.id, 'GOT'), 0.0)
+
         p_res = schemas.PartyResponse.model_validate(p)
         p_res.total_billed = round(gave_total, 2)
         p_res.total_received = round(got_total, 2)
-        
+
         if (p.party_type or "CUSTOMER").upper() == "CUSTOMER":
             p_res.balance = round(gave_total - got_total, 2)
         else:
             p_res.balance = round(got_total - gave_total, 2)
-            
+
         p_res.project_name = project_names.get(p.project_id)
         response_list.append(p_res)
-        
+
     return response_list
 
 @router.post("/parties/sync-from-projects")

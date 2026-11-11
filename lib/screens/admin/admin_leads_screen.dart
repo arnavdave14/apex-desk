@@ -177,18 +177,31 @@ class _AdminLeadsScreenState extends ConsumerState<AdminLeadsScreen> {
     );
 
     if (confirmed == true && mounted) {
-      ref.read(leadsProvider.notifier).deleteMultipleLocal(_selectedLeadIds);
-      final count = _selectedLeadIds.length;
-      setState(() {
-        _selectedLeadIds.clear();
-      });
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('$count leads deleted successfully.'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      final idsToDelete = Set<String>.from(_selectedLeadIds);
+      final count = idsToDelete.length;
+      try {
+        await ref.read(leadsProvider.notifier).deleteMultiple(idsToDelete);
+        if (!mounted) return;
+        setState(() {
+          _selectedLeadIds.clear();
+        });
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('$count leads deleted successfully.'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Failed to delete selected leads: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 

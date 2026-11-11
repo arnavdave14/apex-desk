@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../providers/license_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/machine_id_service.dart';
+import '../../widgets/common/company_watermark_badge.dart';
 
 class DocumentSectionActivationScreen extends ConsumerStatefulWidget {
   final VoidCallback? onActivationSuccess;
@@ -130,6 +132,14 @@ class _DocumentSectionActivationScreenState
 
   @override
   Widget build(BuildContext context) {
+    final companySettings = ref.watch(companySettingsProvider);
+    final appName = companySettings.displayAppName;
+    final companyName = companySettings.displayCompanyName;
+    final headerTitle = companyName.toLowerCase() == appName.toLowerCase()
+        ? appName
+        : '$appName – $companyName';
+    final badgeLetter = appName.isNotEmpty ? appName[0].toUpperCase() : 'A';
+
     return Scaffold(
       backgroundColor: const Color(0xFFEBF3FA),
       body: Stack(
@@ -151,7 +161,7 @@ class _DocumentSectionActivationScreenState
             ),
           ),
 
-          // Header Bar Mockup (ApexDesk – Joshi Scale)
+          // Dynamic Header Bar
           Positioned(
             top: 0,
             left: 0,
@@ -169,10 +179,10 @@ class _DocumentSectionActivationScreenState
                       color: const Color(0xFF2563EB),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Text(
-                        'A',
-                        style: TextStyle(
+                        badgeLetter,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -182,7 +192,7 @@ class _DocumentSectionActivationScreenState
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'ApexDesk – Joshi Scale',
+                    headerTitle,
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -473,57 +483,11 @@ class _DocumentSectionActivationScreenState
             ),
           ),
 
-          // Bottom Right Branding
-          Positioned(
+          // Bottom Right Dynamic Company Branding
+          const Positioned(
             right: 36,
             bottom: 24,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'JOSHI SCALE',
-                      style: GoogleFonts.inter(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF0F4C81),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    Text(
-                      '®',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF0F4C81),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Container(
-                  width: 120,
-                  height: 2.5,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDC2626),
-                    borderRadius: BorderRadius.circular(1.5),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'WEIGHING TRUST SINCE 1960',
-                  style: GoogleFonts.inter(
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF64748B),
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
-            ),
+            child: CompanyWatermarkBadge(),
           ),
         ],
       ),
