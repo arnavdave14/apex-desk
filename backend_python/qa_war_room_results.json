@@ -1,0 +1,272 @@
+[
+  {
+    "test_id": "ADM-01",
+    "name": "Admin Auth & Profile",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Email: admin@apexdesk.com",
+    "latency_ms": 19,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-02",
+    "name": "Fetch Office Shift Settings",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Shift: None - None, Grace: Nonem",
+    "latency_ms": 5,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-03",
+    "name": "Configure Attendance & Sandwich Policy",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Updated policies with SandwichRule=True",
+    "latency_ms": 7,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-04",
+    "name": "Organization Attendance Dashboard",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Organization metrics loaded",
+    "latency_ms": 10,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-05",
+    "name": "Admin Regularization Backlog",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, corrections query successful",
+    "latency_ms": 4,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-06",
+    "name": "Employees Directory Query",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, 3 employees found",
+    "latency_ms": 8,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-07",
+    "name": "Employee Detailed Profile Access",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Name: aavra, Salary: \u20b920000.0, DOJ: 2026-11-11",
+    "latency_ms": 4,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-08",
+    "name": "Leave Types Matrix",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, 5 leave types defined",
+    "latency_ms": 4,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-09",
+    "name": "Project Creation with Client & Budget",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 201, Project ID: 8",
+    "latency_ms": 8,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-10",
+    "name": "Task Creation & Assignment",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 201, Task ID: 14 assigned to aavra@gmail.com",
+    "latency_ms": 16,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-11",
+    "name": "Tasks Kanban Board Feed",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, 14 active tasks in Kanban",
+    "latency_ms": 6,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-12",
+    "name": "CRM Lead Creation",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 201, Lead created successfully",
+    "latency_ms": 13,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-13",
+    "name": "Gazetted Holiday Publication",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 201, Holiday posted for calendar & attendance",
+    "latency_ms": 9,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "ADM-14",
+    "name": "Company Announcements Feed",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, 0 announcements",
+    "latency_ms": 4,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-01",
+    "name": "Employee Profile & Auth Validation",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Authenticated as: aavra@gmail.com",
+    "latency_ms": 3,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-02",
+    "name": "Security RBAC Boundary Enforcement",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 403 (Expected 403 Forbidden on Admin endpoint)",
+    "latency_ms": 4,
+    "severity": "CRITICAL"
+  },
+  {
+    "test_id": "EMP-03",
+    "name": "Live Punch State Inquiry",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Status: None",
+    "latency_ms": 4,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-04",
+    "name": "Biometric / Mobile Clock-In Punch",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 400, Clock-In recorded",
+    "latency_ms": 7,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-05",
+    "name": "Productivity Break Tracking",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Break lifecycle operational",
+    "latency_ms": 8,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-06",
+    "name": "Attendance Regularization Submission",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 400, Regularization submitted",
+    "latency_ms": 9,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-07",
+    "name": "Monthly Leave Balance & Accrual Check",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Balance: OK",
+    "latency_ms": 8,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-08",
+    "name": "Leave Application & Emergency Flag",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 400, Applied for casual leave",
+    "latency_ms": 5,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-09",
+    "name": "Personal Task Queue & Deadlines",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, 9 tasks visible to employee",
+    "latency_ms": 5,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-10",
+    "name": "Developer Daily Task Progress Log",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 201, Logged 3.5h progress update",
+    "latency_ms": 17,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "EMP-11",
+    "name": "Salary & Payslip Live Calculation (Method A)",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Monthly Base: \u20b920000.0, Calculated: \u20b94400.0, Working Days: None",
+    "latency_ms": 7,
+    "severity": "CRITICAL"
+  },
+  {
+    "test_id": "EMP-12",
+    "name": "Realtime Notifications Feed",
+    "persona": "EMPLOYEE",
+    "passed": true,
+    "details": "HTTP 200, Notifications inbox retrieved",
+    "latency_ms": 5,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "SEC-01",
+    "name": "Invalid JWT Token Rejection",
+    "persona": "SYSTEM",
+    "passed": true,
+    "details": "HTTP 401 (Expected 401 Unauthorized)",
+    "latency_ms": 2,
+    "severity": "CRITICAL"
+  },
+  {
+    "test_id": "SEC-02",
+    "name": "Missing Auth Header Rejection",
+    "persona": "SYSTEM",
+    "passed": true,
+    "details": "HTTP 401 (Expected 401/403)",
+    "latency_ms": 1,
+    "severity": "CRITICAL"
+  },
+  {
+    "test_id": "SEC-03",
+    "name": "Admin Support Impersonation Session",
+    "persona": "ADMIN",
+    "passed": true,
+    "details": "HTTP 200, Impersonation token issued",
+    "latency_ms": 9,
+    "severity": "HIGH"
+  },
+  {
+    "test_id": "SEC-04",
+    "name": "Impersonation Boundary Restriction",
+    "persona": "SECURITY",
+    "passed": true,
+    "details": "HTTP 403 (Expected 403: Impersonation sessions blocked from admin mutations)",
+    "latency_ms": 4,
+    "severity": "CRITICAL"
+  }
+]

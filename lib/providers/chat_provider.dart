@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../screens/admin/admin_employees_screen.dart';
+import '../services/api_config.dart';
 import '../services/websocket_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -125,7 +126,7 @@ class RecentChat {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Base URL for Python API
-const String _baseUrl = 'http://127.0.0.1:8000/api';
+String get _baseUrl => '${ApiConfig.baseUrl}/api';
 
 /// All users 
 final allUsersProvider = FutureProvider<List<ChatUser>>((ref) async {

@@ -190,6 +190,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               group: 'Core',
               iconColor: Colors.blueGrey.shade400,
             ),
+            NavigationItem(
+              title: 'Tasks',
+              icon: Icons.task_alt_rounded,
+              route: '/admin/tasks',
+              group: 'Core',
+              iconColor: Colors.blueGrey.shade400,
+            ),
             // Operations
             NavigationItem(
               title: 'Attendance',

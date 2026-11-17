@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'api_config.dart';
 
 class WebSocketService {
   WebSocketChannel? _channel;
   StreamController<dynamic>? _controller;
 
-  // Change this to your actual WebSocket server URL if needed.
-  // For Android emulator it's 10.0.2.2, for iOS/Desktop it's 127.0.0.1
-  final String _baseUrl = 'ws://127.0.0.1:8000/ws';
+  String get _baseUrl => '${ApiConfig.wsBaseUrl}/ws';
 
   void connect({String? customUrl}) {
     if (_channel != null) return;

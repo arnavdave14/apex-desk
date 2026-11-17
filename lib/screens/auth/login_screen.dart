@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/api_config.dart';
 import '../../widgets/universal_image.dart';
 
 enum AuthCardState {
@@ -451,6 +452,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ? _buildDesktopLayout(companySettings)
                 : _buildMobileLayout(companySettings),
           ),
+
+          // Server Network Configuration Pill
+          Positioned(
+            top: 16,
+            right: 16,
+            child: _buildServerConfigButton(),
+          ),
         ],
       ),
     );
@@ -517,6 +525,285 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       return shortName;
     }
     return 'Company Portal';
+  }
+
+  Widget _buildServerConfigButton() {
+    final currentHost = ApiConfig.baseUrl
+        .replaceFirst('http://', '')
+        .replaceFirst('https://', '');
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _showServerConfigDialog,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFF22C55E),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                LucideIcons.wifi,
+                size: 14,
+                color: Color(0xFF38BDF8),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Server: $currentHost',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                LucideIcons.settings2,
+                size: 13,
+                color: Colors.white70,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showServerConfigDialog() {
+    final serverController = TextEditingController(text: ApiConfig.baseUrl);
+    bool isTesting = false;
+    String? testResult;
+    bool? isSuccess;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          backgroundColor: const Color(0xFF0F172A),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(LucideIcons.network, color: Color(0xFF38BDF8), size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Backend Server Connection',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Enter the IP address of the PC running the ApexDesk backend server. Both devices must be connected to the same Wi-Fi / Local Area Network.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: serverController,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: 'Server URL',
+                    labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+                    hintText: 'http://192.168.1.13:8000',
+                    hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
+                    prefixIcon: const Icon(LucideIcons.server, color: Color(0xFF38BDF8), size: 18),
+                    filled: true,
+                    fillColor: const Color(0xFF1E293B),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFF38BDF8), width: 1.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ActionChip(
+                      backgroundColor: const Color(0xFF1E293B),
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+                      avatar: const Icon(LucideIcons.wifi, size: 14, color: Color(0xFF38BDF8)),
+                      label: const Text('Wi-Fi Host (192.168.1.13:8000)', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      onPressed: () {
+                        setModalState(() {
+                          serverController.text = 'http://192.168.1.13:8000';
+                          testResult = null;
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      backgroundColor: const Color(0xFF1E293B),
+                      side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+                      avatar: const Icon(LucideIcons.laptop, size: 14, color: Color(0xFF94A3B8)),
+                      label: const Text('Localhost (127.0.0.1:8000)', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      onPressed: () {
+                        setModalState(() {
+                          serverController.text = 'http://127.0.0.1:8000';
+                          testResult = null;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (isTesting)
+                  const Row(
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF38BDF8)),
+                      ),
+                      SizedBox(width: 10),
+                      Text(
+                        'Pinging backend server...',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  )
+                else if (testResult != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (isSuccess ?? false)
+                          ? const Color(0xFF166534).withValues(alpha: 0.3)
+                          : const Color(0xFF991B1B).withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: (isSuccess ?? false)
+                            ? const Color(0xFF22C55E).withValues(alpha: 0.5)
+                            : const Color(0xFFEF4444).withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          (isSuccess ?? false) ? LucideIcons.checkCircle2 : LucideIcons.alertCircle,
+                          size: 16,
+                          color: (isSuccess ?? false) ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            testResult!,
+                            style: TextStyle(
+                              color: (isSuccess ?? false) ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isTesting
+                  ? null
+                  : () async {
+                      setModalState(() {
+                        isTesting = true;
+                        testResult = null;
+                      });
+                      final ok = await ApiConfig.testConnection(serverController.text);
+                      setModalState(() {
+                        isTesting = false;
+                        isSuccess = ok;
+                        testResult = ok
+                            ? 'Server reachable! Backend is online.'
+                            : 'Connection timed out. Ensure backend is running and Windows Firewall allows port 8000.';
+                      });
+                    },
+              child: const Text('Test Ping', style: TextStyle(color: Color(0xFF38BDF8))),
+            ),
+            OutlinedButton(
+              onPressed: () async {
+                await ApiConfig.resetToDefault();
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                }
+                if (mounted) setState(() {});
+              },
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
+              ),
+              child: const Text('Reset', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                await ApiConfig.setBaseUrl(serverController.text);
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                }
+                if (mounted) setState(() {});
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Save & Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildCompanyBrandLogo(CompanySettings settings, {double size = 96}) {

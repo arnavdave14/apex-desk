@@ -128,21 +128,30 @@ def get_projects(
     if not include_archived:
         query = query.filter(models.Project.archived_at == None)
 
-    # RBAC: Non-admin employees only see authorized projects
+    # RBAC: Non-admin employees only see authorized projects where they are added
     is_admin = (current_user.role or "").upper() == "ADMIN"
     if not is_admin:
-        emp_id = current_user.employee_id or ""
+        valid_emp_ids = {
+            str(current_user.id),
+            (current_user.employee_id or "").strip(),
+            (current_user.email or "").strip().lower(),
+        }
+        valid_emp_ids.discard("")
+
+        user_name_clean = (current_user.name or "").strip()
+
         member_proj_ids = db.query(models.ProjectMember.project_id).filter(
-            models.ProjectMember.employee_id == emp_id
-        ).subquery()
-        task_proj_ids = db.query(models.Task.project_id).filter(
-            models.Task.assigned_to == emp_id
+            (models.ProjectMember.employee_id.in_(valid_emp_ids)) |
+            (models.ProjectMember.employee_name.ilike(user_name_clean))
         ).subquery()
 
+        manager_identifiers = valid_emp_ids | {user_name_clean}
+        manager_identifiers.discard("")
+
         query = query.filter(
-            (models.Project.manager_id == emp_id) |
-            (models.Project.id.in_(member_proj_ids)) |
-            (models.Project.id.in_(task_proj_ids))
+            (models.Project.manager_id.in_(manager_identifiers)) |
+            (models.Project.manager_name.ilike(user_name_clean)) |
+            (models.Project.id.in_(member_proj_ids))
         )
 
     projects = query.order_by(models.Project.created_at.desc()).all()
@@ -581,11 +590,18 @@ def create_task(
     emp_id = current_user.employee_id or str(current_user.id)
     is_admin = (current_user.role or "").upper() == "ADMIN"
 
+    valid_identifiers = {
+        str(current_user.id),
+        (current_user.employee_id or "").strip(),
+        (current_user.email or "").strip().lower(),
+    }
+    valid_identifiers.discard("")
+
     # Authorization checks
     if not is_admin:
         # Regular employee:
         # 1. Cannot assign task to another employee
-        if task.assigned_to and task.assigned_to != emp_id:
+        if task.assigned_to and task.assigned_to.strip() not in valid_identifiers:
             raise HTTPException(status_code=403, detail="Employees can only create personal tasks for themselves")
         # 2. Cannot create tasks in unauthorized projects
         if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
@@ -596,7 +612,7 @@ def create_task(
 
     # If employee, force self-assignment
     if not is_admin:
-        data["assigned_to"] = emp_id
+        data["assigned_to"] = current_user.employee_id or str(current_user.id)
         data["assigned_employee_name"] = current_user.name
 
     # Only stamp assigned_at when delegated/assigned to someone other than the creator

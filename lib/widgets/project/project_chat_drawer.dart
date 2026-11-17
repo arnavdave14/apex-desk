@@ -3,10 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/project_model.dart';
 import '../../models/project_message_model.dart';
+import '../../models/task_model.dart';
+import '../../providers/employees_provider.dart';
 import '../../providers/project_chat_provider.dart';
+import '../../providers/project_task_provider.dart';
+import '../../providers/projects_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/project_service.dart';
+import '../../services/task_service.dart';
+import '../../widgets/premium/toast_service.dart';
 import '../../theme/app_colors.dart';
 import 'project_chat_bubble.dart';
 import 'project_chat_composer.dart';
@@ -115,17 +121,34 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
   }
 
   Future<void> _loadProjectMembers() async {
+    List<ProjectMemberModel> members = [];
     if (widget.project.members.isNotEmpty) {
-      setState(() => _projectMembers = widget.project.members);
-      return;
+      members = List.from(widget.project.members);
+    } else {
+      try {
+        final service = ProjectService();
+        members = await service.fetchProjectMembers(widget.project.id);
+      } catch (_) {}
     }
-    try {
-      final service = ProjectService();
-      final list = await service.fetchProjectMembers(widget.project.id);
-      if (mounted) {
-        setState(() => _projectMembers = list);
+
+    if (members.isEmpty) {
+      // Fallback to employees list so @ mention suggestions work even if no members added yet
+      final employees = ref.read(employeesProvider);
+      if (employees.isNotEmpty) {
+        members = employees.map((e) => ProjectMemberModel(
+          id: int.tryParse(e.id) ?? 0,
+          projectId: widget.projectId,
+          employeeId: e.id,
+          employeeName: e.name,
+          role: e.designation.isNotEmpty ? e.designation : e.role,
+          createdAt: DateTime.now(),
+        )).toList();
       }
-    } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _projectMembers = members);
+    }
   }
 
   @override
@@ -208,10 +231,13 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
 
     final isArchived = widget.project.isArchived;
 
+    final screenWidth = MediaQuery.of(context).size.width;
+    final drawerWidth = screenWidth < 500 ? screenWidth : 480.0;
+
     return Material(
       color: Colors.transparent,
       child: Container(
-        width: 480,
+        width: drawerWidth,
         height: double.infinity,
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
@@ -350,6 +376,7 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
                 replyingTo: chatState.replyingTo,
                 projectMembers: _projectMembers,
                 onCancelReply: () => chatNotifier.setReplyingTo(null),
+                onCreateTask: () => _showCreateTaskDialog(context, isDark, chatNotifier),
                 onTyping: (isTyping) => chatNotifier.sendTyping(isTyping),
                 onSend: ({
                   required String text,
@@ -404,7 +431,7 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
     final memberLabel = memberCount == 1 ? '1 member' : '$memberCount members';
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
+      padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border(
@@ -416,18 +443,18 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: const Icon(
               LucideIcons.messageSquare,
               color: AppColors.primary,
-              size: 18,
+              size: 17,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -438,61 +465,79 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      width: 6.5,
-                      height: 6.5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: chatState.accessRevoked
-                            ? AppColors.error
-                            : (chatState.isConnected
-                                ? AppColors.success
-                                : (chatState.isPollingFallback
-                                    ? const Color(0xFFF59E0B)
-                                    : Colors.grey)),
+                InkWell(
+                  onTap: () => _showMembersDialog(context, isDark, chatNotifier),
+                  borderRadius: BorderRadius.circular(4),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: chatState.accessRevoked
+                              ? AppColors.error
+                              : (chatState.isConnected
+                                  ? AppColors.success
+                                  : (chatState.isPollingFallback
+                                      ? const Color(0xFFF59E0B)
+                                      : Colors.grey)),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      chatState.accessRevoked
-                          ? 'Access Revoked'
-                          : (chatState.isConnected
-                              ? 'Real-time'
-                              : (chatState.isPollingFallback ? 'Live Sync' : 'Connecting')),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white54 : Colors.grey.shade600,
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          '${chatState.accessRevoked ? "Revoked" : (chatState.isConnected ? "Live" : (chatState.isPollingFallback ? "Sync" : "Connecting"))} • $status • $memberLabel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                          ),
+                        ),
                       ),
-                    ),
-                    Text(
-                      ' • $status • $memberLabel',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white38 : Colors.grey.shade500,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 4),
+          // Team Members & Add Member button
+          _headerIconButton(
+            icon: Icon(
+              LucideIcons.users,
+              size: 16,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+            tooltip: 'Team Members ($memberCount)',
+            onPressed: () => _showMembersDialog(context, isDark, chatNotifier),
+          ),
+          const SizedBox(width: 2),
+          // Jira Tasks button
+          _headerIconButton(
+            icon: const Icon(
+              LucideIcons.kanbanSquare,
+              size: 16,
+              color: Color(0xFF38BDF8),
+            ),
+            tooltip: 'Jira Tasks & Create Issue',
+            onPressed: () => _showTasksSheet(context, isDark, chatNotifier),
+          ),
+          const SizedBox(width: 2),
           // Search button
-          IconButton(
+          _headerIconButton(
             icon: Icon(
               LucideIcons.search,
-              size: 18,
+              size: 16,
               color: _isSearchOpen ? AppColors.primary : (isDark ? Colors.white70 : Colors.black87),
             ),
             tooltip: 'Search messages',
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(),
             onPressed: () {
               setState(() {
                 _isSearchOpen = !_isSearchOpen;
@@ -503,20 +548,18 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
               });
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           // Pinned messages button
           Stack(
             clipBehavior: Clip.none,
             children: [
-              IconButton(
+              _headerIconButton(
                 icon: Icon(
                   LucideIcons.pin,
-                  size: 18,
+                  size: 16,
                   color: _isPinnedPanelOpen ? Colors.amber : (isDark ? Colors.white70 : Colors.black87),
                 ),
                 tooltip: 'Pinned messages',
-                padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(),
                 onPressed: () {
                   setState(() {
                     _isPinnedPanelOpen = !_isPinnedPanelOpen;
@@ -525,11 +568,11 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
               ),
               if (chatState.pinnedMessages.isNotEmpty)
                 Positioned(
-                  top: 4,
-                  right: 4,
+                  top: 2,
+                  right: 2,
                   child: Container(
-                    width: 7,
-                    height: 7,
+                    width: 6,
+                    height: 6,
                     decoration: const BoxDecoration(
                       color: Colors.amber,
                       shape: BoxShape.circle,
@@ -538,16 +581,36 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
                 ),
             ],
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           // Close button
-          IconButton(
-            icon: const Icon(LucideIcons.x, size: 19),
+          _headerIconButton(
+            icon: const Icon(LucideIcons.x, size: 17),
             tooltip: 'Close Chat',
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _headerIconButton({
+    required Widget icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Center(child: icon),
+          ),
+        ),
       ),
     );
   }
@@ -1086,6 +1149,645 @@ class _ProjectChatDrawerState extends ConsumerState<ProjectChatDrawer> {
           ],
         ),
       ),
+    );
+  }
+
+  void _showMembersDialog(BuildContext context, bool isDark, ProjectChatNotifier chatNotifier) {
+    final currentUser = ref.read(currentUserProvider).asData?.value;
+    final isAdmin = (currentUser?.role ?? '').toUpperCase() == 'ADMIN';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(LucideIcons.users, color: AppColors.primary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Project Team Members', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                    Text(
+                      '${_projectMembers.length} active in this chat group',
+                      style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+              if (isAdmin)
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showAddMemberDialog(context, isDark, chatNotifier);
+                  },
+                  icon: const Icon(LucideIcons.userPlus, size: 14, color: Colors.white),
+                  label: const Text(
+                    'Add Member',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    elevation: 1,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            height: 320,
+            child: _projectMembers.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.users, size: 40, color: isDark ? Colors.white24 : Colors.grey.shade300),
+                        const SizedBox(height: 10),
+                        Text(
+                          'No members added yet',
+                          style: TextStyle(color: isDark ? Colors.white60 : Colors.black54, fontSize: 13),
+                        ),
+                        if (isAdmin) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _showAddMemberDialog(context, isDark, chatNotifier);
+                            },
+                            icon: const Icon(LucideIcons.userPlus, size: 14),
+                            label: const Text('Add First Member'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: _projectMembers.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                    ),
+                    itemBuilder: (context, i) {
+                      final m = _projectMembers[i];
+                      final initial = m.employeeName.isNotEmpty ? m.employeeName[0].toUpperCase() : '?';
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                          child: Text(
+                            initial,
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB), fontSize: 13),
+                          ),
+                        ),
+                        title: Text(
+                          m.employeeName,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${m.role} • ID: ${m.employeeId}',
+                          style: TextStyle(fontSize: 11, color: isDark ? Colors.white38 : Colors.grey.shade500),
+                        ),
+                        trailing: isAdmin
+                            ? IconButton(
+                                icon: const Icon(LucideIcons.trash2, size: 16, color: Colors.redAccent),
+                                tooltip: 'Remove from group',
+                                onPressed: () async {
+                                  await ref.read(projectsProvider.notifier).removeMember(widget.project.id, m.employeeId);
+                                  await _loadProjectMembers();
+                                  setS(() {});
+                                  if (context.mounted) {
+                                    ToastService.success(context, 'Removed ${m.employeeName} from project');
+                                  }
+                                },
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddMemberDialog(BuildContext context, bool isDark, ProjectChatNotifier chatNotifier) {
+    final employees = ref.read(employeesProvider);
+    String? selectedEmpId;
+    String? selectedEmpName;
+    String role = 'Member';
+    bool isSaving = false;
+
+    // Filter out employees who are already members
+    final existingEmpIds = _projectMembers.map((m) => m.employeeId.toLowerCase().trim()).toSet();
+    final availableEmps = employees.where((e) => !existingEmpIds.contains(e.id.toLowerCase().trim())).toList();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(LucideIcons.userPlus, color: Color(0xFF2563EB), size: 18),
+              ),
+              const SizedBox(width: 10),
+              const Text('Add Member to Project', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Select an employee to add to this project. They will gain access to this chat channel and project tasks.',
+                  style: TextStyle(fontSize: 12.5, color: isDark ? Colors.white60 : Colors.black54),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedEmpId,
+                  dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Employee *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    prefixIcon: Icon(LucideIcons.user, size: 16),
+                  ),
+                  items: availableEmps.map((emp) {
+                    return DropdownMenuItem(
+                      value: emp.id,
+                      child: Text('${emp.name} (${emp.designation.isNotEmpty ? emp.designation : emp.role})', style: const TextStyle(fontSize: 13)),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      final found = availableEmps.firstWhere((e) => e.id == val);
+                      setS(() {
+                        selectedEmpId = val;
+                        selectedEmpName = found.name;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: role,
+                  dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  decoration: const InputDecoration(
+                    labelText: 'Project Role',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                    prefixIcon: Icon(LucideIcons.briefcase, size: 16),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Member', child: Text('Member')),
+                    DropdownMenuItem(value: 'Developer', child: Text('Developer')),
+                    DropdownMenuItem(value: 'Designer', child: Text('Designer')),
+                    DropdownMenuItem(value: 'QA Engineer', child: Text('QA Engineer')),
+                    DropdownMenuItem(value: 'Team Lead', child: Text('Team Lead')),
+                    DropdownMenuItem(value: 'Project Manager', child: Text('Project Manager')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setS(() => role = val);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: (selectedEmpId == null || isSaving)
+                  ? null
+                  : () async {
+                      setS(() => isSaving = true);
+                      try {
+                        await ref.read(projectsProvider.notifier).addMember(
+                              widget.project.id,
+                              selectedEmpId!,
+                              selectedEmpName ?? '',
+                              role: role,
+                            );
+                        await _loadProjectMembers();
+
+                        // Slack-like message broadcast
+                        await chatNotifier.sendMessage(
+                          text: '👋 Welcome @$selectedEmpName to the project team ($role)!',
+                        );
+
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          ToastService.success(context, 'Added $selectedEmpName to project team');
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setS(() => isSaving = false);
+                          ToastService.error(context, e.toString().replaceAll('Exception: ', ''));
+                        }
+                      }
+                    },
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFF93C5FD),
+                disabledForegroundColor: Colors.white70,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              child: Text(
+                isSaving ? 'Adding...' : 'Add Member',
+                style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showCreateTaskDialog(BuildContext context, bool isDark, ProjectChatNotifier chatNotifier) {
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    String priority = 'Medium';
+    DateTime? dueDate;
+    String? assignedTo;
+    String? assignedToName;
+    bool isSaving = false;
+
+    final employees = ref.read(employeesProvider);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(LucideIcons.checkSquare, color: Color(0xFF38BDF8), size: 18),
+              ),
+              const SizedBox(width: 10),
+              const Text('Create Jira Task & Share', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Creates an issue on the Jira board for this project and broadcasts a card to this chat channel.',
+                    style: TextStyle(fontSize: 12.5, color: isDark ? Colors.white60 : Colors.black54),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Task Title *',
+                      hintText: 'e.g. Implement authentication flow',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      hintText: 'Detailed requirements or acceptance criteria...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: assignedTo,
+                    dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    decoration: const InputDecoration(
+                      labelText: 'Assignee *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      prefixIcon: Icon(LucideIcons.userCheck, size: 16),
+                    ),
+                    items: employees.map((emp) {
+                      return DropdownMenuItem(
+                        value: emp.id,
+                        child: Text('${emp.name} (${emp.designation})', style: const TextStyle(fontSize: 13)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        final found = employees.firstWhere((e) => e.id == val);
+                        setS(() {
+                          assignedTo = val;
+                          assignedToName = found.name;
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: priority,
+                          dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                          decoration: const InputDecoration(
+                            labelText: 'Priority',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Low', child: Text('Low')),
+                            DropdownMenuItem(value: 'Medium', child: Text('Medium')),
+                            DropdownMenuItem(value: 'High', child: Text('High')),
+                            DropdownMenuItem(value: 'Urgent', child: Text('Urgent')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) setS(() => priority = val);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: dueDate ?? DateTime.now(),
+                              firstDate: DateTime.now().subtract(const Duration(days: 7)),
+                              lastDate: DateTime.now().add(const Duration(days: 365)),
+                            );
+                            if (picked != null) setS(() => dueDate = picked);
+                          },
+                          icon: const Icon(LucideIcons.calendar, size: 14),
+                          label: Text(
+                            dueDate != null ? '${dueDate!.day}/${dueDate!.month}' : 'Due Date',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: (titleCtrl.text.trim().isEmpty || assignedTo == null || isSaving)
+                  ? null
+                  : () async {
+                      setS(() => isSaving = true);
+                      try {
+                        final title = titleCtrl.text.trim();
+                        final desc = descCtrl.text.trim();
+
+                        // 1. Create task in backend
+                        await TaskService().createTask(
+                          TaskModel(
+                            id: '',
+                            title: title,
+                            description: desc,
+                            assignedTo: assignedTo!,
+                            assignedToName: assignedToName ?? '',
+                            assignedBy: widget.project.id,
+                            status: 'Pending',
+                            priority: priority,
+                            createdAt: DateTime.now(),
+                            updatedAt: DateTime.now(),
+                            dueDate: dueDate,
+                          ),
+                        );
+                        await ref.read(projectTasksProvider.notifier).refresh();
+
+                        // 2. Broadcast Jira card in Slack-style chat
+                        final jiraMessage = '📋 [JIRA TASK CREATED] **$title**\n'
+                            '👤 Assigned to: @${assignedToName ?? assignedTo}\n'
+                            '⚡ Priority: $priority • 📌 Status: Pending'
+                            '${desc.isNotEmpty ? '\n📝 $desc' : ''}';
+
+                        await chatNotifier.sendMessage(text: jiraMessage);
+
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          ToastService.success(context, 'Task created and posted to chat', title: 'Jira Task');
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setS(() => isSaving = false);
+                          ToastService.error(context, e.toString().replaceAll('Exception: ', ''));
+                        }
+                      }
+                    },
+              icon: const Icon(LucideIcons.checkSquare, size: 15, color: Colors.white),
+              label: Text(
+                isSaving ? 'Creating...' : 'Create & Share',
+                style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showTasksSheet(BuildContext context, bool isDark, ProjectChatNotifier chatNotifier) {
+    final tasks = ref.watch(projectTasksProvider).where((t) => t.projectId == widget.project.id).toList();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white24 : Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(LucideIcons.kanbanSquare, color: Color(0xFF38BDF8), size: 20),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Project Tasks & Jira Board (${tasks.length})',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showCreateTaskDialog(context, isDark, chatNotifier);
+                    },
+                    icon: const Icon(LucideIcons.plus, size: 14, color: Colors.white),
+                    label: const Text(
+                      'New Task',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: tasks.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.checkSquare, size: 40, color: isDark ? Colors.white24 : Colors.grey.shade300),
+                            const SizedBox(height: 10),
+                            Text(
+                              'No tasks linked to this project yet',
+                              style: TextStyle(color: isDark ? Colors.white60 : Colors.black54),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: tasks.length,
+                        separatorBuilder: (_, __) => Divider(
+                          height: 1,
+                          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                        ),
+                        itemBuilder: (context, i) {
+                          final t = tasks[i];
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: (t.status == 'Done' || t.status == 'Completed')
+                                    ? const Color(0xFF22C55E).withValues(alpha: 0.15)
+                                    : const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                (t.status == 'Done' || t.status == 'Completed')
+                                    ? LucideIcons.checkCircle
+                                    : LucideIcons.clock,
+                                size: 16,
+                                color: (t.status == 'Done' || t.status == 'Completed')
+                                    ? const Color(0xFF22C55E)
+                                    : const Color(0xFF38BDF8),
+                              ),
+                            ),
+                            title: Text(
+                              t.title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                color: isDark ? Colors.white : Colors.black87,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Assigned: ${t.assignedEmployeeName ?? t.assignedTo} • ${t.priority}',
+                              style: TextStyle(fontSize: 11.5, color: isDark ? Colors.white38 : Colors.grey.shade500),
+                            ),
+                            trailing: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                t.status,
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

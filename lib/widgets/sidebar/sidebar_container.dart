@@ -97,6 +97,7 @@ class SidebarContainer extends ConsumerWidget {
               SidebarNavigationItem(title: 'Employees', route: '/admin/employees', icon: LucideIcons.users),
               SidebarNavigationItem(title: 'Leads', route: '/admin/leads', icon: LucideIcons.userPlus),
               SidebarNavigationItem(title: 'Projects', route: '/admin/projects', icon: LucideIcons.folder),
+              SidebarNavigationItem(title: 'Tasks', route: '/admin/tasks', icon: LucideIcons.listTodo),
               SidebarNavigationItem(title: 'Attendance', route: '/admin/attendance', icon: LucideIcons.clock),
               SidebarNavigationItem(title: 'Leave Requests', route: '/admin/leave-requests', icon: LucideIcons.calendarDays),
               // Payment section removed (not connected to ERP, payments handled manually via banking)

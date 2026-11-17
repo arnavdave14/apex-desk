@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'api_config.dart';
 import 'auth_service.dart';
 
 class AdminSessionManager {
@@ -51,7 +52,7 @@ class AdminSessionManager {
     if (!_isMonitoring || _currentToken == null) return;
 
     try {
-      final wsUrl = 'ws://127.0.0.1:8000/ws/admin/session?token=$_currentToken';
+      final wsUrl = '${ApiConfig.wsBaseUrl}/ws/admin/session?token=$_currentToken';
       _socket = await WebSocket.connect(wsUrl).timeout(const Duration(seconds: 5));
 
       _pingTimer?.cancel();

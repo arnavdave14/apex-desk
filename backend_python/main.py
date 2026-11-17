@@ -461,6 +461,7 @@ async def lifespan(app: FastAPI):
             existing_admin.email = admin_email
             if existing_admin.role.upper() != "ADMIN":
                 existing_admin.role = "ADMIN"
+            existing_admin.require_otp_login = False
             if admin_password and not verify_password(admin_password, existing_admin.password_hash):
                 existing_admin.password_hash = hash_password(admin_password)
                 logging.info("Synchronized predefined Admin password with ADMIN_PASSWORD from .env.")

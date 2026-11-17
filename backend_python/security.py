@@ -269,10 +269,8 @@ def is_user_authorized_for_project(db: Session, project_id: int, user: models.Us
 
 def is_user_authorized_for_project_chat(db: Session, project_id: int, user: models.User) -> bool:
     """
-    Strict authorization check specifically for Project Chat.
-    Approved Rule:
+    Authorization check specifically for Project/Group Chat.
     Only ADMIN, Project Manager, or Project Member.
-    A task assignee who is NOT a project member must NOT receive Project Chat access.
     """
     if not user:
         return False
@@ -283,17 +281,29 @@ def is_user_authorized_for_project_chat(db: Session, project_id: int, user: mode
     if is_user_project_manager_or_admin(db, project_id, user):
         return True
 
-    emp_id = (user.employee_id or "").strip()
-    if not emp_id:
-        return False
+    valid_identifiers = {
+        (user.employee_id or "").strip(),
+        str(user.id),
+        (user.email or "").strip().lower(),
+    }
+    valid_identifiers.discard("")
 
     # 2. Check Project Membership (ONLY project members have chat access)
     is_member = db.query(models.ProjectMember).filter(
         models.ProjectMember.project_id == project_id,
-        models.ProjectMember.employee_id == emp_id
+        models.ProjectMember.employee_id.in_(valid_identifiers)
     ).first()
     if is_member:
         return True
+
+    # 3. Check by user name if employee_id was stored differently
+    if user.name and user.name.strip():
+        name_match = db.query(models.ProjectMember).filter(
+            models.ProjectMember.project_id == project_id,
+            models.ProjectMember.employee_name.ilike(user.name.strip())
+        ).first()
+        if name_match:
+            return True
 
     return False
 

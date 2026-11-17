@@ -4,10 +4,13 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/task_daily_update_model.dart';
+import '../../models/today_task_model.dart';
 import '../../providers/project_task_provider.dart';
+import '../../providers/today_tasks_provider.dart';
 import '../../services/task_service.dart';
 import '../../theme/app_colors.dart';
 import '../premium/toast_service.dart';
+import '../dashboard/dialogs/add_today_task_dialog.dart';
 
 class TaskDailyUpdateDialog extends ConsumerStatefulWidget {
   final int taskId;
@@ -124,15 +127,20 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
   }
 
   Future<void> _submit() async {
-    final summary = _summaryCtrl.text.trim();
+    var summary = _summaryCtrl.text.trim();
+    final blockers = _blockersCtrl.text.trim();
     if (summary.isEmpty) {
-      ToastService.warning(
-        context,
-        'Please write what you worked on today.',
-        title: 'Summary Required',
-        source: 'Tasks',
-      );
-      return;
+      if (blockers.isNotEmpty) {
+        summary = 'Note: $blockers';
+      } else {
+        ToastService.warning(
+          context,
+          'Please enter a work summary or a note before submitting.',
+          title: 'Update or Note Required',
+          source: 'Tasks',
+        );
+        return;
+      }
     }
 
     setState(() => _isSubmitting = true);
@@ -141,7 +149,7 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
       await TaskService().postTaskDailyUpdate(
         taskId: widget.taskId,
         summary: summary,
-        blockers: _blockersCtrl.text.trim(),
+        blockers: blockers.isNotEmpty ? blockers : null,
         hoursSpent: hours,
         progressPercent: _progress.round(),
         statusAfter: _statusAfter,
@@ -149,12 +157,13 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
       _summaryCtrl.clear();
       _blockersCtrl.clear();
       ref.invalidate(projectTasksProvider);
+      ref.invalidate(todayTasksProvider);
       widget.onUpdated?.call();
       await _loadUpdates();
       if (mounted) {
         ToastService.success(
           context,
-          'Daily task update submitted!',
+          'Daily task update submitted and added to timeline!',
           title: 'Update Sent',
           source: 'Tasks',
         );
@@ -211,6 +220,25 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.of(context).pop();
+              final allTasks = ref.read(todayTasksProvider);
+              final task = allTasks.cast<TodayTask?>().firstWhere(
+                (t) => t?.id == widget.taskId,
+                orElse: () => null,
+              );
+              if (task != null) {
+                showAddTodayTaskDialog(context, editTask: task);
+              }
+            },
+            icon: const Icon(LucideIcons.userCheck, size: 13),
+            label: const Text('Reassign / Edit', style: TextStyle(fontSize: 11)),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
           ),
         ],
@@ -353,8 +381,18 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: _isSubmitting ? null : _submit,
-                    icon: const Icon(LucideIcons.send, size: 14),
-                    label: Text(_isSubmitting ? 'Submitting...' : 'Send Today\'s Update'),
+                    icon: const Icon(LucideIcons.send, size: 14, color: Colors.white),
+                    label: Text(
+                      _isSubmitting ? 'Submitting...' : 'Send Today\'s Update / Note',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                      elevation: 1,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
                   ),
                 ),
               ],

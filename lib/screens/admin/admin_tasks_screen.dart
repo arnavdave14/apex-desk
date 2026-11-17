@@ -5,6 +5,9 @@ import 'package:intl/intl.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../providers/employees_provider.dart';
 import '../../models/today_task_model.dart';
+import '../../models/task_daily_update_model.dart';
+import '../../services/task_service.dart';
+import '../../widgets/project/task_daily_update_dialog.dart';
 import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
 import '../../widgets/common/apex_action_menu.dart';
@@ -54,11 +57,46 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
   String _query = '';
   String? _selectedEmployeeName;
 
+  // Tabs: 0 = Tasks & Jira, 1 = Employee Daily Updates
+  int _currentTab = 0;
+  List<TaskDailyUpdateModel> _dailyUpdates = [];
+  bool _isLoadingUpdates = false;
+  String? _updatesEmployeeFilter;
+  final _updatesSearchCtrl = TextEditingController();
+  String _updatesQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDailyUpdates();
+  }
+
   @override
   void dispose() {
     _scrollCtrl.dispose();
     _searchCtrl.dispose();
+    _updatesSearchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDailyUpdates() async {
+    if (!mounted) return;
+    setState(() => _isLoadingUpdates = true);
+    try {
+      final updates = await TaskService().getAdminTaskUpdates(
+        employeeId: _updatesEmployeeFilter,
+      );
+      if (mounted) {
+        setState(() {
+          _dailyUpdates = updates;
+          _isLoadingUpdates = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingUpdates = false);
+      }
+    }
   }
 
   // ── Filter logic ──────────────────────────────────────────────────────────
@@ -134,52 +172,64 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
-          _buildHeader(isDark),
+          // Header with Segmented Tab Switcher
+          _buildHeader(isDark, all.length),
           const SizedBox(height: 18),
 
-          // Stats row
-          _buildStatsRow(isDark, stats),
-          const SizedBox(height: 18),
+          if (_currentTab == 0) ...[
+            // Stats row
+            _buildStatsRow(isDark, stats),
+            const SizedBox(height: 18),
 
-          // Employee Workload Overview (Workload visibility only)
-          _buildEmployeeWorkloadOverview(all, isDark),
-          const SizedBox(height: 18),
+            // Employee Workload Overview (Workload visibility only)
+            _buildEmployeeWorkloadOverview(all, isDark),
+            const SizedBox(height: 18),
 
-          // Search + Add
-          Row(
-            children: [
-              Expanded(child: _buildSearch(isDark)),
-              const SizedBox(width: 12),
-              FilledButton.icon(
-                onPressed: () => showAddTodayTaskDialog(context),
-                icon: const Icon(LucideIcons.plus, size: 15),
-                label: const Text('Add Task', style: TextStyle(fontSize: 13)),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
+            // Search + Add
+            Row(
+              children: [
+                Expanded(child: _buildSearch(isDark)),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: () => showAddTodayTaskDialog(context),
+                  icon: const Icon(LucideIcons.plus, size: 15, color: Colors.white),
+                  label: const Text(
+                    'Add Task',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
+              ],
+            ),
+            const SizedBox(height: 12),
 
-          // Filter chips
-          _buildFilterChips(all, stats, isDark),
-          const SizedBox(height: 14),
+            // Filter chips
+            _buildFilterChips(all, stats, isDark),
+            const SizedBox(height: 14),
 
-          // Count label
-          _buildCountLabel(all, filtered, isDark),
-          const SizedBox(height: 10),
+            // Count label
+            _buildCountLabel(all, filtered, isDark),
+            const SizedBox(height: 10),
 
-          // List
-          Expanded(
-            child: filtered.isEmpty
-                ? _buildEmpty(isDark)
-                : _buildList(filtered, isDark),
-          ),
+            // List
+            Expanded(
+              child: filtered.isEmpty
+                  ? _buildEmpty(isDark)
+                  : _buildList(filtered, isDark),
+            ),
+          ] else ...[
+            // Tab 1: Employee Daily Updates Feed
+            Expanded(
+              child: _buildDailyUpdatesTab(isDark),
+            ),
+          ],
         ],
       ),
     );
@@ -187,7 +237,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
 
   // ── Header ────────────────────────────────────────────────────────────────
 
-  Widget _buildHeader(bool isDark) {
+  Widget _buildHeader(bool isDark, int totalTasks) {
     return Row(
       children: [
         Container(
@@ -207,7 +257,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Task Management',
+              'Task & Jira Management',
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
@@ -223,7 +273,120 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
             ),
           ],
         ),
+        const Spacer(),
+        // Segmented Tab Switcher
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildTabButton(
+                icon: LucideIcons.listTodo,
+                label: 'Tasks & Jira Board',
+                count: totalTasks,
+                isSelected: _currentTab == 0,
+                isDark: isDark,
+                onTap: () => setState(() => _currentTab = 0),
+              ),
+              const SizedBox(width: 4),
+              _buildTabButton(
+                icon: LucideIcons.calendarCheck2,
+                label: "Employee Today's Updates",
+                count: _dailyUpdates.length,
+                isSelected: _currentTab == 1,
+                isDark: isDark,
+                onTap: () {
+                  setState(() => _currentTab = 1);
+                  _loadDailyUpdates();
+                },
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _buildTabButton({
+    required IconData icon,
+    required String label,
+    required int count,
+    required bool isSelected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? (isDark ? const Color(0xFF334155) : Colors.white)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: isSelected
+                  ? const Color(0xFF6366F1)
+                  : (isDark ? Colors.white60 : Colors.black54),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                color: isSelected
+                    ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                    : (isDark ? Colors.white60 : Colors.black54),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                    : (isDark ? const Color(0xFF475569) : const Color(0xFFE2E8F0)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected
+                      ? const Color(0xFF6366F1)
+                      : (isDark ? Colors.white70 : Colors.black54),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -603,6 +766,567 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
       ),
     );
   }
+
+  // ── Employee Daily Updates Feed Tab ───────────────────────────────────────
+
+  Widget _buildDailyUpdatesTab(bool isDark) {
+    final employees = ref.watch(employeesProvider);
+    final now = DateTime.now();
+
+    // Filter updates by search query
+    final filteredUpdates = _dailyUpdates.where((u) {
+      if (_updatesQuery.isNotEmpty) {
+        final q = _updatesQuery.toLowerCase();
+        final matchSummary = u.summary.toLowerCase().contains(q);
+        final matchTask = (u.taskTitle ?? '').toLowerCase().contains(q);
+        final matchEmp = (u.employeeName ?? '').toLowerCase().contains(q);
+        final matchBlocker = (u.blockers ?? '').toLowerCase().contains(q);
+        if (!matchSummary && !matchTask && !matchEmp && !matchBlocker) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    // Stats calculations
+    final todayUpdates = _dailyUpdates.where((u) =>
+      u.updateDate.year == now.year &&
+      u.updateDate.month == now.month &&
+      u.updateDate.day == now.day
+    ).toList();
+
+    final todayHours = todayUpdates.fold<double>(0.0, (sum, u) => sum + u.hoursSpent);
+    final totalBlockers = _dailyUpdates.where((u) =>
+      u.blockers != null && u.blockers!.trim().isNotEmpty && u.blockers!.trim().toLowerCase() != 'none'
+    ).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Daily Updates Stats Row
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _StatPill(
+                label: 'Total Updates',
+                value: _dailyUpdates.length,
+                color: const Color(0xFF6366F1),
+                isDark: isDark,
+              ),
+              const SizedBox(width: 10),
+              _StatPill(
+                label: "Today's Updates",
+                value: todayUpdates.length,
+                color: const Color(0xFF10B981),
+                isDark: isDark,
+              ),
+              const SizedBox(width: 10),
+              _StatPill(
+                label: 'Hours Logged Today',
+                value: todayHours.round(),
+                color: const Color(0xFF38BDF8),
+                isDark: isDark,
+              ),
+              const SizedBox(width: 10),
+              _StatPill(
+                label: '⚠️ Active Blockers',
+                value: totalBlockers,
+                color: const Color(0xFFEF4444),
+                isDark: isDark,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Controls bar: Search + Employee Filter Dropdown + Refresh
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 42,
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: TextField(
+                  controller: _updatesSearchCtrl,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white : const Color(0xFF1E293B),
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Search updates by task, employee, summary or blocker…',
+                    hintStyle: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                    prefixIcon: Icon(
+                      LucideIcons.search,
+                      size: 15,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                    suffixIcon: _updatesQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(
+                              LucideIcons.x,
+                              size: 14,
+                              color: isDark ? Colors.white38 : Colors.black38,
+                            ),
+                            onPressed: () {
+                              _updatesSearchCtrl.clear();
+                              setState(() => _updatesQuery = '');
+                            },
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  onChanged: (v) => setState(() => _updatesQuery = v.toLowerCase().trim()),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            // Employee Filter Dropdown
+            Container(
+              height: 42,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.08),
+                ),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  value: _updatesEmployeeFilter,
+                  dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  hint: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.user, size: 14, color: Color(0xFF6366F1)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'All Employees',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                  items: [
+                    DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'All Employees',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ),
+                    ...employees.map((emp) => DropdownMenuItem<String?>(
+                      value: emp.id,
+                      child: Text(
+                        '${emp.name} (${emp.id})',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    )),
+                  ],
+                  onChanged: (val) {
+                    setState(() => _updatesEmployeeFilter = val);
+                    _loadDailyUpdates();
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Refresh Button
+            IconButton(
+              icon: _isLoadingUpdates
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(LucideIcons.refreshCw, size: 16),
+              tooltip: 'Refresh Updates Feed',
+              style: IconButton.styleFrom(
+                backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
+              onPressed: _loadDailyUpdates,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // Count label
+        Text(
+          '${filteredUpdates.length} update${filteredUpdates.length == 1 ? '' : 's'} recorded',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // Feed List
+        Expanded(
+          child: _isLoadingUpdates
+              ? const Center(child: CircularProgressIndicator())
+              : (filteredUpdates.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(LucideIcons.calendarX, size: 48, color: isDark ? Colors.white24 : Colors.black26),
+                          const SizedBox(height: 14),
+                          Text(
+                            'No employee daily updates found',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Daily progress logs submitted by employees on Jira tasks will appear here.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark ? Colors.white38 : Colors.black38,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      itemCount: filteredUpdates.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, i) {
+                        return _buildUpdateCard(filteredUpdates[i], isDark);
+                      },
+                    )),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUpdateCard(TaskDailyUpdateModel update, bool isDark) {
+    final initial = (update.employeeName != null && update.employeeName!.isNotEmpty)
+        ? update.employeeName![0].toUpperCase()
+        : (update.employeeId.isNotEmpty ? update.employeeId[0].toUpperCase() : 'E');
+
+    final dateStr = DateFormat('MMM d, yyyy · h:mm a').format(update.createdAt ?? update.updateDate);
+    final hasBlocker = update.blockers != null &&
+        update.blockers!.trim().isNotEmpty &&
+        update.blockers!.trim().toLowerCase() != 'none';
+
+    final status = (update.statusAfter ?? 'Pending').toUpperCase();
+    final statusColor = status.contains('DONE') || status.contains('COMPLET')
+        ? const Color(0xFF10B981)
+        : (status.contains('PROGRESS') || status.contains('RUN')
+            ? const Color(0xFF3B82F6)
+            : (status.contains('REVIEW')
+                ? const Color(0xFF8B5CF6)
+                : const Color(0xFFF59E0B)));
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.07)
+              : const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header: Employee info & Date & Jira Task Link
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                child: Text(
+                  initial,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF6366F1),
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          update.employeeName ?? update.employeeId,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            update.employeeId,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      dateStr,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white38 : Colors.grey.shade500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Jira Task Tag (Clickable to open dialog)
+              InkWell(
+                onTap: () {
+                  TaskDailyUpdateDialog.show(
+                    context,
+                    taskId: update.taskId,
+                    taskTitle: update.taskTitle ?? 'Task #${update.taskId}',
+                    initialStatus: update.statusAfter ?? 'Pending',
+                    initialProgress: update.progressPercent,
+                    onUpdated: _loadDailyUpdates,
+                  );
+                },
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF38BDF8).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.kanbanSquare, size: 13, color: Color(0xFF38BDF8)),
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          update.taskTitle ?? 'Task #${update.taskId}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF38BDF8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Summary of work done
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF0F172A).withValues(alpha: 0.5) : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: isDark ? const Color(0xFF334155).withValues(alpha: 0.5) : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Text(
+              update.summary,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                color: isDark ? Colors.white.withValues(alpha: 0.9) : const Color(0xFF1E293B),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Blockers Warning Box (if any)
+          if (hasBlocker) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.alertTriangle, size: 14, color: Color(0xFFEF4444)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Blocker: ${update.blockers}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFEF4444),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Footer metrics: Progress bar, Hours Logged, Status
+          Row(
+            children: [
+              // Progress Bar
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Task Progress',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                          ),
+                        ),
+                        Text(
+                          '${update.progressPercent}%',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: (update.progressPercent / 100).clamp(0.0, 1.0),
+                        minHeight: 5,
+                        backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          update.progressPercent >= 100 ? const Color(0xFF10B981) : const Color(0xFF6366F1),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 20),
+
+              // Hours Spent
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(LucideIcons.clock, size: 12, color: Color(0xFF38BDF8)),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${update.hoursSpent.toStringAsFixed(1)} hrs',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF38BDF8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Status After Update
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  update.statusAfter ?? 'Pending',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -774,6 +1498,50 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
               const SizedBox(width: 8),
             ],
 
+            // Daily Updates button
+            InkWell(
+              onTap: () {
+                TaskDailyUpdateDialog.show(
+                  context,
+                  taskId: task.id,
+                  taskTitle: task.title,
+                  initialStatus: task.status,
+                  initialProgress: isCompleted ? 100 : 50,
+                  onUpdated: () {
+                    ref.read(todayTasksProvider.notifier).refresh();
+                  },
+                );
+              },
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: isDark ? 0.15 : 0.08),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: const Color(0xFF38BDF8).withValues(alpha: isDark ? 0.35 : 0.25),
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(LucideIcons.messageSquareText, size: 12, color: Color(0xFF38BDF8)),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Updates',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? const Color(0xFF7DD3FC) : const Color(0xFF0284C7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+
             // Context menu
             _WorkspaceMenu(
               task: task,
@@ -808,6 +1576,12 @@ class _WorkspaceMenu extends ConsumerWidget {
 
     final List<ApexMenuItem<String>> items = [
       ApexMenuItem(
+        value: 'updates',
+        icon: LucideIcons.messageSquareText,
+        label: 'Daily Updates / Jira History',
+        iconColor: const Color(0xFF38BDF8),
+      ),
+      ApexMenuItem(
         value: 'edit',
         icon: LucideIcons.edit2,
         label: 'Edit Task',
@@ -840,6 +1614,18 @@ class _WorkspaceMenu extends ConsumerWidget {
       items: items,
       onSelected: (v) {
         switch (v) {
+          case 'updates':
+            TaskDailyUpdateDialog.show(
+              context,
+              taskId: task.id,
+              taskTitle: task.title,
+              initialStatus: task.status,
+              initialProgress: task.isCompleted ? 100 : 50,
+              onUpdated: () {
+                ref.read(todayTasksProvider.notifier).refresh();
+              },
+            );
+            break;
           case 'edit':
             showAddTodayTaskDialog(context, editTask: task);
             break;

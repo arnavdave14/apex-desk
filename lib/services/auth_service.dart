@@ -7,8 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import '../models/user_model.dart';
 import 'admin_session_manager.dart';
+import 'api_config.dart';
 
-const String apiBaseUrl = 'http://127.0.0.1:8000';
+String get apiBaseUrl => ApiConfig.baseUrl;
 
 class LoginResponse {
   final bool success;

@@ -14,6 +14,7 @@ import '../../widgets/dashboard/today_tasks_section.dart';
 import '../../widgets/dashboard/action_center_section.dart';
 import '../../widgets/dashboard/recent_activity_section.dart';
 import '../../widgets/dashboard/running_projects_section.dart';
+import '../../widgets/dashboard/company_analytics_monitoring_section.dart';
 
 class OpenSearchNotification extends Notification {}
 
@@ -237,9 +238,16 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
                   ),
                   const SizedBox(height: 24),
 
-                  // ── 2 & 3. Today's Tasks & Action Center ──────────────────
-                  StaggeredEntrance(
+                  // ── 2. Executive Command Center: Monthly Analytics & Workforce Monitoring
+                  const StaggeredEntrance(
                     index: 1,
+                    child: CompanyAnalyticsMonitoringSection(),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // ── 3 & 4. Today's Tasks & Action Center ──────────────────
+                  StaggeredEntrance(
+                    index: 2,
                     child: _buildResponsiveRow(
                       context,
                       const TodayTasksSection(),
@@ -249,9 +257,9 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
                   ),
                   const SizedBox(height: 24),
 
-                  // ── 4 & 5. Recent Activity & Running Projects ─────────────
+                  // ── 5 & 6. Recent Activity & Running Projects ─────────────
                   StaggeredEntrance(
-                    index: 2,
+                    index: 3,
                     child: _buildResponsiveRow(
                       context,
                       const RecentActivitySection(),

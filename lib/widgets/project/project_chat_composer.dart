@@ -13,6 +13,7 @@ class ProjectChatComposer extends StatefulWidget {
   final ProjectMessageModel? replyingTo;
   final List<ProjectMemberModel> projectMembers;
   final VoidCallback onCancelReply;
+  final VoidCallback? onCreateTask;
   final Function({
     required String text,
     String? attachmentPath,
@@ -28,6 +29,7 @@ class ProjectChatComposer extends StatefulWidget {
     this.replyingTo,
     this.projectMembers = const [],
     required this.onCancelReply,
+    this.onCreateTask,
     required this.onSend,
     this.onTyping,
   });
@@ -82,8 +84,9 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
       final query = textUpToCursor.substring(lastAt + 1);
       // Valid mention query if no newline and max 25 chars
       if (!query.contains('\n') && !query.contains(' ') && query.length < 25) {
-        final q = query.toLowerCase();
+        final q = query.toLowerCase().trim();
         final matches = widget.projectMembers.where((m) {
+          if (q.isEmpty) return true; // Show all when just '@'
           final name = m.employeeName.toLowerCase();
           final id = m.employeeId.toLowerCase();
           return name.contains(q) || id.contains(q);
@@ -101,6 +104,19 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
     if (_showMentionList) {
       setState(() => _showMentionList = false);
     }
+  }
+
+  void _triggerMentionFromButton() {
+    final text = _textCtrl.text;
+    final selection = _textCtrl.selection;
+    final offset = selection.baseOffset >= 0 ? selection.baseOffset : text.length;
+    final newText = '${text.substring(0, offset)}@${text.substring(offset)}';
+    _textCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: offset + 1),
+    );
+    _focusNode.requestFocus();
+    _checkMentionTrigger();
   }
 
   void _selectMember(ProjectMemberModel member) {
@@ -440,9 +456,72 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        // Slack Quick Actions '+' button
+                        SizedBox(
+                          width: 34,
+                          height: 44,
+                          child: PopupMenuButton<String>(
+                            icon: Icon(
+                              LucideIcons.plusCircle,
+                              size: 18,
+                              color: isDark ? const Color(0xFF38BDF8) : const Color(0xFF2563EB),
+                            ),
+                            tooltip: 'Slack Actions & Jira Tasks',
+                            padding: EdgeInsets.zero,
+                            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            onSelected: (val) {
+                              if (val == 'task') {
+                                widget.onCreateTask?.call();
+                              } else if (val == 'mention') {
+                                _triggerMentionFromButton();
+                              } else if (val == 'file') {
+                                _pickAttachment();
+                              }
+                            },
+                            itemBuilder: (ctx) => [
+                              const PopupMenuItem(
+                                value: 'task',
+                                child: Row(
+                                  children: [
+                                    Icon(LucideIcons.checkSquare, size: 16, color: Color(0xFF38BDF8)),
+                                    SizedBox(width: 10),
+                                    Text('Create Jira Task', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'mention',
+                                child: Row(
+                                  children: [
+                                    Icon(LucideIcons.atSign, size: 16, color: Color(0xFF10B981)),
+                                    SizedBox(width: 10),
+                                    Text('Mention Team Member', style: TextStyle(fontSize: 13)),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'file',
+                                child: Row(
+                                  children: [
+                                    Icon(LucideIcons.paperclip, size: 16, color: Color(0xFFF59E0B)),
+                                    SizedBox(width: 10),
+                                    Text('Attach File or Image', style: TextStyle(fontSize: 13)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
                         // Attachment icon – no hover overlay
                         SizedBox(
-                          width: 40,
+                          width: 34,
                           height: 44,
                           child: IconButton(
                             icon: Icon(
@@ -461,6 +540,30 @@ class _ProjectChatComposerState extends State<ProjectChatComposer> {
                               highlightColor: Colors.transparent,
                             ),
                             onPressed: _pickAttachment,
+                          ),
+                        ),
+
+                        // Mention @ button
+                        SizedBox(
+                          width: 34,
+                          height: 44,
+                          child: IconButton(
+                            icon: Icon(
+                              LucideIcons.atSign,
+                              size: 17,
+                              color: isDark
+                                  ? Colors.white54
+                                  : const Color(0xFF64748B),
+                            ),
+                            tooltip: 'Mention member (@)',
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              hoverColor: Colors.transparent,
+                              splashFactory: NoSplash.splashFactory,
+                              highlightColor: Colors.transparent,
+                            ),
+                            onPressed: _triggerMentionFromButton,
                           ),
                         ),
 

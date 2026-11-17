@@ -9,18 +9,23 @@ class TaskService {
   final ApiClient _api = ApiClient.instance;
 
   Future<void> createTask(TaskModel task) async {
-    try {
-      final token = await _api.getToken();
-      if (token == null) return;
-      await _api.post('/core/tasks', body: {
-        'title': task.title,
-        'description': task.description,
-        'status': task.status,
-        'priority': task.priority,
-        'assigned_to': task.assignedTo,
-        'due_date': task.dueDate?.toIso8601String(),
-      });
-    } catch (_) {}
+    final token = await _api.getToken();
+    if (token == null) {
+      throw Exception('Authentication required to create task');
+    }
+    final response = await _api.post('/core/tasks', body: {
+      'title': task.title,
+      'description': task.description,
+      'status': task.status,
+      'priority': task.priority,
+      'assigned_to': task.assignedTo,
+      'due_date': task.dueDate?.toIso8601String(),
+    });
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception(
+        ApiClient.extractError(response, fallback: 'Failed to create task'),
+      );
+    }
   }
 
   Future<void> updateTask(String taskId, Map<String, dynamic> data) async {

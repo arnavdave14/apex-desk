@@ -1,31 +1,38 @@
 ; =====================================================================
-; ApexDesk Documents - Inno Setup Installer Script
-; Produces a single standalone offline setup executable (.exe)
+; ApexDesk Enterprise - Professional Inno Setup Installer Script
+; Produces a standalone Windows setup installer (.exe) for ApexDesk
 ; =====================================================================
 
-#define MyAppName "ApexDesk Documents"
+#define MyAppName "ApexDesk Enterprise"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "ApexDesk Technologies"
-#define MyAppExeName "project_office.exe"
-#define MyAppEngineExe "engine\engine.exe"
+#define MyAppURL "https://apexdesk.internal"
+#define MyAppExeName "apex_desk.exe"
+#define MyAppFallbackExeName "project_office.exe"
 
 [Setup]
-AppId={{B8E852D4-F39C-4A23-93E1-72D984F1E192}
+; Unique AppId generated specifically for ApexDesk Enterprise
+AppId={{C9F952E4-F39C-4A23-93E1-72D984F1E193}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\ApexDesk Documents
-DefaultGroupName={#MyAppName}
-DisableProgramGroupPage=yes
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
+DefaultDirName={autopf}\ApexDesk
+DefaultGroupName=ApexDesk
+DisableProgramGroupPage=no
 OutputDir=..\installer_output
-OutputBaseFilename=ApexDesk_Documents_Setup
+OutputBaseFilename=ApexDesk_Windows_Setup_v1.0.0
 SetupIconFile=..\windows\runner\resources\app_icon.ico
-Compression=lzma2/max
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=commandline dialog
 CloseApplications=no
 RestartApplications=no
 
@@ -36,57 +43,59 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Dirs]
-; Auto-create the local storage and uploads folders under User Documents
-Name: "{userdocs}\ApexDesk Documents"
-Name: "{userdocs}\ApexDesk Documents\Reports"
-Name: "{userdocs}\ApexDesk Documents\Printouts"
-Name: "{userdocs}\ApexDesk Documents\Downloads"
-Name: "{userdocs}\ApexDesk Documents\uploads"
-Name: "{userdocs}\ApexDesk Documents\uploads\documents"
-Name: "{userdocs}\ApexDesk Documents\uploads\avatars"
+; Auto-create enterprise document storage directories under User Documents
+Name: "{userdocs}\ApexDesk"
+Name: "{userdocs}\ApexDesk\Reports"
+Name: "{userdocs}\ApexDesk\Printouts"
+Name: "{userdocs}\ApexDesk\Downloads"
+Name: "{userdocs}\ApexDesk\uploads"
+Name: "{userdocs}\ApexDesk\uploads\documents"
+Name: "{userdocs}\ApexDesk\uploads\avatars"
 
 [Files]
-; Flutter Release Build files
+; Main Flutter Windows Release build files & dependencies
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; Backend engine files (placed directly in {app}\engine so engine.exe is at {app}\engine\engine.exe)
+; Offline backend engine bundle (if present)
 Source: "..\backend_dist\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
-; ✅ Offline .env config (SQLite-only) — bundled separately so .env credentials are safe
-; This will be placed as .env inside the engine folder
+; Offline .env configuration (if present)
 Source: "..\backend_python\.env.offline"; DestDir: "{app}\engine"; DestName: ".env"; Flags: ignoreversion skipifsourcedoesntexist
 
-; Pre-seeded SQLite database for User Documents folder (never overwritten if user already has data)
-Source: "..\backend_dist\engine\_internal\apexdesk.db"; DestDir: "{userdocs}\ApexDesk Documents"; Flags: onlyifdoesntexist uninsneveruninstall skipifsourcedoesntexist
+; Firewall configuration helper
+Source: "..\allow_firewall.bat"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\ApexDesk Storage Folder"; Filename: "{userdocs}\ApexDesk Documents"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\ApexDesk Storage Folder"; Filename: "{userdocs}\ApexDesk"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-; Launch app after install
+; Option to launch ApexDesk immediately upon installation completion
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Automatically terminate any running engine or app before file operations
+// Close running processes before installation starts to prevent file locking
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
-  Exec('taskkill.exe', '/F /IM engine.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM {#MyAppExeName} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM {#MyAppFallbackExeName} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM engine.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;
 
+// Close running processes upon uninstallation
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    Exec('taskkill.exe', '/F /IM engine.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('taskkill.exe', '/F /IM {#MyAppExeName} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/F /IM {#MyAppFallbackExeName} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/F /IM engine.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;

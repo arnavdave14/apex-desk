@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
 import 'services/api_client.dart';
+import 'services/api_config.dart';
 import 'services/auth_service.dart';
 import 'services/backend_engine_service.dart';
 import 'theme/app_theme.dart';
@@ -40,6 +41,7 @@ String _resolveInitialRoute(String? token) {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ApiConfig.initialize();
   GoogleFonts.config.allowRuntimeFetching = true;
 
   // Initialize offline document storage folders (Reports, Printouts, Downloads)

@@ -1008,28 +1008,38 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                   : () async {
                       if (titleCtrl.text.trim().isEmpty) return;
                       setDlgState(() => saving = true);
-                      final currentUser = ref.read(currentUserProvider).asData?.value;
-                      final profile = ref.read(profileProvider);
-                      final empId = profile.employeeId.isNotEmpty
-                          ? profile.employeeId
-                          : (currentUser?.uid ?? '');
-                      await TaskService().createTask(
-                        TaskModel(
-                          id: '',
-                          title: titleCtrl.text.trim(),
-                          description: descCtrl.text.trim(),
-                          assignedTo: empId,
-                          assignedToName: profile.name,
-                          assignedBy: empId,
-                          status: 'Pending',
-                          priority: priority,
-                          createdAt: DateTime.now(),
-                          updatedAt: DateTime.now(),
-                          dueDate: dueDate,
-                        ),
-                      );
-                      await ref.read(projectTasksProvider.notifier).refresh();
-                      if (ctx.mounted) Navigator.pop(ctx);
+                      try {
+                        final currentUser = ref.read(currentUserProvider).asData?.value;
+                        final profile = ref.read(profileProvider);
+                        final empId = profile.employeeId.isNotEmpty
+                            ? profile.employeeId
+                            : (currentUser?.uid ?? '');
+                        await TaskService().createTask(
+                          TaskModel(
+                            id: '',
+                            title: titleCtrl.text.trim(),
+                            description: descCtrl.text.trim(),
+                            assignedTo: empId,
+                            assignedToName: profile.name,
+                            assignedBy: empId,
+                            status: 'Pending',
+                            priority: priority,
+                            createdAt: DateTime.now(),
+                            updatedAt: DateTime.now(),
+                            dueDate: dueDate,
+                          ),
+                        );
+                        await ref.read(projectTasksProvider.notifier).refresh();
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          ToastService.success(context, 'Task created successfully', title: 'Task Added');
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlgState(() => saving = false);
+                          ToastService.error(context, e.toString().replaceAll('Exception: ', ''), title: 'Failed');
+                        }
+                      }
                     },
               child: Text(saving ? 'Creating...' : 'Create Task'),
             ),
