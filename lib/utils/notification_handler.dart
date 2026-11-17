@@ -47,7 +47,7 @@ class NotificationHandler {
         if (isEmployeePath) {
           context.go('/employee/salary');
         } else {
-          context.go('/admin/payments?targetId=$entityId');
+          context.go('/admin/reports');
         }
         break;
 

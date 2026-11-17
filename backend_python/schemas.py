@@ -348,7 +348,8 @@ class OfficeSettingResponse(BaseModel):
     gstin_tax_id: Optional[str] = None
     default_currency: Optional[str] = "INR ₹"
     default_paid_leaves: float = 2.0
-    carry_forward_leaves: bool = False
+    carry_forward_leaves: bool = True
+    sandwich_leave_enabled: bool = True
     auto_approve_leave_requests: bool = False
     date_format: str = "DD-MM-YYYY"
     primary_accent_color: str = "0xFF4F46E5"
@@ -394,6 +395,7 @@ class OfficeSettingUpdateRequest(BaseModel):
     default_currency: Optional[str] = None
     default_paid_leaves: Optional[float] = None
     carry_forward_leaves: Optional[bool] = None
+    sandwich_leave_enabled: Optional[bool] = None
     auto_approve_leave_requests: Optional[bool] = None
     date_format: Optional[str] = None
     primary_accent_color: Optional[str] = None
@@ -407,6 +409,15 @@ class OfficeSettingUpdateRequest(BaseModel):
     office_ip_range: Optional[str] = None
     allow_wfh: Optional[bool] = None
     require_wfh_approval: Optional[bool] = None
+
+
+class LeaveAdjustmentCreate(BaseModel):
+    employee_id: str
+    year: int
+    month: int
+    days: float
+    reason: str
+
 
 class AttendanceRecord(BaseModel):
     id: int
@@ -870,8 +881,37 @@ class TaskResponse(TaskBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     assigned_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+    progress_percent: int = 0
+    days_taken: int = 0
+    updates_count: int = 0
     is_deleted: bool = False
+    model_config = {"from_attributes": True}
+
+
+class TaskDailyUpdateCreate(BaseModel):
+    summary: str
+    blockers: Optional[str] = None
+    hours_spent: float = 0.0
+    progress_percent: int = 0
+    status_after: Optional[str] = None
+    update_date: Optional[date] = None
+
+
+class TaskDailyUpdateResponse(BaseModel):
+    id: int
+    task_id: int
+    task_title: Optional[str] = None
+    employee_id: str
+    employee_name: Optional[str] = None
+    update_date: date
+    summary: str
+    blockers: Optional[str] = None
+    hours_spent: float = 0.0
+    progress_percent: int = 0
+    status_after: Optional[str] = None
+    created_at: Optional[datetime] = None
     model_config = {"from_attributes": True}
 
 class ProjectResponse(ProjectBase):

@@ -66,6 +66,7 @@ class CompanySettings {
   final double halfDayThresholdHours;
   final double defaultPaidLeaves;
   final bool carryForwardLeaves;
+  final bool sandwichLeaveEnabled;
   final bool autoApproveLeaveRequests;
   final bool overtimeEnabled;
   final bool weekoffOvertimeEnabled;
@@ -102,6 +103,7 @@ class CompanySettings {
     required this.halfDayThresholdHours,
     required this.defaultPaidLeaves,
     required this.carryForwardLeaves,
+    this.sandwichLeaveEnabled = true,
     required this.autoApproveLeaveRequests,
     this.overtimeEnabled = true,
     this.weekoffOvertimeEnabled = true,
@@ -139,6 +141,7 @@ class CompanySettings {
     double? halfDayThresholdHours,
     double? defaultPaidLeaves,
     bool? carryForwardLeaves,
+    bool? sandwichLeaveEnabled,
     bool? autoApproveLeaveRequests,
     bool? overtimeEnabled,
     bool? weekoffOvertimeEnabled,
@@ -178,6 +181,7 @@ class CompanySettings {
           halfDayThresholdHours ?? this.halfDayThresholdHours,
       defaultPaidLeaves: defaultPaidLeaves ?? this.defaultPaidLeaves,
       carryForwardLeaves: carryForwardLeaves ?? this.carryForwardLeaves,
+      sandwichLeaveEnabled: sandwichLeaveEnabled ?? this.sandwichLeaveEnabled,
       autoApproveLeaveRequests:
           autoApproveLeaveRequests ?? this.autoApproveLeaveRequests,
       overtimeEnabled: overtimeEnabled ?? this.overtimeEnabled,
@@ -249,6 +253,7 @@ class CompanySettings {
       'halfDayThresholdHours': halfDayThresholdHours,
       'defaultPaidLeaves': defaultPaidLeaves,
       'carryForwardLeaves': carryForwardLeaves,
+      'sandwichLeaveEnabled': sandwichLeaveEnabled,
       'autoApproveLeaveRequests': autoApproveLeaveRequests,
       'overtimeEnabled': overtimeEnabled,
       'weekoffOvertimeEnabled': weekoffOvertimeEnabled,
@@ -329,7 +334,8 @@ class CompanySettings {
       weeklyOff: parseList(map['weeklyOff'] ?? map['weekly_off_days'], ["Sunday"]),
       halfDayThresholdHours: parseDouble(map['halfDayThresholdHours'] ?? map['half_day_minimum_hours'], 4.0),
       defaultPaidLeaves: parseDouble(map['defaultPaidLeaves'], 2.0).roundToDouble(),
-      carryForwardLeaves: parseBool(map['carryForwardLeaves'], false),
+      carryForwardLeaves: parseBool(map['carryForwardLeaves'] ?? map['carry_forward_leaves'], true),
+      sandwichLeaveEnabled: parseBool(map['sandwichLeaveEnabled'] ?? map['sandwich_leave_enabled'], true),
       autoApproveLeaveRequests: parseBool(
         map['autoApproveLeaveRequests'],
         false,
@@ -379,7 +385,8 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
           weeklyOff: ["Sunday"],
           halfDayThresholdHours: 4.0,
           defaultPaidLeaves: 2.0,
-          carryForwardLeaves: false,
+          carryForwardLeaves: true,
+          sandwichLeaveEnabled: true,
           autoApproveLeaveRequests: false,
           dateFormat: "DD-MM-YYYY",
           primaryAccentColor: "0xFF4F46E5",
@@ -500,7 +507,8 @@ class CompanySettingsNotifier extends StateNotifier<CompanySettings> {
         weeklyOff: ["Sunday"],
         halfDayThresholdHours: 4.0,
         defaultPaidLeaves: 2.0,
-        carryForwardLeaves: false,
+        carryForwardLeaves: true,
+        sandwichLeaveEnabled: true,
         autoApproveLeaveRequests: false,
         dateFormat: "DD-MM-YYYY",
         primaryAccentColor: "0xFF4F46E5",

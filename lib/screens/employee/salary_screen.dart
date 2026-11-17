@@ -26,7 +26,28 @@ class SalaryScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: salaryAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(strokeWidth: 2.5),
+              const SizedBox(height: 16),
+              Text(
+                'Calculating salary breakdown...',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => ref.invalidate(employeeSalarySummaryProvider),
+                icon: const Icon(LucideIcons.refreshCw, size: 14),
+                label: const Text('Refresh / Retry'),
+              ),
+            ],
+          ),
+        ),
         error: (err, _) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,

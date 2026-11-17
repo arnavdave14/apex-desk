@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/leave_request_model.dart';
+import '../../providers/employees_provider.dart';
 import '../../providers/leave_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/document_storage_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common/apex_action_menu.dart';
@@ -45,6 +47,7 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
     'Casual Leave',
     'Sick Leave',
     'Earned Leave',
+    'Emergency Leave',
     'Unpaid Leave',
   ];
 
@@ -470,13 +473,24 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                       ),
                     ],
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       _buildMonthSelectorPill(isDark),
-                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => _showLeaveAdjustmentDialog(context, isDark),
+                        icon: const Icon(LucideIcons.slidersHorizontal, size: 15),
+                        label: const Text('Adjust Leaves (+/-)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
                       _buildExportCsvButton(filtered, isDark),
-                      const SizedBox(width: 10),
                       _buildCircularRefreshButton(isDark),
                     ],
                   ),
@@ -508,6 +522,8 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
                   rejected: 0,
                 ),
               ),
+              const SizedBox(height: 16),
+              _buildPolicyTogglesBar(isDark),
 
               const SizedBox(height: 24),
 
@@ -1530,6 +1546,287 @@ class _AdminLeavesScreenState extends ConsumerState<AdminLeavesScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPolicyTogglesBar(bool isDark) {
+    final settings = ref.watch(companySettingsProvider);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+      ),
+      child: Wrap(
+        spacing: 24,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.calendarRange, size: 16, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Text(
+                'Carry Forward (Jan–Dec, resets Jan 1)',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Switch.adaptive(
+                value: settings.carryForwardLeaves,
+                onChanged: (val) async {
+                  await ref.read(companySettingsProvider.notifier).updateSettings(
+                        settings.copyWith(carryForwardLeaves: val),
+                      );
+                  ref.invalidate(employeeLeaveBalanceProvider);
+                },
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.shieldAlert, size: 16, color: Color(0xFFF59E0B)),
+              const SizedBox(width: 8),
+              Text(
+                'Sandwich Leave Rule (Weekends/Holidays between leaves)',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Switch.adaptive(
+                value: settings.sandwichLeaveEnabled,
+                onChanged: (val) async {
+                  await ref.read(companySettingsProvider.notifier).updateSettings(
+                        settings.copyWith(sandwichLeaveEnabled: val),
+                      );
+                  ref.invalidate(employeeLeaveBalanceProvider);
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showLeaveAdjustmentDialog(BuildContext context, bool isDark) async {
+    final employees = ref.read(employeesProvider).where((e) => e.employeeId.isNotEmpty).toList();
+    if (employees.isEmpty) {
+      ToastService.warning(context, 'No employees available to adjust.', title: 'No Employees', source: 'Leaves');
+      return;
+    }
+
+    String selectedEmpId = employees.first.employeeId;
+    bool isAdd = true;
+    final daysCtrl = TextEditingController(text: '1');
+    final reasonCtrl = TextEditingController();
+    bool isSaving = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final period = (year: _selectedMonth.year, month: _selectedMonth.month);
+          return Consumer(
+            builder: (ctx, dialogRef, _) {
+              final adjustmentsAsync = dialogRef.watch(adminLeaveAdjustmentsProvider(period));
+              return AlertDialog(
+                backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                title: Row(
+                  children: [
+                    const Icon(LucideIcons.slidersHorizontal, size: 18, color: AppColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Adjust Employee Leaves (${DateFormat('MMM yyyy').format(_selectedMonth)})',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 480,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedEmpId,
+                          decoration: const InputDecoration(
+                            labelText: 'Employee',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: employees
+                              .map((e) => DropdownMenuItem(
+                                    value: e.employeeId,
+                                    child: Text('${e.name} (${e.employeeId})'),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setDialogState(() => selectedEmpId = v);
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SegmentedButton<bool>(
+                                segments: const [
+                                  ButtonSegment(value: true, label: Text('Add (+)'), icon: Icon(LucideIcons.plus, size: 14)),
+                                  ButtonSegment(value: false, label: Text('Remove (-)'), icon: Icon(LucideIcons.minus, size: 14)),
+                                ],
+                                selected: {isAdd},
+                                onSelectionChanged: (s) => setDialogState(() => isAdd = s.first),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 110,
+                              child: TextField(
+                                controller: daysCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                decoration: const InputDecoration(
+                                  labelText: 'Days',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: reasonCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Reason (shown to employee)',
+                            hintText: 'e.g. Weekend comp-off / Manual deduction',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: isSaving
+                                ? null
+                                : () async {
+                                    final parsedDays = double.tryParse(daysCtrl.text.trim());
+                                    if (parsedDays == null || parsedDays <= 0) {
+                                      ToastService.warning(context, 'Enter valid days > 0', title: 'Invalid Days', source: 'Leaves');
+                                      return;
+                                    }
+                                    if (reasonCtrl.text.trim().isEmpty) {
+                                      ToastService.warning(context, 'Please enter a reason', title: 'Reason Required', source: 'Leaves');
+                                      return;
+                                    }
+                                    setDialogState(() => isSaving = true);
+                                    try {
+                                      await ref.read(leaveServiceProvider).createAdminLeaveAdjustment(
+                                            employeeId: selectedEmpId,
+                                            year: _selectedMonth.year,
+                                            month: _selectedMonth.month,
+                                            days: isAdd ? parsedDays : -parsedDays,
+                                            reason: reasonCtrl.text.trim(),
+                                          );
+                                      reasonCtrl.clear();
+                                      dialogRef.invalidate(adminLeaveAdjustmentsProvider(period));
+                                      dialogRef.invalidate(employeeLeaveBalanceProvider);
+                                      if (context.mounted) {
+                                        ToastService.success(
+                                          context,
+                                          'Leave balance updated and employee notified.',
+                                          title: 'Adjustment Saved',
+                                          source: 'Leaves',
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ToastService.error(context, e.toString(), title: 'Error', source: 'Leaves');
+                                      }
+                                    } finally {
+                                      setDialogState(() => isSaving = false);
+                                    }
+                                  },
+                            child: Text(isSaving ? 'Saving...' : (isAdd ? 'Add Paid Leave (+)' : 'Remove Paid Leave (-)')),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Adjustments in ${DateFormat('MMMM yyyy').format(_selectedMonth)}',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        adjustmentsAsync.when(
+                          data: (list) {
+                            if (list.isEmpty) {
+                              return Text(
+                                'No admin adjustments for this month yet.',
+                                style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.black54),
+                              );
+                            }
+                            return Column(
+                              children: list.map((a) {
+                                final d = (a['days'] as num?)?.toDouble() ?? 0.0;
+                                final pos = d > 0;
+                                return ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: CircleAvatar(
+                                    radius: 14,
+                                    backgroundColor: (pos ? Colors.green : Colors.red).withValues(alpha: 0.14),
+                                    child: Text(
+                                      pos ? '+${d % 1 == 0 ? d.toInt() : d}' : '${d % 1 == 0 ? d.toInt() : d}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: pos ? Colors.green : Colors.red,
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text('${a['employee_id']} • ${a['reason']}', style: const TextStyle(fontSize: 12)),
+                                  trailing: IconButton(
+                                    icon: const Icon(LucideIcons.trash2, size: 14, color: Colors.redAccent),
+                                    onPressed: () async {
+                                      await ref.read(leaveServiceProvider).deleteAdminLeaveAdjustment(a['id'].toString());
+                                      dialogRef.invalidate(adminLeaveAdjustmentsProvider(period));
+                                      dialogRef.invalidate(employeeLeaveBalanceProvider);
+                                    },
+                                  ),
+                                );
+                              }).toList(),
+                            );
+                          },
+                          loading: () => const LinearProgressIndicator(),
+                          error: (e, _) => Text('Error: $e', style: const TextStyle(fontSize: 12, color: Colors.red)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }

@@ -5,7 +5,7 @@ import '../providers/employees_provider.dart';
 import '../providers/inquiry_provider.dart';
 import '../providers/today_tasks_provider.dart';
 import '../providers/leave_provider.dart';
-import '../providers/payment_ledger_provider.dart';
+// import '../providers/payment_ledger_provider.dart';
 import '../providers/auth_provider.dart';
 
 class LocalOmnisearchEngine {
@@ -240,36 +240,8 @@ class LocalOmnisearchEngine {
       }
     } catch (_) {}
 
-    // 6. Payments & Khata Parties (Admin only)
-    if (isAdmin) {
-      try {
-        final khataState = ref.read(paymentKhataProvider);
-        for (final p in khataState.parties) {
-          if (matches([p.name, p.companyName, p.phone, p.email, p.partyType])) {
-            final id = p.id.toString();
-            final company = p.companyName ?? '';
-            final phone = p.phone ?? '';
-            final type = p.partyType.isNotEmpty ? 'Type: ${p.partyType}' : '';
-            final sub = [
-              if (company.isNotEmpty) company,
-              if (phone.isNotEmpty) phone,
-              if (type.isNotEmpty) type,
-              'Click to view ledger',
-            ].join(' • ');
-
-            results.add({
-              'title': p.name,
-              'subtitle': sub,
-              'icon': LucideIcons.creditCard,
-              'route': id.isNotEmpty ? '/admin/payments?targetId=$id' : '/admin/payments',
-              'category': 'PAYMENTS & CLIENTS',
-              'score': 65,
-              'metadata': {'id': id, 'name': p.name},
-            });
-          }
-        }
-      } catch (_) {}
-    }
+    // 6. Payments & Khata Parties (Removed - not connected to ERP)
+    // if (isAdmin) { ... }
 
     return results;
   }

@@ -121,3 +121,15 @@ final adminLeaveTypesProvider = FutureProvider.autoDispose<List<Map<String, dyna
   return service.getAdminLeaveTypes();
 });
 
+final employeeLeaveBalanceProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, ({int year, int month})>((ref, period) async {
+  final service = ref.watch(leaveServiceProvider);
+  return service.getEmployeeLeaveBalance(year: period.year, month: period.month);
+});
+
+final adminLeaveAdjustmentsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, ({int year, int month})>((ref, period) async {
+  final service = ref.watch(leaveServiceProvider);
+  return service.getAdminLeaveAdjustments(year: period.year, month: period.month);
+});
+

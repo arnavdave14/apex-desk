@@ -36,7 +36,7 @@ import '../screens/admin/admin_project_detail_screen.dart';
 import '../screens/employee/employee_project_detail_screen.dart';
 import '../screens/admin/admin_invoices_screen.dart';
 import '../screens/admin/admin_leaves_screen.dart';
-import '../screens/admin/admin_payments_screen.dart';
+// import '../screens/admin/admin_payments_screen.dart';
 import '../screens/shared/project_documents_screen.dart';
 import '../screens/admin/admin_notifications_screen.dart';
 import '../screens/admin/admin_documents_screen.dart';
@@ -206,13 +206,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               iconColor: Colors.blueGrey.shade400,
             ),
             // Finance
-            NavigationItem(
-              title: 'Payments',
-              icon: Icons.payments_rounded,
-              route: '/admin/payments',
-              group: 'Finance',
-              iconColor: Colors.blueGrey.shade400,
-            ),
+            // Payments section removed (payments handled manually via banking)
+            // NavigationItem(
+            //   title: 'Payments',
+            //   icon: Icons.payments_rounded,
+            //   route: '/admin/payments',
+            //   group: 'Finance',
+            //   iconColor: Colors.blueGrey.shade400,
+            // ),
             NavigationItem(
               title: 'Accounting',
               icon: Icons.account_balance_wallet_rounded,
@@ -354,12 +355,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'adminInvoices',
             builder: (context, state) => const AdminInvoicesScreen(),
           ),
+          // Payments section removed (redirects to reports/accounting)
           GoRoute(
             path: '/admin/payments',
             name: 'adminPayments',
-            builder: (context, state) => AdminPaymentsScreen(
-              targetId: state.uri.queryParameters['targetId'],
-            ),
+            redirect: (context, state) => '/admin/reports',
           ),
           GoRoute(
             path: '/admin/reports',

@@ -7,6 +7,7 @@ import '../../theme/app_colors.dart';
 import '../../utils/workspace_utils.dart';
 import '../common/apex_action_menu.dart';
 import 'project_task_inspector_drawer.dart';
+import 'task_daily_update_dialog.dart';
 
 class ProjectKanbanBoard extends StatefulWidget {
   final String projectId;
@@ -910,6 +911,54 @@ class _ProjectKanbanBoardState extends State<ProjectKanbanBoard> {
                         style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500),
                       ),
                     ],
+                  ),
+                ),
+
+              // Duration & Daily Updates Chip (Employee + Admin Monitor)
+              if (int.tryParse(task.id) != null)
+                InkWell(
+                  onTap: () {
+                    final tid = int.tryParse(task.id);
+                    if (tid == null) return;
+                    TaskDailyUpdateDialog.show(
+                      context,
+                      taskId: tid,
+                      taskTitle: cleanTitle,
+                      initialStatus: task.status,
+                      initialProgress: task.progressPercent,
+                      daysTaken: task.daysTaken,
+                      startedAt: task.startedAt,
+                      completedAt: task.completedAt,
+                      canPostUpdate: _canUserModifyTask(task) || widget.isAdmin,
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.clipboardCheck, size: 11, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          task.daysTaken > 0
+                              ? '${task.daysTaken}d • ${task.progressPercent}% • Updates (${task.updatesCount})'
+                              : (task.updatesCount > 0
+                                  ? 'Updates (${task.updatesCount})'
+                                  : 'Daily Update'),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 

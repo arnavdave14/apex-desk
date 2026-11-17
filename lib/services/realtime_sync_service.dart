@@ -10,9 +10,9 @@ import '../providers/document_provider.dart';
 import '../providers/employees_provider.dart';
 import '../providers/inquiry_provider.dart';
 import '../providers/leave_provider.dart';
-import '../providers/ledger_provider.dart';
+// import '../providers/ledger_provider.dart';
 import '../providers/notification_provider.dart';
-import '../providers/payment_ledger_provider.dart';
+// import '../providers/payment_ledger_provider.dart';
 import '../providers/projects_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/today_tasks_provider.dart';
@@ -175,8 +175,8 @@ class RealtimeSyncService {
           ref.read(leadsProvider.notifier).refresh();
           break;
         case 'ledger':
-          ref.invalidate(partiesProvider);
-          ref.read(paymentKhataProvider.notifier).loadInitialData();
+        case 'payment':
+          // Payment section removed (not connected to ERP)
           break;
         case 'documents':
           ref.read(documentListProvider.notifier).loadDocuments();

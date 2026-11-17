@@ -90,6 +90,7 @@ class SettingsService {
         if (data['default_currency'] != null) merged['defaultCurrency'] = data['default_currency'];
         if (data['default_paid_leaves'] != null) merged['defaultPaidLeaves'] = data['default_paid_leaves'];
         if (data['carry_forward_leaves'] != null) merged['carryForwardLeaves'] = data['carry_forward_leaves'];
+        if (data['sandwich_leave_enabled'] != null) merged['sandwichLeaveEnabled'] = data['sandwich_leave_enabled'];
         if (data['auto_approve_leave_requests'] != null) {
           merged['autoApproveLeaveRequests'] = data['auto_approve_leave_requests'];
         }
@@ -221,7 +222,8 @@ class SettingsService {
             'gstin_tax_id': updatedSettings['gstinTaxId'],
             'default_currency': updatedSettings['defaultCurrency'],
             'default_paid_leaves': updatedSettings['defaultPaidLeaves'] ?? 2.0,
-            'carry_forward_leaves': updatedSettings['carryForwardLeaves'] ?? false,
+            'carry_forward_leaves': updatedSettings['carryForwardLeaves'] ?? true,
+            'sandwich_leave_enabled': updatedSettings['sandwichLeaveEnabled'] ?? true,
             'auto_approve_leave_requests': updatedSettings['autoApproveLeaveRequests'] ?? false,
             'date_format': updatedSettings['dateFormat'] ?? 'DD-MM-YYYY',
             'primary_accent_color': updatedSettings['primaryAccentColor'] ?? '0xFF4F46E5',

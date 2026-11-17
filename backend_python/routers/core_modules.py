@@ -548,7 +548,8 @@ def get_tasks(
             )
         )
 
-    return query.order_by(models.Task.created_at.desc()).all()
+    tasks = query.order_by(models.Task.created_at.desc()).all()
+    return _attach_task_metrics(db, tasks)
 
 @router.get("/projects/{id}/tasks", response_model=List[schemas.TaskResponse])
 def get_project_tasks(
@@ -562,10 +563,11 @@ def get_project_tasks(
     project = db.query(models.Project).filter(models.Project.id == id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    return db.query(models.Task).filter(
+    tasks = db.query(models.Task).filter(
         models.Task.project_id == id,
         models.Task.is_deleted == False
     ).order_by(models.Task.created_at.desc()).all()
+    return _attach_task_metrics(db, tasks)
 
 @router.post("/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
 def create_task(
@@ -730,9 +732,14 @@ def update_task(
     if status_changed:
         new_status = update_data["status"]
         if new_status in ["Done", "Completed"]:
+            if task.started_at is None:
+                task.started_at = task.assigned_at or task.created_at or now_dt
             task.completed_at = now_dt
+            task.progress_percent = 100
         elif new_status in ["Pending", "In Progress", "Running"]:
             task.completed_at = None
+            if new_status in ["In Progress", "Running"] and task.started_at is None:
+                task.started_at = now_dt
 
     # 2. Handle Assignment Change
     assignment_changed = "assigned_to" in update_data and update_data["assigned_to"] != task.assigned_to
@@ -868,6 +875,186 @@ def restore_task(
         _log_project_activity(db, task.project_id, f"Restored task '{task.title}'", performed_by=current_user.name)
 
     return task
+
+
+def _attach_task_metrics(db: Session, tasks: List[models.Task]) -> List[models.Task]:
+    if not tasks:
+        return tasks
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    now_dt = datetime.now(kolkata_tz).date()
+    task_ids = [t.id for t in tasks]
+    counts_rows = (
+        db.query(models.TaskDailyUpdate.task_id, func.count(models.TaskDailyUpdate.id))
+        .filter(models.TaskDailyUpdate.task_id.in_(task_ids))
+        .group_by(models.TaskDailyUpdate.task_id)
+        .all()
+    )
+    counts_map = {tid: cnt for tid, cnt in counts_rows}
+
+    for t in tasks:
+        cnt = counts_map.get(t.id, 0)
+        setattr(t, "updates_count", cnt)
+        start_ref = t.started_at or t.assigned_at or t.created_at
+        if start_ref is None or (t.status in ["Pending"] and t.started_at is None and cnt == 0):
+            setattr(t, "days_taken", 0)
+        else:
+            start_d = start_ref.date() if hasattr(start_ref, "date") else start_ref
+            end_ref = t.completed_at if (t.status in ["Done", "Completed"] and t.completed_at) else None
+            end_d = end_ref.date() if (end_ref and hasattr(end_ref, "date")) else now_dt
+            setattr(t, "days_taken", max(1, (end_d - start_d).days + 1))
+    return tasks
+
+
+@router.get("/tasks/{task_id}/updates", response_model=List[schemas.TaskDailyUpdateResponse])
+def get_task_daily_updates(
+    task_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = db.query(models.Task).filter(models.Task.id == task_id, models.Task.is_deleted == False).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin:
+        if task.assigned_to != emp_id and task.created_by != emp_id:
+            if not (task.project_id and is_user_authorized_for_project(db, task.project_id, current_user)):
+                raise HTTPException(status_code=403, detail="Access denied")
+
+    return (
+        db.query(models.TaskDailyUpdate)
+        .filter(models.TaskDailyUpdate.task_id == task_id)
+        .order_by(models.TaskDailyUpdate.update_date.desc(), models.TaskDailyUpdate.created_at.desc())
+        .all()
+    )
+
+
+@router.post("/tasks/{task_id}/updates", response_model=schemas.TaskDailyUpdateResponse, status_code=status.HTTP_201_CREATED)
+async def create_task_daily_update(
+    task_id: int,
+    payload: schemas.TaskDailyUpdateCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not payload.summary.strip():
+        raise HTTPException(status_code=400, detail="Daily update summary is required.")
+
+    task = db.query(models.Task).filter(models.Task.id == task_id, models.Task.is_deleted == False).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if not is_admin:
+        if task.assigned_to != emp_id and task.created_by != emp_id:
+            if not (task.project_id and is_user_authorized_for_project(db, task.project_id, current_user)):
+                raise HTTPException(status_code=403, detail="Access denied to post update for this task")
+
+    kolkata_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+    now_dt = datetime.now(kolkata_tz)
+    upd_date = payload.update_date or now_dt.date()
+    progress_val = max(0, min(100, int(payload.progress_percent)))
+
+    upd = models.TaskDailyUpdate(
+        task_id=task_id,
+        employee_id=emp_id,
+        employee_name=current_user.name or current_user.email,
+        update_date=upd_date,
+        summary=payload.summary.strip(),
+        blockers=payload.blockers.strip() if payload.blockers else None,
+        hours_spent=max(0.0, float(payload.hours_spent)),
+        progress_percent=progress_val,
+        status_after=payload.status_after or task.status,
+    )
+    db.add(upd)
+
+    if task.started_at is None:
+        task.started_at = now_dt
+    task.progress_percent = progress_val
+    if payload.status_after:
+        task.status = payload.status_after
+        if payload.status_after in ["Done", "Completed"]:
+            task.completed_at = now_dt
+            task.progress_percent = 100
+        elif payload.status_after in ["Pending", "In Progress", "Running"]:
+            task.completed_at = None
+    task.updated_at = now_dt
+
+    if task.project_id:
+        _recompute_project_progress(db, task.project_id)
+        _log_project_activity(
+            db,
+            task.project_id,
+            f"Daily update on '{task.title}' ({progress_val}%): {payload.summary.strip()[:80]}",
+            performed_by=current_user.name or emp_id,
+        )
+
+    # Notify task creator / admin if employee posted update
+    if task.created_by and task.created_by != emp_id:
+        _create_notification(
+            db=db,
+            employee_id=task.created_by,
+            title=f"Task Update: {task.title}",
+            message=f"{current_user.name or emp_id} posted a daily update ({progress_val}%): {payload.summary.strip()[:100]}",
+            notif_type="TASK",
+            entity_type="task",
+            entity_id=str(task.id),
+        )
+
+    db.commit()
+    db.refresh(upd)
+    return upd
+
+
+@router.get("/my-task-updates", response_model=List[schemas.TaskDailyUpdateResponse])
+def get_my_task_updates_feed(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    q = db.query(models.TaskDailyUpdate, models.Task.title).join(
+        models.Task, models.Task.id == models.TaskDailyUpdate.task_id
+    )
+    if not is_admin:
+        q = q.filter(
+            or_(
+                models.TaskDailyUpdate.employee_id == emp_id,
+                models.Task.assigned_to == emp_id,
+                models.Task.created_by == emp_id,
+            )
+        )
+    rows = q.order_by(models.TaskDailyUpdate.update_date.desc(), models.TaskDailyUpdate.created_at.desc()).limit(100).all()
+    results = []
+    for upd, t_title in rows:
+        setattr(upd, "task_title", t_title)
+        results.append(upd)
+    return results
+
+
+@router.get("/admin/task-updates", response_model=List[schemas.TaskDailyUpdateResponse])
+def get_admin_task_updates_feed(
+    employee_id: Optional[str] = None,
+    task_id: Optional[int] = None,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if (current_user.role or "").upper() != "ADMIN":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    q = db.query(models.TaskDailyUpdate, models.Task.title).join(
+        models.Task, models.Task.id == models.TaskDailyUpdate.task_id
+    )
+    if employee_id:
+        q = q.filter(models.TaskDailyUpdate.employee_id == employee_id)
+    if task_id:
+        q = q.filter(models.TaskDailyUpdate.task_id == task_id)
+    rows = q.order_by(models.TaskDailyUpdate.update_date.desc(), models.TaskDailyUpdate.created_at.desc()).limit(200).all()
+    results = []
+    for upd, t_title in rows:
+        setattr(upd, "task_title", t_title)
+        results.append(upd)
+    return results
 
 @router.get("/projects/{id}/activity", response_model=List[schemas.ProjectActivityLogResponse])
 def get_project_activity(

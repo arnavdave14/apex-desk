@@ -1,4 +1,5 @@
-import 'dart:typed_data';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../models/ledger_models.dart';
 import '../services/payment_ledger_service.dart';
@@ -56,20 +57,35 @@ class PaymentKhataNotifier extends StateNotifier<PaymentKhataState> {
     loadInitialData();
   }
 
-  Future<void> loadInitialData() async {
+  Future<void> loadInitialData({bool forceSync = false}) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      // 1. Fetch parties
-      var parties = await _service.fetchParties(partyType: 'CUSTOMER');
+      // 1. Fetch parties & summary in parallel with strict timeouts to prevent infinite loading
+      final partiesFuture = _service
+          .fetchParties(partyType: 'CUSTOMER')
+          .timeout(const Duration(seconds: 8), onTimeout: () => []);
+      final summaryFuture = _service
+          .fetchFinanceSummary()
+          .timeout(const Duration(seconds: 8),
+              onTimeout: () => FinanceSummary.empty());
 
-      // If no parties exist at all, auto-sync from existing projects
-      if (parties.isEmpty) {
-        await _service.syncPartiesFromProjects();
-        parties = await _service.fetchParties(partyType: 'CUSTOMER');
+      final results = await Future.wait([partiesFuture, summaryFuture]);
+      var parties = results[0] as List<Party>;
+      final summary = results[1] as FinanceSummary;
+
+      // Only attempt sync from projects if explicitly requested
+      if (forceSync && parties.isEmpty) {
+        try {
+          await _service
+              .syncPartiesFromProjects()
+              .timeout(const Duration(seconds: 6));
+          parties = await _service
+              .fetchParties(partyType: 'CUSTOMER')
+              .timeout(const Duration(seconds: 6), onTimeout: () => []);
+        } catch (e) {
+          debugPrint('Silent auto-sync from projects skipped: $e');
+        }
       }
-
-      // 2. Fetch summary
-      final summary = await _service.fetchFinanceSummary();
 
       int? selectedId = state.selectedPartyId;
       if (selectedId == null && parties.isNotEmpty) {
@@ -90,12 +106,20 @@ class PaymentKhataNotifier extends StateNotifier<PaymentKhataState> {
         await loadTransactionsForParty(selectedId);
       }
     } catch (e) {
+      debugPrint('PaymentKhataNotifier.loadInitialData error: $e');
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Failed to load financial records: $e',
       );
+    } finally {
+      // Ensure isLoading can NEVER remain stuck as true
+      if (state.isLoading) {
+        state = state.copyWith(isLoading: false);
+      }
     }
   }
+
+  Future<void> refresh() => loadInitialData();
 
   Future<void> selectParty(int partyId) async {
     if (state.selectedPartyId == partyId && state.transactions.isNotEmpty) {
@@ -108,16 +132,23 @@ class PaymentKhataNotifier extends StateNotifier<PaymentKhataState> {
   Future<void> loadTransactionsForParty(int partyId) async {
     state = state.copyWith(isLoadingTransactions: true);
     try {
-      final txs = await _service.fetchTransactions(partyId);
+      final txs = await _service
+          .fetchTransactions(partyId)
+          .timeout(const Duration(seconds: 8), onTimeout: () => []);
       state = state.copyWith(
         transactions: txs,
         isLoadingTransactions: false,
       );
     } catch (e) {
+      debugPrint('loadTransactionsForParty error: $e');
       state = state.copyWith(
         isLoadingTransactions: false,
         errorMessage: 'Failed to load transactions: $e',
       );
+    } finally {
+      if (state.isLoadingTransactions) {
+        state = state.copyWith(isLoadingTransactions: false);
+      }
     }
   }
 
@@ -231,8 +262,15 @@ class PaymentKhataNotifier extends StateNotifier<PaymentKhataState> {
 
   Future<void> syncFromProjects() async {
     state = state.copyWith(isLoading: true);
-    await _service.syncPartiesFromProjects();
-    await loadInitialData();
+    try {
+      await _service
+          .syncPartiesFromProjects()
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('syncFromProjects exception: $e');
+    } finally {
+      await loadInitialData(forceSync: false);
+    }
   }
 
   Future<String?> uploadProof(Uint8List bytes, String filename) async {

@@ -133,7 +133,8 @@ class OfficeSetting(Base):
     gstin_tax_id = Column(String, nullable=True)
     default_currency = Column(String, nullable=True, default="INR ₹")
     default_paid_leaves = Column(Float, nullable=False, default=2.0)
-    carry_forward_leaves = Column(Boolean, nullable=False, default=False)
+    carry_forward_leaves = Column(Boolean, nullable=False, default=True)
+    sandwich_leave_enabled = Column(Boolean, nullable=False, default=True)
     auto_approve_leave_requests = Column(Boolean, nullable=False, default=False)
     date_format = Column(String, nullable=False, default="DD-MM-YYYY")
     primary_accent_color = Column(String, nullable=False, default="0xFF4F46E5")
@@ -232,8 +233,25 @@ class Task(Base):
     created_by = Column(String, nullable=True) # employee_id who created this task
     task_date = Column(Date, nullable=True, index=True) # Intended work date (YYYY-MM-DD)
     assigned_at = Column(DateTime(timezone=True), nullable=True) # Timestamp when assigned/reassigned
+    started_at = Column(DateTime(timezone=True), nullable=True) # Timestamp when work started
     completed_at = Column(DateTime(timezone=True), nullable=True) # Timestamp of latest completion
+    progress_percent = Column(Integer, default=0, nullable=False)
     is_deleted = Column(Boolean, default=False, nullable=False) # Soft-delete flag
+
+
+class TaskDailyUpdate(Base):
+    __tablename__ = "task_daily_updates"
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    task_id = Column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(String, index=True, nullable=False)
+    employee_name = Column(String, nullable=True)
+    update_date = Column(Date, nullable=False, index=True)
+    summary = Column(Text, nullable=False)
+    blockers = Column(Text, nullable=True)
+    hours_spent = Column(Float, default=0.0, nullable=False)
+    progress_percent = Column(Integer, default=0, nullable=False)
+    status_after = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class Inquiry(Base):
@@ -382,6 +400,19 @@ class LeaveRequest(Base):
     reviewed_by = Column(String, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     rejection_reason = Column(String, nullable=True)
+
+
+class LeaveAdjustment(Base):
+    __tablename__ = "leave_adjustments"
+
+    id = Column(String, primary_key=True, index=True)
+    employee_id = Column(String, index=True, nullable=False)
+    year = Column(Integer, nullable=False, index=True)
+    month = Column(Integer, nullable=False, index=True)
+    days = Column(Float, nullable=False)  # positive = added, negative = removed
+    reason = Column(String, nullable=False)
+    adjusted_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class Notification(Base):
     __tablename__ = "notifications"

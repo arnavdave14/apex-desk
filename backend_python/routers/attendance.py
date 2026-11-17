@@ -1065,6 +1065,8 @@ def get_attendance_dashboard(
     start_h, start_m = _parse_hh_mm(settings.work_day_start)
     end_h, end_m = _parse_hh_mm(settings.work_day_end)
     target_hours = max(0.0, (end_h * 60 + end_m - (start_h * 60 + start_m)) / 60.0)
+    join_dt = _resolve_joining_date(current_user)
+    pre_join_working_days = 0
 
     for d in range(1, days_in_month + 1):
         curr_d = date(target_year, target_month, d)
@@ -1077,6 +1079,7 @@ def get_attendance_dashboard(
         is_leave_day = curr_d in leave_dates
         is_today_day = (curr_d == today_date)
         is_future_day = (curr_d > today_date)
+        is_before_join = (join_dt is not None and curr_d < join_dt)
 
         if is_weekoff_day:
             week_off_count += 1
@@ -1098,6 +1101,10 @@ def get_attendance_dashboard(
                 check_out_str = log.punch_out.strftime("%I:%M %p")
                 duration = log.punch_out - log.punch_in
                 day_worked_mins = max(0, int(duration.total_seconds() // 60))
+            elif is_today_day:
+                now_local = datetime.now()
+                punch_in_naive = log.punch_in.replace(tzinfo=None) if getattr(log.punch_in, "tzinfo", None) else log.punch_in
+                day_worked_mins = max(log.working_minutes or 0, int((now_local - punch_in_naive).total_seconds() // 60))
             else:
                 day_worked_mins = log.working_minutes or 0
 
@@ -1125,6 +1132,14 @@ def get_attendance_dashboard(
             else:
                 cal_status = "Present"
                 present_count += 1
+        elif is_before_join:
+            if is_holiday_day:
+                cal_status = "Holiday"
+            elif is_weekoff_day:
+                cal_status = "Week Off"
+            else:
+                cal_status = "Not Joined"
+                pre_join_working_days += 1
         elif is_today_day:
             if is_leave_day:
                 cal_status = "Leave"
@@ -1188,7 +1203,7 @@ def get_attendance_dashboard(
         ))
 
     # 7. Authoritative Business Formulas
-    scheduled_working_days = max(0, days_in_month - week_off_count - holiday_count)
+    scheduled_working_days = max(0, days_in_month - week_off_count - holiday_count - pre_join_working_days)
     effective_working_days = max(0, scheduled_working_days - leave_count)
 
     if effective_working_days > 0:

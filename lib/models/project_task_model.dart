@@ -12,6 +12,11 @@ class ProjectTask {
   final DateTime createdAt;
   final DateTime? dueDate;
   final DateTime? updatedAt;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
+  final int progressPercent;
+  final int daysTaken;
+  final int updatesCount;
 
   const ProjectTask({
     required this.id,
@@ -27,6 +32,11 @@ class ProjectTask {
     required this.createdAt,
     this.dueDate,
     this.updatedAt,
+    this.startedAt,
+    this.completedAt,
+    this.progressPercent = 0,
+    this.daysTaken = 0,
+    this.updatesCount = 0,
   });
 
   bool get isCompleted => status.toLowerCase() == 'done' || status.toLowerCase() == 'completed';
@@ -53,6 +63,11 @@ class ProjectTask {
       createdAt: _parseDate(data['created_at']) ?? _parseDate(data['createdAt']) ?? DateTime.now(),
       dueDate: _parseDate(data['due_date']) ?? _parseDate(data['dueDate']),
       updatedAt: _parseDate(data['updated_at']) ?? _parseDate(data['updatedAt']),
+      startedAt: _parseDate(data['started_at']) ?? _parseDate(data['startedAt']),
+      completedAt: _parseDate(data['completed_at']) ?? _parseDate(data['completedAt']),
+      progressPercent: (data['progress_percent'] as num?)?.toInt() ?? 0,
+      daysTaken: (data['days_taken'] as num?)?.toInt() ?? 0,
+      updatesCount: (data['updates_count'] as num?)?.toInt() ?? 0,
     );
   }
 

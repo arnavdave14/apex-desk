@@ -8,6 +8,7 @@ import '../../../providers/today_tasks_provider.dart';
 import '../../../providers/employees_provider.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/impersonation_provider.dart';
+import '../../../repositories/task_repository.dart';
 import '../../../theme/app_colors.dart';
 import '../../common/apex_action_menu.dart';
 
@@ -88,6 +89,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
   TimeOfDay? _dueTime;
 
   bool _isSaving = false;
+  final Map<String, List<TodayTask>> _workDateTasksCache = {};
   bool get _isEditing => widget.editTask != null;
 
   @override
@@ -265,7 +267,19 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 730)),
     );
-    if (picked != null) setState(() => _workDate = picked);
+    if (picked != null) {
+      setState(() => _workDate = picked);
+      final key = DateFormat('yyyy-MM-dd').format(picked);
+      final dateCache = ref.read(todayTasksProvider.notifier).dateCache;
+      if (!dateCache.containsKey(key) && !_workDateTasksCache.containsKey(key)) {
+        try {
+          final fetched = await TaskRepository.instance.getAllTasks(date: picked);
+          if (mounted) {
+            setState(() => _workDateTasksCache[key] = fetched);
+          }
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _pickDueDate() async {
@@ -555,6 +569,36 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
             e.role.toLowerCase() != 'admin')
         .toList();
 
+    final selectedDayTasks = ref.watch(todayTasksProvider);
+    final activeDateKey = DateFormat('yyyy-MM-dd')
+        .format(ref.watch(todayTasksSelectedDateProvider));
+    final targetDateKey = _workDate != null
+        ? DateFormat('yyyy-MM-dd').format(_workDate!)
+        : activeDateKey;
+    final dateCache = ref.read(todayTasksProvider.notifier).dateCache;
+    final List<TodayTask> tasksForWorkDate = targetDateKey == activeDateKey
+        ? selectedDayTasks
+        : (dateCache[targetDateKey] ??
+            _workDateTasksCache[targetDateKey] ??
+            const <TodayTask>[]);
+
+    int countTasksForEmployee(EmployeeModel emp) {
+      final empKeys = <String>{
+        emp.id.trim().toLowerCase(),
+        if (emp.employeeId.trim().isNotEmpty) emp.employeeId.trim().toLowerCase(),
+      };
+      return tasksForWorkDate.where((t) {
+        final assigned = (t.assignedTo ?? '').trim().toLowerCase();
+        return assigned.isNotEmpty && empKeys.contains(assigned);
+      }).length;
+    }
+
+    String formatTaskCount(int count) {
+      if (count == 0) return '0 task';
+      if (count == 1) return '1 task';
+      return '$count tasks';
+    }
+
     final bool isAssigned = _assignedEmployeeId.isNotEmpty;
     final String displayLabel = isAssigned ? _assignedEmployeeName : 'Myself';
 
@@ -562,6 +606,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
       tooltip: 'Assign To',
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
+      constraints: const BoxConstraints(minWidth: 290, maxWidth: 360),
       shape: apexPopupMenuShape(isDark),
       color: isDark ? const Color(0xFF1E293B) : Colors.white,
       onSelected: (val) {
@@ -616,6 +661,18 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
             final initial = emp.name.trim().isNotEmpty
                 ? emp.name.trim()[0].toUpperCase()
                 : '?';
+            final taskCount = countTasksForEmployee(emp);
+            final countLabel = formatTaskCount(taskCount);
+            final hasTasks = taskCount > 0;
+            final badgeColor = hasTasks
+                ? const Color(0xFF6366F1)
+                : (isDark ? Colors.white54 : const Color(0xFF64748B));
+            final badgeBg = hasTasks
+                ? const Color(0xFF6366F1).withValues(alpha: isDark ? 0.22 : 0.10)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : const Color(0xFFF1F5F9));
+
             return PopupMenuItem<String>(
               value: emp.id,
               padding: EdgeInsets.zero,
@@ -637,13 +694,37 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                     ),
                   ),
                 ),
-                trailing: isThisOne
-                    ? const Icon(
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        countLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: badgeColor,
+                        ),
+                      ),
+                    ),
+                    if (isThisOne) ...[
+                      const SizedBox(width: 6),
+                      const Icon(
                         LucideIcons.check,
                         size: 16,
                         color: Color(0xFF8B5CF6),
-                      )
-                    : null,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             );
           }),

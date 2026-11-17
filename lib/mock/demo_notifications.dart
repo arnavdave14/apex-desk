@@ -51,7 +51,7 @@ class DemoNotificationsData {
         icon: LucideIcons.banknote,
         category: 'Payments',
         isRead: true,
-        destination: '/admin/payments',
+        destination: '/admin/reports',
         priority: 'Normal',
         entityType: 'payment',
         entityId: 'pay_101',

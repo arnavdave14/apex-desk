@@ -260,33 +260,8 @@ class SearchService {
           });
         }
 
-        // 7. Payments & Parties (Admin only)
-        if (isAdmin) {
-          final payments = (data['payments'] as List? ?? []);
-          for (final item in payments) {
-            final id = item['id']?.toString() ?? '';
-            final name = item['name'] ?? 'Party';
-            final company = item['company_name'] ?? '';
-            final phone = item['phone'] ?? '';
-            final partyType = item['party_type'] ?? 'CUSTOMER';
-            final sub = [
-              if (company.isNotEmpty) company,
-              if (phone.isNotEmpty) phone,
-              'Type: $partyType',
-              'Click to view ledger',
-            ].join(' • ');
-
-            results.add({
-              'title': name,
-              'subtitle': sub,
-              'icon': LucideIcons.creditCard,
-              'route': id.isNotEmpty ? '/admin/payments?targetId=$id' : '/admin/payments',
-              'category': 'PAYMENTS & CLIENTS',
-              'score': 58,
-              'metadata': item,
-            });
-          }
-        }
+        // 7. Payments & Parties (Removed - not connected to ERP)
+        // if (isAdmin) { ... }
 
         // 8. Notifications
         final notifications = (data['notifications'] as List? ?? []);

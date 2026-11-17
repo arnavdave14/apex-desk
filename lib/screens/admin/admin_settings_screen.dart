@@ -80,7 +80,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   // Leaves tab controllers
   final _defaultPaidLeavesController = TextEditingController();
-  bool _carryForwardLeaves = false;
+  bool _carryForwardLeaves = true;
+  bool _sandwichLeaveEnabled = true;
   bool _autoApproveLeaves = false;
 
   // Appearance tab state
@@ -195,6 +196,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     _overtimeEnabled = settings.overtimeEnabled;
     _weekoffOvertimeEnabled = settings.weekoffOvertimeEnabled;
     _carryForwardLeaves = settings.carryForwardLeaves;
+    _sandwichLeaveEnabled = settings.sandwichLeaveEnabled;
     _autoApproveLeaves = settings.autoApproveLeaveRequests;
     _dateFormat = settings.dateFormat;
     _primaryAccentColor = settings.primaryAccentColor;
@@ -396,6 +398,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             int.tryParse(_defaultPaidLeavesController.text.trim())?.toDouble() ??
                 (double.tryParse(_defaultPaidLeavesController.text.trim())?.roundToDouble() ?? 2.0),
         carryForwardLeaves: _carryForwardLeaves,
+        sandwichLeaveEnabled: _sandwichLeaveEnabled,
         autoApproveLeaveRequests: _autoApproveLeaves,
         overtimeEnabled: _overtimeEnabled,
         weekoffOvertimeEnabled: _weekoffOvertimeEnabled,
@@ -2589,14 +2592,33 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                   ),
                   const SizedBox(height: 20),
                   SwitchListTile(
-                    title: const Text("Carry-Forward Leaves"),
+                    title: const Text("Carry-Forward Leaves (Jan–Dec)"),
                     subtitle: const Text(
-                      "Allow unused leaves to roll over to the next month/year.",
+                      "Roll over unused monthly paid leaves across Jan–Dec (resets every Jan 1).",
                     ),
                     value: _carryForwardLeaves,
                     onChanged: (val) {
                       setState(() {
                         _carryForwardLeaves = val;
+                        _hasChanges = true;
+                      });
+                    },
+                    activeThumbColor: Theme.of(context).colorScheme.primary,
+                    activeTrackColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.4),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    title: const Text("Sandwich Leave Policy"),
+                    subtitle: const Text(
+                      "Count weekly offs/holidays between two leave days (e.g. Fri & Mon) as leave days.",
+                    ),
+                    value: _sandwichLeaveEnabled,
+                    onChanged: (val) {
+                      setState(() {
+                        _sandwichLeaveEnabled = val;
                         _hasChanges = true;
                       });
                     },

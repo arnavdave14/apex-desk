@@ -132,20 +132,33 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                         : 0;
                     final presentSub = '$attPct Completed · $daysLeft Days Left';
 
-                    // 2. Leave Balance (Admin Policy Based)
-                    final allowedLeaves = settingsState.defaultPaidLeaves > 0
-                        ? settingsState.defaultPaidLeaves
-                        : 12.0;
+                    // 2. Leave Balance (Authoritative Backend Policy + Carry-Forward)
+                    final nowDt = DateTime.now();
+                    final leaveBal = ref
+                        .watch(employeeLeaveBalanceProvider((year: nowDt.year, month: nowDt.month)))
+                        .value;
+                    final allowedLeaves = (leaveBal?['total_paid_allowance'] as num?)?.toDouble() ??
+                        (settingsState.defaultPaidLeaves > 0
+                            ? settingsState.defaultPaidLeaves
+                            : 2.0);
                     final allowedStr = allowedLeaves % 1 == 0
                         ? allowedLeaves.toInt().toString()
-                        : allowedLeaves.toString();
-                    final takenLeaves = summary?.leaveCount ?? 0;
-                    final remainingLeaves = (allowedLeaves - takenLeaves).clamp(0.0, 999.0);
+                        : allowedLeaves.toStringAsFixed(1);
+                    final takenLeaves = (leaveBal?['paid_used'] as num?)?.toDouble() ??
+                        (summary?.leaveCount ?? 0).toDouble();
+                    final takenStr = takenLeaves % 1 == 0
+                        ? takenLeaves.toInt().toString()
+                        : takenLeaves.toStringAsFixed(1);
+                    final remainingLeaves = (leaveBal?['paid_remaining'] as num?)?.toDouble() ??
+                        (allowedLeaves - takenLeaves).clamp(0.0, 999.0);
                     final remStr = remainingLeaves % 1 == 0
                         ? remainingLeaves.toInt().toString()
                         : remainingLeaves.toStringAsFixed(1);
-                    final leaveVal = '$takenLeaves Taken / $remStr Left';
-                    final leaveSub = 'Allowed: $allowedStr Leaves (Policy)';
+                    final leaveVal = '$takenStr Taken / $remStr Left';
+                    final carriedFwd = (leaveBal?['carried_forward_days'] as num?)?.toDouble() ?? 0.0;
+                    final leaveSub = carriedFwd > 0
+                        ? 'Allowed: $allowedStr (${carriedFwd % 1 == 0 ? carriedFwd.toInt() : carriedFwd} Carried Fwd)'
+                        : 'Allowed: $allowedStr Leaves (Policy)';
 
                     // 3. Punctuality
                     final totalPresent = summary?.presentCount ?? 0;
@@ -199,7 +212,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                   onTap: () => _showLeaveHistoryDialog(
                                     context,
                                     allowedStr,
-                                    takenLeaves,
+                                    takenLeaves.round(),
                                     remStr,
                                     leavesList,
                                     isDark,
@@ -275,7 +288,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                 onTap: () => _showLeaveHistoryDialog(
                                   context,
                                   allowedStr,
-                                  takenLeaves,
+                                  takenLeaves.round(),
                                   remStr,
                                   leavesList,
                                   isDark,
@@ -3697,6 +3710,9 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
       } else if (dayData.status == 'Week Off') {
         badgeColor = _kHoliday;
         tileBgColor = _kHoliday.withValues(alpha: 0.06);
+      } else if (dayData.status == 'Not Joined' || dayData.status == 'Future') {
+        badgeColor = Colors.transparent;
+        tileBgColor = Colors.transparent;
       } else if (dayData.status == 'Absent' || (!isFuture && !isToday)) {
         badgeColor = _kDanger;
         tileBgColor = _kDanger.withValues(alpha: 0.08);
@@ -3925,7 +3941,7 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
     final workingStr = dayData?.workingHoursStr ?? '--h --m';
 
     final dateFormatted = DateFormat('EEEE, MMMM d, yyyy').format(date);
-    final canRegularize = pendingCorrection == null && !isFuture;
+    final canRegularize = pendingCorrection == null && !isFuture && status != 'Not Joined';
 
     return Container(
       width: double.infinity,
@@ -4386,6 +4402,8 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
         return LucideIcons.calendarOff;
       case 'Upcoming':
         return LucideIcons.calendar;
+      case 'Not Joined':
+        return LucideIcons.userPlus;
       case 'Today':
         return LucideIcons.calendarCheck;
       default:
@@ -4407,6 +4425,7 @@ class _LiveCalendarState extends ConsumerState<LiveCalendar>
         return _kLeave;
       case 'Holiday':
       case 'Week Off':
+      case 'Not Joined':
         return _kHoliday;
       case 'Upcoming':
       case 'Today':

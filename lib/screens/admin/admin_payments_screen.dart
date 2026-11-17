@@ -33,6 +33,11 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
   void initState() {
     super.initState();
     _checkTargetId();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(paymentKhataProvider.notifier).loadInitialData();
+      }
+    });
   }
 
   @override
@@ -229,6 +234,24 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
           ],
         ),
         const Spacer(),
+        // Refresh button
+        IconButton(
+          onPressed: () =>
+              ref.read(paymentKhataProvider.notifier).loadInitialData(),
+          tooltip: 'Refresh Payments & Khata',
+          icon: const Icon(LucideIcons.refreshCw, size: 16),
+          style: IconButton.styleFrom(
+            padding: const EdgeInsets.all(10),
+            side: BorderSide(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.15)
+                  : Colors.grey.shade300,
+            ),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        const SizedBox(width: 8),
         // Sync from projects button
         OutlinedButton.icon(
           onPressed: () async {
@@ -1961,6 +1984,18 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
             style: TextStyle(
               fontSize: 14,
               color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () =>
+                ref.read(paymentKhataProvider.notifier).loadInitialData(),
+            icon: const Icon(LucideIcons.refreshCw, size: 14),
+            label: const Text('Refresh / Retry'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
           ),
         ],

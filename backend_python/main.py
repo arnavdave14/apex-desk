@@ -259,7 +259,11 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS gstin_tax_id VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_currency VARCHAR DEFAULT 'INR ₹';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS default_paid_leaves DOUBLE PRECISION DEFAULT 2.0;"))
-            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS carry_forward_leaves BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS carry_forward_leaves BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE office_settings ALTER COLUMN carry_forward_leaves SET DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS sandwich_leave_enabled BOOLEAN DEFAULT TRUE;"))
+            conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;"))
+            conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS progress_percent INTEGER DEFAULT 0;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS auto_approve_leave_requests BOOLEAN DEFAULT FALSE;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS date_format VARCHAR DEFAULT 'DD-MM-YYYY';"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS primary_accent_color VARCHAR DEFAULT '0xFF4F46E5';"))
@@ -2504,10 +2508,11 @@ def delete_employee_leave_request(
 
 # ─── Leave Types Management ──────────────────────────────────────────────────
 DEFAULT_LEAVE_TYPES = [
-    {"name": "Casual Leave", "code": "CL", "is_default": True, "is_active": True, "description": "Personal work, family work, short planned/unplanned leave."},
-    {"name": "Sick Leave", "code": "SL", "is_default": True, "is_active": True, "description": "Illness, doctor visit, health-related reason."},
-    {"name": "Earned Leave", "code": "EL", "is_default": True, "is_active": True, "description": "Planned longer leave, vacation, personal trip etc."},
-    {"name": "Unpaid Leave", "code": "LWP", "is_default": True, "is_active": True, "description": "When the employee does not use/is not eligible for paid leave."}
+    {"name": "Casual Leave", "code": "CL", "is_default": True, "is_active": True, "description": "Paid leave (No salary cut) — Personal work, family work, or short planned leave."},
+    {"name": "Sick Leave", "code": "SL", "is_default": True, "is_active": True, "description": "Paid leave (No salary cut) — Illness, doctor visit, or health-related reason."},
+    {"name": "Earned Leave", "code": "EL", "is_default": True, "is_active": True, "description": "Paid leave (No salary cut) — Leave earned from working days for planned vacations or longer time off."},
+    {"name": "Emergency Leave", "code": "EML", "is_default": True, "is_active": True, "description": "Paid leave (No salary cut) — Urgent family, medical, or unforeseen emergency."},
+    {"name": "Unpaid Leave", "code": "LWP", "is_default": True, "is_active": True, "description": "Unpaid (Salary deducted) — Leave Without Pay; daily rate is deducted per day in payroll."}
 ]
 
 def _get_custom_leave_types(db: Session) -> List[Dict[str, Any]]:
@@ -2648,6 +2653,355 @@ def get_employee_leave_types(
     custom = _get_custom_leave_types(db)
     active_custom = [c for c in custom if c.get("is_active", True)]
     return DEFAULT_LEAVE_TYPES + active_custom
+
+
+def _compute_employee_leave_balance_data(
+    db: Session,
+    emp_user: models.User,
+    target_year: int,
+    target_month: int,
+) -> Dict[str, Any]:
+    """Computes monthly paid/unpaid leave balance with Jan-Dec carry-forward, sandwich rule, and admin adjustments."""
+    office_setting = db.query(models.OfficeSetting).first()
+    monthly_quota = float(getattr(office_setting, "default_paid_leaves", 2.0) or 2.0)
+    carry_forward = bool(getattr(office_setting, "carry_forward_leaves", True))
+    sandwich_enabled = bool(getattr(office_setting, "sandwich_leave_enabled", True))
+    weekly_offs_raw = [
+        d.strip().lower()
+        for d in (getattr(office_setting, "weekly_off_days", None) or "Sunday").split(",")
+        if d.strip()
+    ]
+    weekday_map = {
+        "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+        "friday": 4, "saturday": 5, "sunday": 6,
+    }
+    weekly_off_nums = {weekday_map[d] for d in weekly_offs_raw if d in weekday_map}
+    if not weekly_off_nums:
+        weekly_off_nums = {6}  # Sunday default
+
+    emp_id = emp_user.employee_id or str(emp_user.id)
+    leaves = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.employee_id == emp_id
+    ).all()
+
+    adjustments = db.query(models.LeaveAdjustment).filter(
+        models.LeaveAdjustment.employee_id == emp_id,
+        models.LeaveAdjustment.year == target_year,
+    ).order_by(models.LeaveAdjustment.created_at.desc()).all()
+
+    holidays = db.query(models.Holiday).filter(
+        models.Holiday.date >= datetime(target_year, 1, 1),
+        models.Holiday.date <= datetime(target_year, 12, 31, 23, 59, 59),
+    ).all()
+    holiday_dates = {
+        (h.date.date() if hasattr(h.date, "date") else h.date)
+        for h in holidays if h.date
+    }
+
+    def _is_off_day(d: date) -> bool:
+        return d.weekday() in weekly_off_nums or d in holiday_dates
+
+    def _is_unpaid(lt: Optional[str]) -> bool:
+        val = (lt or "").strip().lower()
+        return "unpaid" in val or val == "lwp"
+
+    def _clamped_days_in_month(lr: models.LeaveRequest, y: int, m: int) -> float:
+        if not lr.from_date or not lr.to_date:
+            return 0.0
+        _, dim = calendar.monthrange(y, m)
+        ms = date(y, m, 1)
+        me = date(y, m, dim)
+        fd = lr.from_date.date() if hasattr(lr.from_date, "date") else lr.from_date
+        td = lr.to_date.date() if hasattr(lr.to_date, "date") else lr.to_date
+        cs = max(fd, ms)
+        ce = min(td, me)
+        if cs > ce:
+            return 0.0
+        return float((ce - cs).days + 1)
+
+    # Build day-level map of approved leaves in target_year (+/- 7 days for cross-year boundary)
+    approved_day_unpaid: Dict[date, bool] = {}
+    for lr in leaves:
+        if (lr.status or "").strip().lower() != "approved":
+            continue
+        if not lr.from_date or not lr.to_date:
+            continue
+        fd = lr.from_date.date() if hasattr(lr.from_date, "date") else lr.from_date
+        td = lr.to_date.date() if hasattr(lr.to_date, "date") else lr.to_date
+        cur = fd
+        unpaid_flag = _is_unpaid(lr.leave_type)
+        while cur <= td:
+            # If any approved leave on that day is unpaid, treat day as unpaid
+            approved_day_unpaid[cur] = approved_day_unpaid.get(cur, False) or unpaid_flag
+            cur = date.fromordinal(cur.toordinal() + 1)
+
+    # Detect sandwiched off-days:
+    # 1) Bridged off-days between two separate approved leave blocks (not already inside from_date..to_date)
+    # 2) Off-days already inside a multi-day approved leave (counted for visibility without double-counting)
+    extra_sandwich_by_month: Dict[int, tuple[float, float]] = {}  # month -> (extra_paid, extra_unpaid)
+    total_sandwich_in_target = 0.0
+    if sandwich_enabled and approved_day_unpaid:
+        # Check every off-day in target_year
+        y_start = date(target_year, 1, 1)
+        y_end = date(target_year, 12, 31)
+        cur = y_start
+        while cur <= y_end:
+            if cur in approved_day_unpaid and _is_off_day(cur):
+                if cur.month == target_month:
+                    total_sandwich_in_target += 1.0
+                cur = date.fromordinal(cur.toordinal() + 1)
+                continue
+            if _is_off_day(cur) and cur not in approved_day_unpaid:
+                # Expand contiguous off-day block
+                block_start = cur
+                block_end = cur
+                while True:
+                    nxt = date.fromordinal(block_end.toordinal() + 1)
+                    if nxt <= date(target_year + 1, 1, 7) and _is_off_day(nxt) and nxt not in approved_day_unpaid:
+                        block_end = nxt
+                    else:
+                        break
+                before_day = date.fromordinal(block_start.toordinal() - 1)
+                after_day = date.fromordinal(block_end.toordinal() + 1)
+                if before_day in approved_day_unpaid and after_day in approved_day_unpaid:
+                    is_sandwiched_unpaid = approved_day_unpaid[before_day] or approved_day_unpaid[after_day]
+                    d_iter = block_start
+                    while d_iter <= block_end:
+                        if d_iter.year == target_year:
+                            ep, eu = extra_sandwich_by_month.get(d_iter.month, (0.0, 0.0))
+                            if is_sandwiched_unpaid:
+                                extra_sandwich_by_month[d_iter.month] = (ep, eu + 1.0)
+                            else:
+                                extra_sandwich_by_month[d_iter.month] = (ep + 1.0, eu)
+                            if d_iter.month == target_month:
+                                total_sandwich_in_target += 1.0
+                        d_iter = date.fromordinal(d_iter.toordinal() + 1)
+                cur = date.fromordinal(block_end.toordinal() + 1)
+                continue
+            cur = date.fromordinal(cur.toordinal() + 1)
+
+    paid_used = 0.0
+    unpaid_used = 0.0
+    pending_days = 0.0
+    usage_by_type: Dict[str, float] = {
+        "casual": 0.0,
+        "sick": 0.0,
+        "earned": 0.0,
+        "emergency": 0.0,
+        "unpaid": 0.0,
+    }
+
+    for lr in leaves:
+        days = _clamped_days_in_month(lr, target_year, target_month)
+        if days <= 0:
+            continue
+        status_norm = (lr.status or "").strip().lower()
+        if status_norm == "pending":
+            pending_days += days
+            continue
+        if status_norm != "approved":
+            continue
+
+        lt = (lr.leave_type or "").strip()
+        lt_low = lt.lower()
+        if _is_unpaid(lt):
+            unpaid_used += days
+            usage_by_type["unpaid"] += days
+        else:
+            paid_used += days
+            if "casual" in lt_low:
+                usage_by_type["casual"] += days
+            elif "sick" in lt_low:
+                usage_by_type["sick"] += days
+            elif "earned" in lt_low or "privilege" in lt_low:
+                usage_by_type["earned"] += days
+            elif "emergency" in lt_low:
+                usage_by_type["emergency"] += days
+
+    # Add any newly bridged sandwich days in target_month
+    extra_sw_paid, extra_sw_unpaid = extra_sandwich_by_month.get(target_month, (0.0, 0.0))
+    paid_used += extra_sw_paid
+    unpaid_used += extra_sw_unpaid
+    if extra_sw_unpaid > 0:
+        usage_by_type["unpaid"] += extra_sw_unpaid
+
+    # Admin adjustments for target_month
+    target_month_adjs = [a for a in adjustments if a.month == target_month]
+    admin_adjusted_days = sum(float(a.days or 0.0) for a in target_month_adjs)
+
+    # Carry-forward calculation across Jan -> target_month (12-month Jan-Dec cycle, resets Jan 1)
+    carried_forward_days = 0.0
+    if carry_forward and target_month > 1:
+        join_month = 1
+        if emp_user.joining_date:
+            try:
+                jd = datetime.fromisoformat(str(emp_user.joining_date).split("T")[0]).date()
+                if jd.year == target_year:
+                    join_month = jd.month
+                elif jd.year > target_year:
+                    join_month = target_month + 1
+            except Exception:
+                pass
+        accumulated = 0.0
+        for pm in range(join_month, target_month):
+            prior_paid = extra_sandwich_by_month.get(pm, (0.0, 0.0))[0]
+            for lr in leaves:
+                if (lr.status or "").strip().lower() == "approved" and not _is_unpaid(lr.leave_type):
+                    prior_paid += _clamped_days_in_month(lr, target_year, pm)
+            prior_adj = sum(float(a.days or 0.0) for a in adjustments if a.month == pm)
+            accumulated = max(0.0, accumulated + monthly_quota + prior_adj - prior_paid)
+        carried_forward_days = round(accumulated, 1)
+
+    total_paid_allowance = max(0.0, round(monthly_quota + carried_forward_days + admin_adjusted_days, 1))
+    paid_remaining = round(max(0.0, total_paid_allowance - paid_used), 1)
+    exceeded_paid_days = round(max(0.0, paid_used - total_paid_allowance), 1)
+
+    return {
+        "year": target_year,
+        "month": target_month,
+        "monthly_paid_quota": round(monthly_quota, 1),
+        "carried_forward_days": carried_forward_days,
+        "admin_adjusted_days": round(admin_adjusted_days, 1),
+        "admin_adjustments": [
+            {
+                "id": a.id,
+                "days": round(float(a.days or 0.0), 1),
+                "reason": a.reason,
+                "adjusted_by": a.adjusted_by,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in target_month_adjs
+        ],
+        "carry_forward_enabled": carry_forward,
+        "sandwich_leave_enabled": sandwich_enabled,
+        "sandwich_days": round(total_sandwich_in_target, 1),
+        "extra_sandwich_days": round(extra_sw_paid + extra_sw_unpaid, 1),
+        "total_paid_allowance": total_paid_allowance,
+        "paid_used": round(paid_used, 1),
+        "paid_remaining": paid_remaining,
+        "unpaid_used": round(unpaid_used, 1),
+        "exceeded_paid_days": exceeded_paid_days,
+        "pending_days": round(pending_days, 1),
+        "usage_by_type": usage_by_type,
+    }
+
+
+@app.get("/employee/leave-balance")
+def get_employee_leave_balance(
+    year: Optional[int] = None,
+    month: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    """Returns authoritative paid/unpaid leave balance & monthly usage from PostgreSQL."""
+    today = datetime.now().date()
+    target_year = year or today.year
+    target_month = month or today.month
+    return _compute_employee_leave_balance_data(db, current_user, target_year, target_month)
+
+
+@app.get("/admin/leaves/adjustments")
+def get_admin_leave_adjustments(
+    employee_id: Optional[str] = None,
+    year: Optional[int] = None,
+    month: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(require_admin),
+):
+    query = db.query(models.LeaveAdjustment)
+    if employee_id:
+        query = query.filter(models.LeaveAdjustment.employee_id == employee_id)
+    if year:
+        query = query.filter(models.LeaveAdjustment.year == year)
+    if month:
+        query = query.filter(models.LeaveAdjustment.month == month)
+    rows = query.order_by(models.LeaveAdjustment.created_at.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "employee_id": r.employee_id,
+            "year": r.year,
+            "month": r.month,
+            "days": round(float(r.days or 0.0), 1),
+            "reason": r.reason,
+            "adjusted_by": r.adjusted_by,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+
+@app.post("/admin/leaves/adjustments")
+async def create_admin_leave_adjustment(
+    payload: schemas.LeaveAdjustmentCreate,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(require_admin),
+):
+    if payload.days == 0:
+        raise HTTPException(status_code=400, detail="Adjustment days cannot be 0.")
+    if not payload.reason.strip():
+        raise HTTPException(status_code=400, detail="Reason is required.")
+    if payload.month < 1 or payload.month > 12:
+        raise HTTPException(status_code=400, detail="Month must be between 1 and 12.")
+
+    emp = db.query(models.User).filter(models.User.employee_id == payload.employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found.")
+
+    adj = models.LeaveAdjustment(
+        id=str(uuid.uuid4()),
+        employee_id=payload.employee_id,
+        year=payload.year,
+        month=payload.month,
+        days=float(payload.days),
+        reason=payload.reason.strip(),
+        adjusted_by=current_admin.email or current_admin.full_name or "Admin",
+    )
+    db.add(adj)
+
+    sign = "+" if payload.days > 0 else ""
+    month_name = calendar.month_abbr[payload.month]
+    action_word = "added" if payload.days > 0 else "deducted"
+    notif = models.Notification(
+        user_id=emp.id,
+        employee_id=emp.employee_id,
+        title="Leave Balance Adjusted by Admin",
+        message=f"Admin {action_word} {sign}{payload.days:g} paid leave day(s) for {month_name} {payload.year}. Reason: {payload.reason.strip()}",
+        type="LEAVE",
+        entity_type="leave",
+        entity_id=adj.id,
+    )
+    db.add(notif)
+    db.commit()
+    db.refresh(adj)
+
+    await realtime_manager.broadcast("leave_balance_updated", {"employee_id": payload.employee_id})
+    return {
+        "id": adj.id,
+        "employee_id": adj.employee_id,
+        "year": adj.year,
+        "month": adj.month,
+        "days": round(float(adj.days), 1),
+        "reason": adj.reason,
+        "adjusted_by": adj.adjusted_by,
+        "created_at": adj.created_at.isoformat() if adj.created_at else None,
+    }
+
+
+@app.delete("/admin/leaves/adjustments/{adj_id}")
+async def delete_admin_leave_adjustment(
+    adj_id: str,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(require_admin),
+):
+    adj = db.query(models.LeaveAdjustment).filter(models.LeaveAdjustment.id == adj_id).first()
+    if not adj:
+        raise HTTPException(status_code=404, detail="Adjustment not found.")
+    emp_id = adj.employee_id
+    db.delete(adj)
+    db.commit()
+    await realtime_manager.broadcast("leave_balance_updated", {"employee_id": emp_id})
+    return {"message": "Leave adjustment removed."}
 
 
 # ---------------------------------------------------------
@@ -2954,6 +3308,8 @@ def update_admin_office_timings(
         setting.default_paid_leaves = max(0.0, float(payload.default_paid_leaves))
     if payload.carry_forward_leaves is not None:
         setting.carry_forward_leaves = payload.carry_forward_leaves
+    if payload.sandwich_leave_enabled is not None:
+        setting.sandwich_leave_enabled = payload.sandwich_leave_enabled
     if payload.auto_approve_leave_requests is not None:
         setting.auto_approve_leave_requests = payload.auto_approve_leave_requests
     if payload.date_format is not None:
