@@ -10,6 +10,7 @@ import '../screens/admin/admin_profile_screen.dart';
 import '../screens/admin/admin_dashboard.dart';
 import '../screens/admin/admin_settings_screen.dart';
 import '../screens/admin/admin_accounting_screen.dart';
+import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_tasks_screen.dart';
 import '../screens/shared/enterprise_slack_workspace_screen.dart';
 import '../screens/employee/employee_dashboard_screen.dart';
@@ -379,7 +380,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/reports',
             name: 'adminReports',
-            builder: (context, state) => const AdminAccountingScreen(),
+            builder: (context, state) => const AdminReportsScreen(),
           ),
           GoRoute(
             path: '/admin/tasks',
