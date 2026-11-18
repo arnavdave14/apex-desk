@@ -158,6 +158,7 @@ class _TaskDailyUpdateDialogState extends ConsumerState<TaskDailyUpdateDialog> {
       _blockersCtrl.clear();
       ref.invalidate(projectTasksProvider);
       ref.invalidate(todayTasksProvider);
+      ref.invalidate(allWorkspaceTasksProvider);
       widget.onUpdated?.call();
       await _loadUpdates();
       if (mounted) {

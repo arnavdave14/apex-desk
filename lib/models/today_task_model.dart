@@ -328,9 +328,18 @@ class TodayTask {
               (createdBy != null && createdBy!.isNotEmpty && createdBy == assignedTo)));
   bool get isPersonal => isPersonalTask;
   bool get isEmployee => !isPersonalTask;
-  bool get isCompleted => status.toLowerCase() == 'completed' || status.toLowerCase() == 'done';
-  bool get isInProgress => status.toLowerCase() == 'in progress' || status.toLowerCase() == 'running';
-  bool get isPending => status.toLowerCase() == 'pending';
+  bool get isCompleted {
+    final s = status.toLowerCase().trim();
+    return s == 'completed' || s == 'done';
+  }
+  bool get isInProgress {
+    final s = status.toLowerCase().replaceAll('_', ' ').trim();
+    return s == 'in progress' || s == 'running' || s == 'review' || s == 'rework';
+  }
+  bool get isPending {
+    final s = status.toLowerCase().trim();
+    return s == 'pending' || s == 'todo' || s == 'to do';
+  }
   bool get isActive => !isCompleted;
 
   bool get isOverdue {

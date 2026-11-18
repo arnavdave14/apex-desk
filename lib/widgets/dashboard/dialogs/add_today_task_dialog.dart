@@ -23,21 +23,32 @@ void resetAddTodayTaskDialogState() {
   _isAddDialogOpen = false;
 }
 
-Future<void> showAddTodayTaskDialog(
+Future<TodayTask?> showAddTodayTaskDialog(
   BuildContext context, {
   TodayTask? editTask,
   bool isEmployeeMode = false,
+  String? preselectedEmployeeId,
+  String? preselectedEmployeeName,
+  int? preselectedProjectId,
 }) async {
-  if (_isAddDialogOpen) return;
+  if (_isAddDialogOpen) return null;
   _isAddDialogOpen = true;
   try {
-    await showGeneralDialog<void>(
+    return await showGeneralDialog<TodayTask?>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Dismiss',
       transitionDuration: const Duration(milliseconds: 260),
       pageBuilder: (ctx, _, __) =>
-          RepaintBoundary(child: TaskFormDialog(editTask: editTask, isEmployeeMode: isEmployeeMode)),
+          RepaintBoundary(
+            child: TaskFormDialog(
+              editTask: editTask,
+              isEmployeeMode: isEmployeeMode,
+              preselectedEmployeeId: preselectedEmployeeId,
+              preselectedEmployeeName: preselectedEmployeeName,
+              preselectedProjectId: preselectedProjectId,
+            ),
+          ),
       transitionBuilder: (ctx, animation, _, child) {
         final curved = CurvedAnimation(
           parent: animation,
@@ -64,7 +75,18 @@ Future<void> showAddTodayTaskDialog(
 class TaskFormDialog extends ConsumerStatefulWidget {
   final TodayTask? editTask;
   final bool isEmployeeMode;
-  const TaskFormDialog({super.key, this.editTask, this.isEmployeeMode = false});
+  final String? preselectedEmployeeId;
+  final String? preselectedEmployeeName;
+  final int? preselectedProjectId;
+
+  const TaskFormDialog({
+    super.key,
+    this.editTask,
+    this.isEmployeeMode = false,
+    this.preselectedEmployeeId,
+    this.preselectedEmployeeName,
+    this.preselectedProjectId,
+  });
 
   @override
   ConsumerState<TaskFormDialog> createState() => _TaskFormDialogState();
@@ -116,6 +138,10 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
     } else {
       // Default to the date selected in Today's Tasks
       _workDate = ref.read(todayTasksSelectedDateProvider);
+      if (widget.preselectedEmployeeId != null && widget.preselectedEmployeeId!.isNotEmpty) {
+        _assignedEmployeeId = widget.preselectedEmployeeId!;
+        _assignedEmployeeName = widget.preselectedEmployeeName ?? '';
+      }
     }
   }
 
@@ -200,6 +226,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
       final now = DateTime.now();
       final notifier = ref.read(todayTasksProvider.notifier);
 
+      TodayTask? savedTask;
       if (_isEditing) {
         final bool isAssigningToEmployee = isAdmin && resolvedAssignedTo != null && resolvedAssignedTo.isNotEmpty;
         final updated = widget.editTask!.copyWith(
@@ -225,6 +252,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
           updatedAt: now,
         );
         await notifier.updateTask(updated);
+        savedTask = updated;
       } else {
         final newTask = TodayTask(
           id: 0,
@@ -234,6 +262,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
           status: 'Pending',
           taskType: resolvedTaskType,
           category: 'General',
+          projectId: widget.preselectedProjectId,
           assignedTo: resolvedAssignedTo,
           assignedEmployeeName: resolvedAssignedName,
           createdBy: effectiveEmployeeId.isNotEmpty ? effectiveEmployeeId : null,
@@ -243,10 +272,10 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
           createdAt: now,
           updatedAt: now,
         );
-        await notifier.addTask(newTask);
+        savedTask = await notifier.addTask(newTask);
       }
 
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(savedTask ?? (_isEditing ? widget.editTask : null));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

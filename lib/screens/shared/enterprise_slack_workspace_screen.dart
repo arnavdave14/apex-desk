@@ -60,6 +60,11 @@ class _EnterpriseSlackWorkspaceScreenState
   void initState() {
     super.initState();
     _messageInputCtrl.addListener(_handleInputChanged);
+    Future.microtask(() {
+      try {
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      } catch (_) {}
+    });
   }
 
   @override
@@ -176,19 +181,31 @@ class _EnterpriseSlackWorkspaceScreenState
   }
 
   Future<void> _openTaskCreationDialog(BuildContext context, {String? targetEmployeeName, String? targetEmployeeId}) async {
-    await showAddTodayTaskDialog(context);
+    final createdTask = await showAddTodayTaskDialog(
+      context,
+      preselectedEmployeeId: targetEmployeeId,
+      preselectedEmployeeName: targetEmployeeName,
+      preselectedProjectId: _isDm ? null : _activeProjectId,
+    );
     
-    // Once task is created, broadcast an interactive Jira Task Card into this chat if active
+    // Only broadcast to chat if a task was ACTUALLY created and saved
+    if (createdTask == null) return;
+
     if (_activeProjectId != null) {
       final chatNotifier = ref.read(projectChatProvider(_activeProjectId!).notifier);
-      final assigneeStr = targetEmployeeName != null && targetEmployeeName.isNotEmpty
-          ? '@$targetEmployeeName'
-          : 'Team';
+      final assigneeStr = createdTask.assignedEmployeeName.isNotEmpty
+          ? '@${createdTask.assignedEmployeeName}'
+          : (targetEmployeeName != null && targetEmployeeName.isNotEmpty
+              ? '@$targetEmployeeName'
+              : 'Team');
       await chatNotifier.sendMessage(
-        text: '[JIRA_TASK] New Jira task assigned to $assigneeStr. Check the Jira Tasks panel to view requirements and log updates.',
+        text: '[JIRA_TASK] New Jira task "${createdTask.title}" assigned to $assigneeStr. Check the Jira Tasks panel to view requirements and log updates.',
         messageType: 'SYSTEM_UPDATE',
       );
     }
+    try {
+      ref.read(allWorkspaceTasksProvider.notifier).refresh();
+    } catch (_) {}
   }
 
   Future<void> _showCreateGroupDialog(BuildContext context, bool isDark) async {
@@ -501,7 +518,7 @@ class _EnterpriseSlackWorkspaceScreenState
         ? ref.watch(projectsProvider)
         : ref.watch(employeeProjectsProvider);
     final allEmployees = ref.watch(employeesProvider);
-    final allTasks = ref.watch(todayTasksProvider);
+    final allTasks = ref.watch(allWorkspaceTasksProvider);
     final currentUser = ref.watch(currentUserProvider).asData?.value;
     final profile = ref.watch(profileProvider);
 
@@ -544,20 +561,28 @@ class _EnterpriseSlackWorkspaceScreenState
     List<TodayTask> activeContextTasks = [];
     if (_isDm && _dmTargetEmployeeName != null) {
       activeContextTasks = allTasks.where((t) {
-        final matchName = t.assignedEmployeeName.toLowerCase() == _dmTargetEmployeeName!.toLowerCase();
-        final matchId = _dmTargetEmployeeId != null && t.assignedTo == _dmTargetEmployeeId;
+        final matchName = _dmTargetEmployeeName!.isNotEmpty &&
+            t.assignedEmployeeName.toLowerCase() == _dmTargetEmployeeName!.toLowerCase();
+        final matchId = _dmTargetEmployeeId != null &&
+            _dmTargetEmployeeId!.isNotEmpty &&
+            t.assignedTo == _dmTargetEmployeeId;
         return matchName || matchId;
       }).toList();
     } else if (_activeProjectId != null) {
       activeContextTasks = allTasks.where((t) => t.projectId == _activeProjectId).toList();
       if (activeContextTasks.isEmpty) {
-        // Fallback: show recent tasks across projects so the admin always has actionable tasks visible
-        activeContextTasks = allTasks.take(8).toList();
+        // Fallback: show active tasks across the workspace so the admin/team always has actionable tasks visible
+        activeContextTasks = List.from(allTasks);
       }
+    } else {
+      activeContextTasks = List.from(allTasks);
     }
 
     if (_jiraStatusFilter != 'ALL') {
       activeContextTasks = activeContextTasks.where((t) {
+        if (_jiraStatusFilter == 'Pending') return t.isPending;
+        if (_jiraStatusFilter == 'In Progress') return t.isInProgress;
+        if (_jiraStatusFilter == 'Completed') return t.isCompleted;
         return t.status.toLowerCase() == _jiraStatusFilter.toLowerCase();
       }).toList();
     }
@@ -1654,8 +1679,8 @@ class _EnterpriseSlackWorkspaceScreenState
   }
 
   Widget _buildJiraTaskCard(BuildContext context, {required TodayTask task, required bool isDark}) {
-    final isDone = task.status.toLowerCase() == 'completed' || task.status.toLowerCase() == 'done';
-    final isInProgress = task.status.toLowerCase() == 'in progress';
+    final isDone = task.isCompleted;
+    final isInProgress = task.isInProgress;
 
     return Container(
       padding: const EdgeInsets.all(12),

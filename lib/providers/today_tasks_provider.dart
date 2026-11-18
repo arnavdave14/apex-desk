@@ -180,6 +180,9 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
       state = list;
       _log('Added task: "${persisted.title}"');
       _refreshProjectsIfLinked(persisted.projectId);
+      try {
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      } catch (_) {}
       return persisted;
     } catch (e) {
       ref.read(todayTasksErrorProvider.notifier).state = e.toString();
@@ -209,6 +212,9 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
       state = reconciled;
       _log('Updated task: "${persisted.title}"');
       _refreshProjectsIfLinked(persisted.projectId);
+      try {
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      } catch (_) {}
       return true;
     } catch (e) {
       // Rollback on server failure
@@ -301,6 +307,9 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
       await _repo.deleteTask(intId);
       _log('Deleted task: "${task.title}"');
       _refreshProjectsIfLinked(task.projectId);
+      try {
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      } catch (_) {}
       return true;
     } catch (e) {
       // Rollback on failure (e.g. 403 Forbidden on Admin tasks)
@@ -328,6 +337,9 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
       }
       _log('Restored task: "${restored.title}"');
       _refreshProjectsIfLinked(restored.projectId);
+      try {
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      } catch (_) {}
       return true;
     } catch (e) {
       ref.read(todayTasksErrorProvider.notifier).state = e.toString();
@@ -373,5 +385,35 @@ class TodayTasksNotifier extends StateNotifier<List<TodayTask>> {
           description: description,
           performedBy: userName,
         );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  All Workspace Tasks Provider (Unified Tasks across all dates for Slack & Jira)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+final allWorkspaceTasksProvider =
+    StateNotifierProvider<AllWorkspaceTasksNotifier, List<TodayTask>>((ref) {
+  return AllWorkspaceTasksNotifier(ref);
+});
+
+class AllWorkspaceTasksNotifier extends StateNotifier<List<TodayTask>> {
+  AllWorkspaceTasksNotifier(this.ref) : super([]) {
+    refresh();
+  }
+
+  final Ref ref;
+  final _repo = TaskRepository.instance;
+
+  Future<void> refresh() async {
+    try {
+      final tasks = await _repo.getAllTasks();
+      tasks.sort((a, b) {
+        if (a.isCompleted && !b.isCompleted) return 1;
+        if (!a.isCompleted && b.isCompleted) return -1;
+        return b.id.compareTo(a.id);
+      });
+      state = tasks;
+    } catch (_) {}
   }
 }

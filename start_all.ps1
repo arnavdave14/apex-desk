@@ -53,7 +53,7 @@ try {
 
         $backendProcess = Start-Process `
             -FilePath $PythonExe `
-            -ArgumentList "-m", "uvicorn", "main:app", "--reload", "--host", "127.0.0.1", "--port", "8000" `
+            -ArgumentList "-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000" `
             -WorkingDirectory $BackendDir `
             -NoNewWindow `
             -PassThru
