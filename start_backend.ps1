@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # ApexDesk Backend Startup Script
 # Run this ONCE as Administrator before starting the app
 # ============================================================
@@ -52,6 +52,6 @@ if ($isBackendAlive) {
     $env:OMP_NUM_THREADS = "1"
     $env:MKL_NUM_THREADS = "1"
     $env:NUMEXPR_NUM_THREADS = "1"
-    uvicorn main:app --reload --host 127.0.0.1 --port 8000
+    uvicorn main:app --reload --host 0.0.0.0 --port 8000
 }
 
