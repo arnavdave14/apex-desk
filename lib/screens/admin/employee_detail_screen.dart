@@ -711,11 +711,18 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
   void _showEditDialog() {
     final nameC = TextEditingController(text: _emp.name);
     final emailC = TextEditingController(text: _emp.email);
+    final empIdC = TextEditingController(
+      text: _emp.employeeId.isNotEmpty ? _emp.employeeId : _emp.id,
+    );
     final phoneC = TextEditingController(
       text: FormValidators.stripCountryCode91(_emp.phone),
     );
     final roleC = TextEditingController(text: _emp.role);
     final salaryC = TextEditingController(text: _emp.salary.toStringAsFixed(0));
+    final passwordC = TextEditingController();
+    bool showPassword = false;
+    bool enablePasswordUpdate = false;
+
     String dept = _kDepartments.contains(_emp.department)
         ? _emp.department
         : _kDepartments.first;
@@ -775,7 +782,7 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                     ),
                     const SizedBox(height: 24),
 
-                    // Row 1
+                    // Row 1: Full Name & Email
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -804,10 +811,22 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                     ),
                     const SizedBox(height: 14),
 
-                    // Row 2
+                    // Row 2: Employee ID & Phone
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Expanded(
+                          child: _dialogField(
+                            'Employee ID',
+                            empIdC,
+                            LucideIcons.idCard,
+                            hintText: 'e.g. EMP001',
+                            inputFormatters:
+                                FormValidators.employeeIdInputFormatters,
+                            validator: FormValidators.validateEmployeeId,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: _dialogField(
                             'Phone',
@@ -822,7 +841,14 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                                 FormValidators.validateMobile10Digits(v),
                           ),
                         ),
-                        const SizedBox(width: 14),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Row 3: Role / Title & Department
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Expanded(
                           child: _dialogField(
                             'Role / Title',
@@ -833,13 +859,7 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                             validator: FormValidators.validateDesignation,
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Row 3
-                    Row(
-                      children: [
+                        const SizedBox(width: 14),
                         Expanded(
                           child: _dialogDropdown(
                             'Department',
@@ -849,7 +869,14 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                             LucideIcons.building2,
                           ),
                         ),
-                        const SizedBox(width: 14),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Row 4: Status & Monthly Salary
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Expanded(
                           child: _dialogDropdown(
                             'Status',
@@ -859,21 +886,150 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                             LucideIcons.checkCircle,
                           ),
                         ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _dialogField(
+                            'Monthly Salary (₹)',
+                            salaryC,
+                            LucideIcons.indianRupee,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters:
+                                FormValidators.decimalNumberInputFormatters,
+                            validator: FormValidators.validateSalary,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 14),
 
-                    _dialogField(
-                      'Monthly Salary (₹)',
-                      salaryC,
-                      LucideIcons.indianRupee,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters:
-                          FormValidators.decimalNumberInputFormatters,
-                      validator: FormValidators.validateSalary,
+                    // Account Password & Update Password Card
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: _kBg.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: enablePasswordUpdate
+                              ? _kAccent.withValues(alpha: 0.4)
+                              : _kCardBorder.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: _kAccent.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  LucideIcons.keyRound,
+                                  size: 16,
+                                  color: _kAccent,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Account Password',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: _kTextPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      _emp.passwordStatus == 'SET'
+                                          ? 'Password is configured (••••••••)'
+                                          : 'Password not set / temporary',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: _kTextMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () {
+                                  setDialog(() {
+                                    enablePasswordUpdate = !enablePasswordUpdate;
+                                    if (!enablePasswordUpdate) passwordC.clear();
+                                  });
+                                },
+                                icon: Icon(
+                                  enablePasswordUpdate
+                                      ? LucideIcons.x
+                                      : LucideIcons.lock,
+                                  size: 14,
+                                  color: enablePasswordUpdate
+                                      ? _kError
+                                      : _kAccent,
+                                ),
+                                label: Text(
+                                  enablePasswordUpdate
+                                      ? 'Cancel'
+                                      : 'Update Password',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: enablePasswordUpdate
+                                      ? _kError
+                                      : _kAccent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (enablePasswordUpdate) ...[
+                            const SizedBox(height: 12),
+                            _dialogField(
+                              'New Password',
+                              passwordC,
+                              LucideIcons.lock,
+                              obscureText: !showPassword,
+                              hintText: 'Min 6 characters, no spaces',
+                              helperText:
+                                  'Enter new password to reset employee login',
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  showPassword
+                                      ? LucideIcons.eyeOff
+                                      : LucideIcons.eye,
+                                  size: 16,
+                                  color: _kTextMuted,
+                                ),
+                                onPressed: () => setDialog(
+                                  () => showPassword = !showPassword,
+                                ),
+                              ),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                              ],
+                              validator: (v) {
+                                if (!enablePasswordUpdate) return null;
+                                if (v == null || v.isEmpty) {
+                                  return 'Enter a password or click Cancel';
+                                }
+                                if (v.length < 6) {
+                                  return 'Password must be at least 6 characters';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 24),
 
                     // Buttons
                     Row(
@@ -895,56 +1051,73 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
                         const SizedBox(width: 14),
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () {
+                            onPressed: () async {
                               if (formKey.currentState?.validate() ?? false) {
                                 final updated = Employee(
                                   id: _emp.id,
-                                  employeeId: _emp.employeeId,
+                                  employeeId: empIdC.text.trim(),
                                   name: nameC.text.trim(),
                                   email: emailC.text.trim(),
                                   phone: phoneC.text.trim(),
                                   role: roleC.text.trim(),
-                                  designation: _emp.designation,
+                                  designation: _emp.designation.isNotEmpty
+                                      ? _emp.designation
+                                      : roleC.text.trim(),
                                   department: dept,
                                   status: status,
-                                  passwordStatus: _emp.passwordStatus,
+                                  passwordStatus: (enablePasswordUpdate &&
+                                          passwordC.text.trim().isNotEmpty)
+                                      ? 'SET'
+                                      : _emp.passwordStatus,
                                   joinDate: _emp.joinDate,
                                   salary:
                                       double.tryParse(salaryC.text) ??
                                       _emp.salary,
                                 );
                                 try {
-                                  ref
+                                  await ref
                                       .read(employeesProvider.notifier)
-                                      .updateEmployee(updated);
+                                      .updateEmployee(
+                                        updated,
+                                        password: (enablePasswordUpdate &&
+                                                passwordC.text
+                                                    .trim()
+                                                    .isNotEmpty)
+                                            ? passwordC.text.trim()
+                                            : null,
+                                      );
                                 } catch (_) {}
-                                Navigator.pop(ctx);
+                                if (ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                }
                                 setState(() {});
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: _kCard,
-                                    content: Row(
-                                      children: [
-                                        Icon(
-                                          LucideIcons.checkCircle,
-                                          color: _kSuccess,
-                                          size: 18,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Text(
-                                          '${updated.name} updated successfully',
-                                          style: TextStyle(
-                                            color: _kTextPrimary,
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: _kCard,
+                                      content: Row(
+                                        children: [
+                                          Icon(
+                                            LucideIcons.checkCircle,
+                                            color: _kSuccess,
+                                            size: 18,
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            '${updated.name} updated successfully',
+                                            style: TextStyle(
+                                              color: _kTextPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
                                     ),
-                                    behavior: SnackBarBehavior.floating,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                );
+                                  );
+                                }
                               }
                             },
                             icon: const Icon(LucideIcons.check, size: 16),
@@ -980,12 +1153,20 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
     String? helperText,
     List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
+    bool enabled = true,
+    bool obscureText = false,
+    Widget? suffixIcon,
   }) {
     return TextFormField(
       controller: c,
+      enabled: enabled,
+      obscureText: obscureText,
       keyboardType: keyboardType,
       inputFormatters: inputFormatters,
-      style: TextStyle(color: _kTextPrimary, fontSize: 14),
+      style: TextStyle(
+        color: enabled ? _kTextPrimary : _kTextMuted,
+        fontSize: 14,
+      ),
       validator: validator ?? (v) => (v?.isEmpty ?? true) ? 'Required' : null,
       decoration: InputDecoration(
         labelText: label,
@@ -994,6 +1175,7 @@ class _EmployeeDetailScreenState extends ConsumerState<EmployeeDetailScreen>
         helperStyle: TextStyle(color: _kTextMuted, fontSize: 11),
         labelStyle: TextStyle(color: _kTextMuted, fontSize: 13),
         prefixIcon: Icon(icon, size: 16, color: _kTextMuted),
+        suffixIcon: suffixIcon,
         filled: true,
         fillColor: _kBg.withValues(alpha: 0.5),
         border: OutlineInputBorder(

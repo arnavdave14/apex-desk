@@ -2156,6 +2156,11 @@ def update_employee(
         employee.is_active = update_data.is_active
     if update_data.target_hours is not None:
         employee.target_hours = max(1.0, float(update_data.target_hours))
+    if update_data.password is not None and update_data.password.strip():
+        pwd = update_data.password.strip()
+        employee.password_hash = hash_password(pwd)
+        employee.password_status = "SET"
+        employee.password_updated_at = datetime.now(timezone.utc)
 
     db.commit()
     db.refresh(employee)

@@ -71,6 +71,8 @@ class _AddEditEmployeeDialogContentState
   String? _nameDupError;
   String? _emailDupError;
   String? _empIdDupError;
+  bool _obscurePassword = true;
+  bool _showPasswordUpdate = false;
 
   @override
   void initState() {
@@ -221,7 +223,9 @@ class _AddEditEmployeeDialogContentState
         final targetH = double.tryParse(_targetHoursC.text.trim()) ?? 8.0;
         final updated = EmployeeModel(
           id: existing.id,
-          employeeId: existing.employeeId,
+          employeeId: _empIdC.text.trim().isNotEmpty
+              ? _empIdC.text.trim()
+              : existing.employeeId,
           name: _nameC.text.trim(),
           email: _emailC.text.trim(),
           phone: _phoneC.text.trim(),
@@ -229,13 +233,20 @@ class _AddEditEmployeeDialogContentState
           designation: _designationC.text.trim(),
           department: _dept,
           status: _status,
-          passwordStatus: existing.passwordStatus,
+          passwordStatus: (_showPasswordUpdate && _passwordC.text.trim().isNotEmpty)
+              ? 'SET'
+              : existing.passwordStatus,
           joinDate: _joiningDate,
           salary: double.tryParse(_salaryC.text.replaceAll(',', '')) ?? 0.0,
           avatarId: _avatarId,
           targetHours: targetH,
         );
-        await ref.read(employeesProvider.notifier).updateEmployee(updated);
+        await ref.read(employeesProvider.notifier).updateEmployee(
+              updated,
+              password: (_showPasswordUpdate && _passwordC.text.trim().isNotEmpty)
+                  ? _passwordC.text.trim()
+                  : null,
+            );
       }
 
       if (mounted) {
@@ -440,7 +451,21 @@ class _AddEditEmployeeDialogContentState
                           controller: _passwordC,
                           icon: LucideIcons.lock,
                           isDark: isDark,
-                          obscureText: true,
+                          obscureText: _obscurePassword,
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? LucideIcons.eyeOff
+                                  : LucideIcons.eye,
+                              size: 16,
+                              color: isDark
+                                  ? Colors.white54
+                                  : const Color(0xFF64748B),
+                            ),
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                          ),
                           hintText: 'Min 6 chars (no spaces)',
                           inputFormatters: [
                             FilteringTextInputFormatter.deny(RegExp(r'\s')),
@@ -708,6 +733,142 @@ class _AddEditEmployeeDialogContentState
                     ),
                   ],
                 ),
+                if (isEdit) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF0F172A).withValues(alpha: 0.6)
+                          : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _showPasswordUpdate
+                            ? AppColors.primary.withValues(alpha: 0.4)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : const Color(0xFFE2E8F0)),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                LucideIcons.keyRound,
+                                size: 15,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Account Password',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.existing?.passwordStatus == 'SET'
+                                        ? 'Password is configured (••••••••)'
+                                        : 'Password not set / temporary',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.white54
+                                          : const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _showPasswordUpdate = !_showPasswordUpdate;
+                                  if (!_showPasswordUpdate) _passwordC.clear();
+                                });
+                              },
+                              icon: Icon(
+                                _showPasswordUpdate
+                                    ? LucideIcons.x
+                                    : LucideIcons.lock,
+                                size: 13,
+                                color: _showPasswordUpdate
+                                    ? AppColors.error
+                                    : AppColors.primary,
+                              ),
+                              label: Text(
+                                _showPasswordUpdate ? 'Cancel' : 'Update Password',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _showPasswordUpdate
+                                      ? AppColors.error
+                                      : AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_showPasswordUpdate) ...[
+                          const SizedBox(height: 10),
+                          _buildFormField(
+                            label: 'New Password',
+                            controller: _passwordC,
+                            icon: LucideIcons.lock,
+                            isDark: isDark,
+                            obscureText: _obscurePassword,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? LucideIcons.eyeOff
+                                    : LucideIcons.eye,
+                                size: 16,
+                                color: isDark
+                                    ? Colors.white54
+                                    : const Color(0xFF64748B),
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                            ),
+                            hintText: 'Min 6 chars (no spaces)',
+                            helperText:
+                                'Enter new password to reset employee login',
+                            inputFormatters: [
+                              FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                            ],
+                            validator: (v) {
+                              if (!_showPasswordUpdate) return null;
+                              if (v == null || v.isEmpty) {
+                                return 'Enter a password or click Cancel';
+                              }
+                              if (!RegExp(r'^\S{6,64}$').hasMatch(v)) {
+                                return 'Min 6 characters, no spaces';
+                              }
+                              return null;
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
 
                 // ── Action Buttons ─────────────────────────────────
@@ -803,6 +964,7 @@ class _AddEditEmployeeDialogContentState
     required bool isDark,
     bool enabled = true,
     bool obscureText = false,
+    Widget? suffixIcon,
     TextInputType? keyboardType,
     String? hintText,
     String? helperText,
@@ -865,6 +1027,7 @@ class _AddEditEmployeeDialogContentState
               size: 16,
               color: isDark ? Colors.white54 : const Color(0xFF64748B),
             ),
+            suffixIcon: suffixIcon,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(

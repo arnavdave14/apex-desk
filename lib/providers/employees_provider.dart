@@ -175,11 +175,12 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
     }
   }
 
-  Future<void> updateEmployee(EmployeeModel emp) async {
+  Future<void> updateEmployee(EmployeeModel emp, {String? password}) async {
     try {
       final Map<String, dynamic> employeeData = {
         'name': emp.name,
         'email': emp.email,
+        'employee_id': emp.employeeId,
         'role': emp.role.toUpperCase(),
         'department': emp.department,
         'designation': emp.designation,
@@ -190,6 +191,10 @@ class EmployeesNotifier extends StateNotifier<List<EmployeeModel>> {
         'avatar_id': emp.avatarId,
         'target_hours': emp.targetHours,
       };
+
+      if (password != null && password.trim().isNotEmpty) {
+        employeeData['password'] = password.trim();
+      }
 
       final updatedEmp = await _employeeService.updateEmployee(emp.id, employeeData);
       state = state.map((e) => e.id == updatedEmp.id ? updatedEmp : e).toList();

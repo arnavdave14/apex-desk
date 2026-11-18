@@ -297,6 +297,18 @@ class EmployeeUpdateRequest(BaseModel):
     is_active: Optional[bool] = None
     avatar_id: Optional[str] = None
     target_hours: Optional[float] = None
+    password: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v.strip():
+            if len(v.strip()) < 6:
+                raise ValueError("Password must be at least 6 characters.")
+            if " " in v:
+                raise ValueError("Password cannot contain whitespace.")
+            return v.strip()
+        return None
 
     @field_validator("name")
     @classmethod
