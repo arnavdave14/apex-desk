@@ -57,14 +57,21 @@ class ProjectMessageModel {
     this.sendFailed = false,
   });
 
-  bool isMe(int? currentUserId, String? currentEmpId) {
+  bool isMe(int? currentUserId, String? currentEmpId, [String? currentUserName]) {
     if (currentUserId != null && senderId != null && senderId == currentUserId) {
       return true;
     }
     if (currentEmpId != null &&
+        currentEmpId.isNotEmpty &&
         senderEmployeeId != null &&
         senderEmployeeId!.isNotEmpty &&
         senderEmployeeId == currentEmpId) {
+      return true;
+    }
+    if (currentUserName != null &&
+        currentUserName.isNotEmpty &&
+        senderName.isNotEmpty &&
+        senderName.toLowerCase().trim() == currentUserName.toLowerCase().trim()) {
       return true;
     }
     return false;

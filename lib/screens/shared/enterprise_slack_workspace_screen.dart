@@ -524,6 +524,9 @@ class _EnterpriseSlackWorkspaceScreenState
 
     final currentUserId = currentUser?.uid != null ? int.tryParse(currentUser!.uid) : null;
     final currentEmpId = currentUser?.employeeId ?? profile.employeeId;
+    final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
+        ? currentUser.name
+        : profile.name;
 
     // Filter projects into channels and direct messages
     final channelProjects = allProjects.where((p) => !p.projectName.startsWith('DM:')).toList();
@@ -856,6 +859,7 @@ class _EnterpriseSlackWorkspaceScreenState
                               isDark: isDark,
                               currentUserId: currentUserId,
                               currentEmpId: currentEmpId,
+                              currentUserName: currentUserName,
                               chatNotifier: chatNotifier!,
                             );
                           },
@@ -1295,132 +1299,343 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  Widget _buildMessageText(String text, bool isMe, bool isDark) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    final words = text.split(' ');
+    final spans = <InlineSpan>[];
+    for (int i = 0; i < words.length; i++) {
+      final word = words[i];
+      if (word.startsWith('@') && word.length > 1) {
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                word,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF2563EB),
+                ),
+              ),
+            ),
+          ),
+        );
+        spans.add(const TextSpan(text: ' '));
+      } else {
+        spans.add(
+          TextSpan(
+            text: i == words.length - 1 ? word : '$word ',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+        );
+      }
+    }
+    return SelectableText.rich(
+      TextSpan(children: spans),
+    );
+  }
+
   Widget _buildSlackMessageRow(
     BuildContext context, {
     required ProjectMessageModel msg,
     required bool isDark,
     required int? currentUserId,
     required String? currentEmpId,
+    required String? currentUserName,
     required ProjectChatNotifier chatNotifier,
   }) {
-    final isMe = msg.isMe(currentUserId, currentEmpId);
+    final isMe = msg.isMe(currentUserId, currentEmpId, currentUserName);
     final isJiraTaskMessage = msg.message.startsWith('[JIRA_TASK]') || msg.messageType == 'SYSTEM_UPDATE';
     final timeStr = DateFormat('h:mm a').format(msg.createdAt);
 
+    // If it's a Jira task announcement card, show full-width notification card
+    if (isJiraTaskMessage) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: const Color(0xFF38BDF8).withValues(alpha: 0.2),
+              child: const Icon(LucideIcons.kanbanSquare, size: 16, color: Color(0xFF0284C7)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        msg.senderName,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'SYSTEM / ADMIN',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF6366F1),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        timeStr,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white38 : Colors.grey.shade500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _buildInteractiveJiraCardInChat(context, msg: msg, isDark: isDark),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Normal chat message:
+    // Sender (isMe): Align RIGHT with light blue bubble
+    // Other users: Align LEFT with neutral bubble
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
+        mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 17,
-            backgroundColor: isMe
-                ? const Color(0xFF6366F1).withValues(alpha: 0.25)
-                : const Color(0xFF3B82F6).withValues(alpha: 0.25),
-            child: Text(
-              msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: isMe ? const Color(0xFF6366F1) : const Color(0xFF3B82F6),
+          // If other user: Avatar on the LEFT
+          if (!isMe) ...[
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: msg.senderRole.toUpperCase() == 'ADMIN'
+                  ? const Color(0xFF6366F1).withValues(alpha: 0.2)
+                  : const Color(0xFF3B82F6).withValues(alpha: 0.2),
+              child: Text(
+                msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                  color: msg.senderRole.toUpperCase() == 'ADMIN'
+                      ? const Color(0xFF6366F1)
+                      : const Color(0xFF3B82F6),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
+            const SizedBox(width: 10),
+          ],
+
+          // Message bubble column with maximum width constraint
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.58,
+            ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                // Header (Name + Role + Timestamp)
-                Row(
-                  children: [
-                    Text(
-                      msg.senderName,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                      decoration: BoxDecoration(
-                        color: msg.senderRole.toUpperCase() == 'ADMIN'
-                            ? const Color(0xFF6366F1).withValues(alpha: 0.15)
-                            : const Color(0xFF10B981).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        msg.senderRole.toUpperCase() == 'ADMIN' ? 'ADMIN' : 'TEAM',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                          color: msg.senderRole.toUpperCase() == 'ADMIN'
-                              ? const Color(0xFF6366F1)
-                              : const Color(0xFF10B981),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      timeStr,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.white38 : Colors.grey.shade500,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-
-                // Special Interactive Jira Task Card
-                if (isJiraTaskMessage)
-                  _buildInteractiveJiraCardInChat(context, msg: msg, isDark: isDark)
-                else
-                  Text(
-                    msg.message,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.4,
-                      color: isDark ? Colors.white.withValues(alpha: 0.95) : const Color(0xFF0F172A),
-                    ),
-                  ),
-
-                // Attachment preview if any
-                if (msg.attachmentUrl != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(LucideIcons.fileText, size: 16, color: Color(0xFF2563EB)),
-                        const SizedBox(width: 8),
+                // Header (Name + Badge + Time)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4, left: 2, right: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isMe) ...[
                         Text(
-                          msg.attachmentName ?? 'File Attachment',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                        if (msg.attachmentSize != null) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            '(${msg.attachmentSize})',
-                            style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.grey.shade600),
+                          timeStr,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white38 : Colors.grey.shade500,
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'YOU',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF2563EB),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          msg.senderName,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ] else ...[
+                        Text(
+                          msg.senderName,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: msg.senderRole.toUpperCase() == 'ADMIN'
+                                ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                                : const Color(0xFF10B981).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            msg.senderRole.toUpperCase() == 'ADMIN' ? 'ADMIN' : 'TEAM',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: msg.senderRole.toUpperCase() == 'ADMIN'
+                                  ? const Color(0xFF6366F1)
+                                  : const Color(0xFF10B981),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          timeStr,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white38 : Colors.grey.shade500,
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
+
+                // Chat Bubble Container (Light Blue for sender!)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: isMe
+                        ? (isDark
+                            ? const Color(0xFF1E3A8A).withValues(alpha: 0.45)
+                            : const Color(0xFFE0F2FE)) // Light Blue for sender
+                        : (isDark
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFFF1F5F9)),
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(14),
+                      topRight: const Radius.circular(14),
+                      bottomLeft: Radius.circular(isMe ? 14 : 3),
+                      bottomRight: Radius.circular(isMe ? 3 : 14),
+                    ),
+                    border: Border.all(
+                      color: isMe
+                          ? (isDark
+                              ? const Color(0xFF3B82F6).withValues(alpha: 0.4)
+                              : const Color(0xFFBAE6FD)) // Light blue border
+                          : (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0)),
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                    children: [
+                      _buildMessageText(msg.message, isMe, isDark),
+
+                      // Attachment preview if any
+                      if (msg.attachmentUrl != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.black26 : Colors.white.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: isDark ? Colors.white12 : Colors.black12,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(LucideIcons.fileText, size: 15, color: Color(0xFF0284C7)),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  msg.attachmentName ?? 'File Attachment',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (msg.attachmentSize != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '(${msg.attachmentSize})',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
+
+          // If me: Avatar on the RIGHT
+          if (isMe) ...[
+            const SizedBox(width: 10),
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: const Color(0xFF0284C7),
+              child: Text(
+                msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1592,39 +1807,129 @@ class _EnterpriseSlackWorkspaceScreenState
     required List<EmployeeModel> employees,
     required String query,
   }) {
-    final matches = employees.where((e) => e.name.toLowerCase().contains(query)).toList();
+    final cleanQuery = query.toLowerCase().trim();
+
+    // 1. Build list of all taggable targets, explicitly including Admin!
+    final targets = <Map<String, dynamic>>[];
+
+    // Add Admin (System Administrator)
+    targets.add({
+      'name': 'Admin',
+      'role': 'Super Administrator',
+      'badge': 'ADMIN',
+      'avatar': 'A',
+      'color': const Color(0xFF6366F1),
+    });
+
+    // Add Channel / Everyone broadcast
+    targets.add({
+      'name': 'channel',
+      'role': 'Notify all members in this channel',
+      'badge': 'ALL',
+      'avatar': '#',
+      'color': const Color(0xFFF59E0B),
+    });
+
+    // Add Employees / Teammates
+    for (final emp in employees) {
+      targets.add({
+        'name': emp.name,
+        'role': emp.designation.isNotEmpty ? emp.designation : emp.role,
+        'badge': 'TEAM',
+        'avatar': emp.name.isNotEmpty ? emp.name[0].toUpperCase() : '?',
+        'color': const Color(0xFF10B981),
+      });
+    }
+
+    final matches = targets.where((t) {
+      final name = (t['name'] as String).toLowerCase();
+      final role = (t['role'] as String).toLowerCase();
+      return name.contains(cleanQuery) || role.contains(cleanQuery);
+    }).toList();
+
     if (matches.isEmpty) return const SizedBox.shrink();
 
     return Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       color: isDark ? const Color(0xFF1E293B) : Colors.white,
       child: Container(
-        constraints: const BoxConstraints(maxHeight: 180),
+        constraints: const BoxConstraints(maxHeight: 220),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        child: ListView.builder(
+        child: ListView.separated(
           shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
           itemCount: matches.length,
+          separatorBuilder: (_, __) => Divider(
+            height: 1,
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+          ),
           itemBuilder: (ctx, idx) {
-            final emp = matches[idx];
+            final target = matches[idx];
+            final name = target['name'] as String;
+            final role = target['role'] as String;
+            final badge = target['badge'] as String;
+            final avatar = target['avatar'] as String;
+            final color = target['color'] as Color;
+
             return ListTile(
               dense: true,
               leading: CircleAvatar(
-                radius: 12,
-                backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                radius: 14,
+                backgroundColor: color.withValues(alpha: 0.15),
                 child: Text(
-                  emp.name.isNotEmpty ? emp.name[0] : '?',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
+                  avatar,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
                 ),
               ),
-              title: Text(emp.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
-              subtitle: Text(emp.designation, style: const TextStyle(fontSize: 10.5)),
-              onTap: () => _insertMention(emp.name),
+              title: Row(
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      badge,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              subtitle: Text(
+                role,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                ),
+              ),
+              onTap: () => _insertMention(name),
             );
           },
         ),
