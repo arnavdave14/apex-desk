@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../../models/project_message_model.dart';
+import '../../models/project_model.dart';
 import '../../models/today_task_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/employees_provider.dart';
@@ -13,6 +14,7 @@ import '../../providers/profile_provider.dart';
 import '../../providers/project_chat_provider.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/today_tasks_provider.dart';
+import '../../services/project_service.dart';
 import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 import '../../widgets/project/task_daily_update_dialog.dart';
 
@@ -189,10 +191,315 @@ class _EnterpriseSlackWorkspaceScreenState
     }
   }
 
+  Future<void> _showCreateGroupDialog(BuildContext context, bool isDark) async {
+    final employees = ref.read(employeesProvider);
+    final groupNameCtrl = TextEditingController();
+    final groupTopicCtrl = TextEditingController();
+    final Set<String> selectedEmployeeIds = {};
+    bool isSubmitting = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(LucideIcons.users, color: Color(0xFF6366F1), size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Create New Group / Channel',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'Only added employees will see and access this group',
+                          style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Group Name *',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: groupNameCtrl,
+                        decoration: InputDecoration(
+                          prefixText: '# ',
+                          prefixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
+                          hintText: 'e.g. mobile-engineering, qa-sprint, design',
+                          filled: true,
+                          fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      const Text(
+                        'Topic / Description (Optional)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: groupTopicCtrl,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          hintText: 'What is this channel about?',
+                          filled: true,
+                          fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(
+                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Add Members (${selectedEmployeeIds.length} selected)',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setDialogState(() {
+                                if (selectedEmployeeIds.length == employees.length) {
+                                  selectedEmployeeIds.clear();
+                                } else {
+                                  selectedEmployeeIds.addAll(employees.map((e) => e.id));
+                                }
+                              });
+                            },
+                            child: Text(
+                              selectedEmployeeIds.length == employees.length ? 'Deselect All' : 'Select All',
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF2563EB)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+
+                      Container(
+                        height: 180,
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: employees.isEmpty
+                            ? const Center(child: Text('No employees found', style: TextStyle(fontSize: 12)))
+                            : ListView.separated(
+                                itemCount: employees.length,
+                                separatorBuilder: (_, __) => Divider(
+                                  height: 1,
+                                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+                                ),
+                                itemBuilder: (ctx, idx) {
+                                  final emp = employees[idx];
+                                  final isChecked = selectedEmployeeIds.contains(emp.id);
+                                  return CheckboxListTile(
+                                    value: isChecked,
+                                    dense: true,
+                                    activeColor: const Color(0xFF2563EB),
+                                    title: Text(
+                                      emp.name,
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                    ),
+                                    subtitle: Text(
+                                      emp.designation.isNotEmpty ? emp.designation : emp.role,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                      ),
+                                    ),
+                                    secondary: CircleAvatar(
+                                      radius: 13,
+                                      backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                                      child: Text(
+                                        emp.name.isNotEmpty ? emp.name[0].toUpperCase() : '?',
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
+                                      ),
+                                    ),
+                                    onChanged: (val) {
+                                      setDialogState(() {
+                                        if (val == true) {
+                                          selectedEmployeeIds.add(emp.id);
+                                        } else {
+                                          selectedEmployeeIds.remove(emp.id);
+                                        }
+                                      });
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: isDark ? Colors.white60 : Colors.black54),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          final name = groupNameCtrl.text.trim();
+                          if (name.isEmpty) return;
+                          setDialogState(() => isSubmitting = true);
+                          try {
+                            final rawName = name.startsWith('#') ? name : '# $name';
+                            final service = ProjectService();
+                            final newProj = ProjectModel(
+                              id: '0',
+                              projectName: rawName,
+                              clientName: 'Internal Team',
+                              companyName: 'ApexDesk Workspace',
+                              manager: 'Admin',
+                              budget: 0.0,
+                              startDate: DateTime.now(),
+                              deadline: DateTime.now().add(const Duration(days: 365)),
+                              status: 'Running',
+                              priority: 'Medium',
+                              description: groupTopicCtrl.text.trim(),
+                              progress: 0.0,
+                              teamMembers: [],
+                              memberCount: selectedEmployeeIds.length,
+                              totalTasks: 0,
+                              completedTasks: 0,
+                              createdAt: DateTime.now(),
+                            );
+
+                            final created = await service.createProject(newProj);
+                            if (created != null) {
+                              // Add all selected members
+                              for (final empId in selectedEmployeeIds) {
+                                final emp = employees.firstWhere((e) => e.id == empId);
+                                await service.addProjectMember(
+                                  created.id,
+                                  emp.employeeId.isNotEmpty ? emp.employeeId : emp.id,
+                                  emp.name,
+                                  role: 'Member',
+                                );
+                              }
+
+                              // Refresh projects in Riverpod
+                              ref.read(projectsProvider.notifier).load();
+
+                              // Switch to newly created group
+                              if (mounted) {
+                                setState(() {
+                                  _activeProjectId = created.numericId;
+                                  _activeTitle = created.projectName;
+                                  _activeSubtitle = created.description.isNotEmpty
+                                      ? created.description
+                                      : 'Group Channel • ${selectedEmployeeIds.length} members';
+                                  _isDm = false;
+                                  _dmTargetEmployeeName = null;
+                                  _dmTargetEmployeeId = null;
+                                });
+                              }
+
+                              if (dialogCtx.mounted) {
+                                Navigator.pop(dialogCtx);
+                              }
+
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: const Color(0xFF10B981),
+                                    content: Text('Group "$rawName" created with ${selectedEmployeeIds.length} members!'),
+                                  ),
+                                );
+                              }
+                            }
+                          } catch (e) {
+                            setDialogState(() => isSubmitting = false);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: const Color(0xFFEF4444),
+                                  content: Text('Failed to create group: $e'),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  icon: isSubmitting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(LucideIcons.check, size: 14, color: Colors.white),
+                  label: Text(
+                    isSubmitting ? 'Creating...' : 'Create Group',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final allProjects = ref.watch(dynamicProjectsProvider);
+    final allProjects = widget.isAdmin
+        ? ref.watch(projectsProvider)
+        : ref.watch(employeeProjectsProvider);
     final allEmployees = ref.watch(employeesProvider);
     final allTasks = ref.watch(todayTasksProvider);
     final currentUser = ref.watch(currentUserProvider).asData?.value;
@@ -365,13 +672,51 @@ class _EnterpriseSlackWorkspaceScreenState
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     children: [
                       // ── CHANNELS SECTION ───────────────────────────────────
-                      _buildSectionHeader(
-                        title: 'CHANNELS',
-                        count: channelProjects.length,
-                        isDark: isDark,
-                        onAdd: widget.isAdmin
-                            ? () => _openTaskCreationDialog(context)
-                            : null,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildSectionHeader(
+                            title: 'CHANNELS',
+                            count: channelProjects.length,
+                            isDark: isDark,
+                            onAdd: widget.isAdmin
+                                ? () => _showCreateGroupDialog(context, isDark)
+                                : null,
+                          ),
+                          if (widget.isAdmin)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: InkWell(
+                                onTap: () => _showCreateGroupDialog(context, isDark),
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFF2563EB).withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(LucideIcons.plus, size: 11, color: Color(0xFF2563EB)),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'New Group',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF2563EB),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       ...channelProjects
@@ -651,11 +996,21 @@ class _EnterpriseSlackWorkspaceScreenState
                                       targetEmployeeName: _dmTargetEmployeeName,
                                       targetEmployeeId: _dmTargetEmployeeId,
                                     ),
-                                    icon: const Icon(LucideIcons.plus, size: 13),
-                                    label: const Text('Assign Task', style: TextStyle(fontSize: 11)),
+                                    icon: const Icon(LucideIcons.plus, size: 14, color: Colors.white),
+                                    label: const Text(
+                                      'Assign Task',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
                                     style: FilledButton.styleFrom(
                                       backgroundColor: const Color(0xFF2563EB),
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      foregroundColor: Colors.white,
+                                      elevation: 1,
+                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
                                 ],
@@ -892,6 +1247,8 @@ class _EnterpriseSlackWorkspaceScreenState
               ),
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                elevation: 1,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
