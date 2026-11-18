@@ -4,7 +4,7 @@
 ; =====================================================================
 
 #define MyAppName "ApexDesk Enterprise"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "ApexDesk Technologies"
 #define MyAppURL "https://apexdesk.internal"
 #define MyAppExeName "apex_desk.exe"
@@ -24,7 +24,7 @@ DefaultDirName={autopf}\ApexDesk
 DefaultGroupName=ApexDesk
 DisableProgramGroupPage=no
 OutputDir=..\installer_output
-OutputBaseFilename=ApexDesk_Windows_Setup_v1.0.0
+OutputBaseFilename=ApexDesk_Windows_Setup_v1.0.1
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
