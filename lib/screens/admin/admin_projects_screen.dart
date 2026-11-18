@@ -186,7 +186,9 @@ class _AdminProjectsScreenState extends ConsumerState<AdminProjectsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final allProjects = ref.watch(projectsProvider);
+    final rawProjects = ref.watch(projectsProvider);
+    // Strictly isolate real business projects: excludes general chat channels (#...) and direct messages (DM:...)
+    final allProjects = rawProjects.where((p) => p.isRealProject).toList();
     final employees = ref.watch(employeesProvider);
     final filtered = _filterAndSort(allProjects);
 

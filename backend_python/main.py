@@ -284,6 +284,12 @@ try:
             conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS created_by_id INTEGER;"))
             conn.execute(text("ALTER TABLE ledger_transactions ADD COLUMN IF NOT EXISTS created_by_name VARCHAR;"))
 
+            # Project type and linked project migration
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS project_type VARCHAR DEFAULT 'PROJECT';"))
+            conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS linked_project_id INTEGER;"))
+            conn.execute(text("UPDATE projects SET project_type = 'DM' WHERE name LIKE 'DM:%' AND (project_type IS NULL OR project_type = 'PROJECT');"))
+            conn.execute(text("UPDATE projects SET project_type = 'CHANNEL' WHERE (name LIKE '#%' OR name LIKE '# %') AND (budget = 0 OR budget IS NULL) AND (project_type IS NULL OR project_type = 'PROJECT');"))
+
             conn.commit()
 
     # Universal (SQLite & PostgreSQL) migration for DMS normalized dates & indexes

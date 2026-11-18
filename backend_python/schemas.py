@@ -821,6 +821,8 @@ class ProjectBase(BaseModel):
     priority: Optional[str] = "Medium"
     description: Optional[str] = None
     progress: Optional[float] = 0.0
+    project_type: Optional[str] = "PROJECT"
+    linked_project_id: Optional[int] = None
     archived_at: Optional[datetime] = None
 
 class ProjectCreate(ProjectBase):
@@ -838,6 +840,8 @@ class ProjectUpdateRequest(BaseModel):
     status: Optional[str] = None
     priority: Optional[str] = None
     description: Optional[str] = None
+    project_type: Optional[str] = None
+    linked_project_id: Optional[int] = None
     archived_at: Optional[datetime] = None
 
 class ProjectMemberBase(BaseModel):

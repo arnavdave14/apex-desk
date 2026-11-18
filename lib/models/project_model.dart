@@ -75,6 +75,8 @@ class ProjectModel {
   final String priority; // 'Low', 'Medium', 'High', 'Urgent'
   final String description;
   final double progress; // 0.0 to 100.0 (authoritative from backend)
+  final String projectType; // 'PROJECT', 'CHANNEL', 'DM'
+  final int? linkedProjectId;
   final DateTime? archivedAt;
   final List<String> teamMembers;
   final int memberCount;
@@ -104,6 +106,8 @@ class ProjectModel {
     this.priority = 'Medium',
     required this.description,
     this.progress = 0.0,
+    this.projectType = 'PROJECT',
+    this.linkedProjectId,
     this.archivedAt,
     this.teamMembers = const [],
     this.memberCount = 0,
@@ -118,6 +122,20 @@ class ProjectModel {
 
 
   bool get isArchived => archivedAt != null;
+
+  /// Whether this is a real business project (not a chat channel or DM)
+  bool get isRealProject =>
+      (projectType.toUpperCase() == 'PROJECT') &&
+      !projectName.startsWith('DM:') &&
+      !projectName.startsWith('#');
+
+  /// Whether this is a chat channel / group
+  bool get isChannel =>
+      projectType.toUpperCase() == 'CHANNEL' || projectName.startsWith('#');
+
+  /// Whether this is a 1-on-1 direct message
+  bool get isDirectMessage =>
+      projectType.toUpperCase() == 'DM' || projectName.startsWith('DM:');
 
   /// Alias for projectName
   String get name => projectName;
@@ -268,6 +286,9 @@ class ProjectModel {
     final prio = data['priority']?.toString() ?? 'Medium';
     final desc = data['description']?.toString() ?? '';
     final prog = (data['progress'] as num?)?.toDouble() ?? 0.0;
+    final pType = data['project_type']?.toString() ??
+        (name.startsWith('DM:') ? 'DM' : (name.startsWith('#') ? 'CHANNEL' : 'PROJECT'));
+    final linkedPId = (data['linked_project_id'] as num?)?.toInt();
     final arch = parseD(data['archived_at']);
     final created = parseD(data['created_at']) ?? parseD(data['createdAt']) ?? DateTime.now();
     final updated = parseD(data['updated_at']);
@@ -307,6 +328,8 @@ class ProjectModel {
       priority: prio,
       description: desc,
       progress: prog,
+      projectType: pType,
+      linkedProjectId: linkedPId,
       archivedAt: arch,
       memberCount: mCount > 0 ? mCount : memberList.length,
       totalTasks: tTasks > 0 ? tTasks : taskList.length,
@@ -340,6 +363,8 @@ class ProjectModel {
       'priority': priority,
       'description': description,
       'progress': progress,
+      'project_type': projectType,
+      'linked_project_id': linkedProjectId,
     };
   }
 
@@ -357,6 +382,8 @@ class ProjectModel {
       'status': status,
       'priority': priority,
       'description': description,
+      'project_type': projectType,
+      'linked_project_id': linkedProjectId,
     };
   }
 
@@ -376,6 +403,8 @@ class ProjectModel {
     String? priority,
     String? description,
     double? progress,
+    String? projectType,
+    int? linkedProjectId,
     DateTime? archivedAt,
     List<String>? teamMembers,
     int? memberCount,
@@ -403,6 +432,8 @@ class ProjectModel {
       priority: priority ?? this.priority,
       description: description ?? this.description,
       progress: progress ?? this.progress,
+      projectType: projectType ?? this.projectType,
+      linkedProjectId: linkedProjectId ?? this.linkedProjectId,
       archivedAt: archivedAt ?? this.archivedAt,
       teamMembers: teamMembers ?? this.teamMembers,
       memberCount: memberCount ?? this.memberCount,

@@ -252,19 +252,19 @@ class _EnterpriseSlackWorkspaceScreenState
   // ─── Attachment URL Resolution & Download Helpers ───────────────────────────
   String _resolveAttachmentUrl(String? rawUrl) {
     if (rawUrl == null || rawUrl.isEmpty) return '';
-    final base = ApiConfig.baseUrl; // e.g. "http://192.168.1.13:8000"
-    if (rawUrl.startsWith('http://127.0.0.1:8000')) {
-      final path = Uri.parse(rawUrl).path;
-      return '$base$path';
+    final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    String path = rawUrl.trim();
+    if (path.startsWith('http://127.0.0.1:8000')) {
+      path = path.substring('http://127.0.0.1:8000'.length);
+    } else if (path.startsWith('http://localhost:8000')) {
+      path = path.substring('http://localhost:8000'.length);
+    } else if (path.startsWith('http://') || path.startsWith('https://')) {
+      return Uri.encodeFull(path);
     }
-    if (rawUrl.startsWith('http://localhost:8000')) {
-      final path = Uri.parse(rawUrl).path;
-      return '$base$path';
+    if (!path.startsWith('/')) {
+      path = '/$path';
     }
-    if (rawUrl.startsWith('/')) {
-      return '$base$rawUrl';
-    }
-    return rawUrl;
+    return Uri.encodeFull('$base$path');
   }
 
   bool _isImageAttachment(String? name, String? url) {
@@ -316,7 +316,11 @@ class _EnterpriseSlackWorkspaceScreenState
       }
 
       if (Platform.isWindows) {
-        await DocumentStorageService.instance.openFileInExplorer(savedFile.path);
+        try {
+          await Process.run('cmd', ['/c', 'start', '', savedFile.path]);
+        } catch (_) {
+          await DocumentStorageService.instance.openFileInExplorer(savedFile.path);
+        }
       }
     } catch (e) {
       if (context.mounted) {
@@ -924,9 +928,11 @@ class _EnterpriseSlackWorkspaceScreenState
 
   Future<void> _showCreateGroupDialog(BuildContext context, bool isDark) async {
     final employees = ref.read(employeesProvider);
+    final availableProjects = ref.read(projectsProvider).where((p) => p.isRealProject).toList();
     final groupNameCtrl = TextEditingController();
     final groupTopicCtrl = TextEditingController();
     final Set<String> selectedEmployeeIds = {};
+    ProjectModel? selectedProject;
     bool isSubmitting = false;
 
     await showDialog(
@@ -973,6 +979,80 @@ class _EnterpriseSlackWorkspaceScreenState
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // ── Assign / Link to Project (Optional) ───────────
+                      const Text(
+                        'Assign to Project (Optional)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Optionally link this channel to a project to sync team members and Jira tasks',
+                        style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.grey.shade600),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<ProjectModel?>(
+                            isExpanded: true,
+                            value: selectedProject,
+                            hint: const Text('None (General Discussion Group)', style: TextStyle(fontSize: 12.5)),
+                            items: [
+                              const DropdownMenuItem<ProjectModel?>(
+                                value: null,
+                                child: Text('None (General Discussion Group)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                              ),
+                              ...availableProjects.map((p) => DropdownMenuItem<ProjectModel?>(
+                                value: p,
+                                child: Row(
+                                  children: [
+                                    const Icon(LucideIcons.folderGit2, size: 14, color: Color(0xFF6366F1)),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${p.projectName} (${p.clientName.isNotEmpty ? p.clientName : "Internal"})',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12.5),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                            ],
+                            onChanged: (proj) {
+                              setDialogState(() {
+                                selectedProject = proj;
+                                if (proj != null) {
+                                  // Auto-suggest channel name
+                                  final slug = proj.projectName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
+                                  groupNameCtrl.text = slug;
+                                  if (groupTopicCtrl.text.isEmpty) {
+                                    groupTopicCtrl.text = 'Project channel for ${proj.projectName}';
+                                  }
+                                  // Auto-select team members of that project
+                                  for (final m in proj.members) {
+                                    final emp = employees.where(
+                                      (e) => e.employeeId == m.employeeId || e.id == m.employeeId || e.name.toLowerCase() == m.employeeName.toLowerCase(),
+                                    ).firstOrNull;
+                                    if (emp != null && emp.id.isNotEmpty) {
+                                      selectedEmployeeIds.add(emp.id);
+                                    }
+                                  }
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
                       const Text(
                         'Group Name *',
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
@@ -1127,9 +1207,9 @@ class _EnterpriseSlackWorkspaceScreenState
                             final newProj = ProjectModel(
                               id: '0',
                               projectName: rawName,
-                              clientName: 'Internal Team',
-                              companyName: 'ApexDesk Workspace',
-                              manager: 'Admin',
+                              clientName: selectedProject != null && selectedProject!.clientName.isNotEmpty ? selectedProject!.clientName : 'Internal Team',
+                              companyName: selectedProject != null && selectedProject!.companyName.isNotEmpty ? selectedProject!.companyName : 'ApexDesk Workspace',
+                              manager: selectedProject != null && selectedProject!.manager.isNotEmpty ? selectedProject!.manager : 'Admin',
                               budget: 0.0,
                               startDate: DateTime.now(),
                               deadline: DateTime.now().add(const Duration(days: 365)),
@@ -1137,6 +1217,8 @@ class _EnterpriseSlackWorkspaceScreenState
                               priority: 'Medium',
                               description: groupTopicCtrl.text.trim(),
                               progress: 0.0,
+                              projectType: 'CHANNEL',
+                              linkedProjectId: selectedProject?.numericId,
                               teamMembers: [],
                               memberCount: selectedEmployeeIds.length,
                               totalTasks: 0,
@@ -1243,8 +1325,8 @@ class _EnterpriseSlackWorkspaceScreenState
         : profile.name;
 
     // Filter projects into channels and direct messages
-    final channelProjects = allProjects.where((p) => !p.projectName.startsWith('DM:')).toList();
-    final dmProjects = allProjects.where((p) => p.projectName.startsWith('DM:')).toList();
+    final channelProjects = allProjects.where((p) => !p.isDirectMessage).toList();
+    final dmProjects = allProjects.where((p) => p.isDirectMessage).toList();
 
     // Auto-select initial channel if none selected
     if (_activeProjectId == null && (channelProjects.isNotEmpty || dmProjects.isNotEmpty)) {
@@ -1286,9 +1368,11 @@ class _EnterpriseSlackWorkspaceScreenState
         return matchName || matchId;
       }).toList();
     } else if (_activeProjectId != null) {
-      activeContextTasks = allTasks.where((t) => t.projectId == _activeProjectId).toList();
-      if (activeContextTasks.isEmpty) {
-        // Fallback: show active tasks across the workspace so the admin/team always has actionable tasks visible
+      final activeProj = allProjects.where((p) => p.numericId == _activeProjectId).firstOrNull;
+      final targetProjId = activeProj?.linkedProjectId ?? _activeProjectId;
+      activeContextTasks = allTasks.where((t) => t.projectId == targetProjId).toList();
+      if (activeContextTasks.isEmpty && activeProj?.linkedProjectId == null) {
+        // Fallback for general channels with no linked project: show workspace tasks
         activeContextTasks = List.from(allTasks);
       }
     } else {
@@ -2041,6 +2125,44 @@ class _EnterpriseSlackWorkspaceScreenState
           ),
 
           // Header Actions
+          Builder(
+            builder: (ctx) {
+              final allProjs = ref.watch(projectsProvider);
+              final activeChan = allProjs.where((p) => p.numericId == _activeProjectId).firstOrNull;
+              final linkedProj = activeChan?.linkedProjectId != null
+                  ? allProjs.where((p) => p.numericId == activeChan!.linkedProjectId).firstOrNull
+                  : null;
+              if (linkedProj == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.folderGit2, size: 12, color: Color(0xFF6366F1)),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Project: ${linkedProj.projectName}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF6366F1),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           if (widget.isAdmin) ...[
             FilledButton.icon(
               onPressed: () => _openTaskCreationDialog(
@@ -2701,7 +2823,16 @@ class _EnterpriseSlackWorkspaceScreenState
       }
     }
 
+    // Extract progress % and hours spent from cleanText if present
+    final progMatch = RegExp(r'(\d+)%').firstMatch(cleanText);
+    final parsedProgress = progMatch != null
+        ? int.tryParse(progMatch.group(1)!)
+        : (matchedTask?.isCompleted == true ? 100 : (matchedTask?.isInProgress == true ? 50 : null));
+    final hoursMatch = RegExp(r'([\d.]+)\s*hrs?').firstMatch(cleanText);
+    final parsedHours = hoursMatch?.group(1);
+
     return Container(
+      constraints: const BoxConstraints(maxWidth: 580),
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -2737,16 +2868,19 @@ class _EnterpriseSlackWorkspaceScreenState
                 child: Icon(cardIcon, size: 14, color: cardColor),
               ),
               const SizedBox(width: 8),
-              Text(
-                cardTitle,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                  color: cardColor,
+              Expanded(
+                child: Text(
+                  cardTitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                    color: cardColor,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
@@ -2765,6 +2899,54 @@ class _EnterpriseSlackWorkspaceScreenState
             cleanText,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, height: 1.35),
           ),
+          if (parsedProgress != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: (parsedProgress / 100.0).clamp(0.0, 1.0),
+                      minHeight: 7,
+                      backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        parsedProgress == 100
+                            ? const Color(0xFF10B981)
+                            : (parsedProgress > 50 ? const Color(0xFF2563EB) : const Color(0xFFF59E0B)),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    '$parsedProgress%',
+                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                  ),
+                ),
+                if (parsedHours != null) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '⏱️ $parsedHours hrs',
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -2773,18 +2955,22 @@ class _EnterpriseSlackWorkspaceScreenState
             children: [
               FilledButton.icon(
                 onPressed: () {
-                  setState(() => _isJiraPanelOpen = true);
+                  // Open the right-side Jira Task panel and highlight the task
+                  setState(() {
+                    _isJiraPanelOpen = true;
+                    _jiraStatusFilter = 'ALL';
+                  });
                   if (matchedTask != null) {
-                    TaskDailyUpdateDialog.show(
+                    // Show a toast indicating which task was opened
+                    ToastService.info(
                       context,
-                      taskId: matchedTask.id,
-                      taskTitle: matchedTask.title,
-                      initialStatus: matchedTask.status,
+                      'Showing "${matchedTask.title}" in Jira Task Board →',
+                      title: 'Task Board',
                     );
                   } else {
                     ToastService.info(
                       context,
-                      'Opened Jira Task Board in side panel.',
+                      'Jira Task Board opened in the right panel.',
                       title: 'Task Board',
                     );
                   }

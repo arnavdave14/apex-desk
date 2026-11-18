@@ -195,6 +195,8 @@ class Project(Base):
     priority = Column(String, default="Medium") # Low, Medium, High, Urgent
     description = Column(String, nullable=True)
     progress = Column(Float, default=0.0)
+    project_type = Column(String, default="PROJECT") # PROJECT, CHANNEL, DM
+    linked_project_id = Column(Integer, nullable=True)
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())

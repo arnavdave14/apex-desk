@@ -121,12 +121,15 @@ def _recompute_project_progress(db: Session, project_id: int):
 @router.get("/projects", response_model=List[schemas.ProjectResponse])
 def get_projects(
     include_archived: bool = True,
+    project_type: Optional[str] = None,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     query = db.query(models.Project)
     if not include_archived:
         query = query.filter(models.Project.archived_at == None)
+    if project_type:
+        query = query.filter(models.Project.project_type == project_type)
 
     # RBAC: Non-admin employees only see authorized projects where they are added
     is_admin = (current_user.role or "").upper() == "ADMIN"
@@ -2164,12 +2167,15 @@ async def send_project_message(
     try:
         proj_title = project.projectName or project.name or f"Channel {project_id}"
         lowered_text = msg_text.lower()
+        notified_emp_ids = set()
 
         # 1. Check if Admin or Channel is mentioned
         if "@admin" in lowered_text or "@channel" in lowered_text or "@all" in lowered_text:
             admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
             for adm in admins:
                 if adm.id != current_user.id:
+                    if adm.employee_id:
+                        notified_emp_ids.add(adm.employee_id)
                     _create_notification(
                         db=db,
                         user_id=adm.id,
@@ -2181,7 +2187,7 @@ async def send_project_message(
                         entity_id=str(project_id)
                     )
 
-        # 2. Check for member mentions or DM notifications
+        # 2. Check for member mentions or DM notifications, and general channel messages
         members = db.query(models.ProjectMember).filter(
             models.ProjectMember.project_id == project_id
         ).all()
@@ -2190,9 +2196,10 @@ async def send_project_message(
                 continue
             name_match = mem.employee_name and f"@{mem.employee_name.lower()}" in lowered_text
             emp_match = mem.employee_id and f"@{mem.employee_id.lower()}" in lowered_text
-            is_dm = "direct message" in (project.description or "").lower() or len(members) <= 2
+            is_dm = "direct message" in (project.description or "").lower() or (project.name or "").startswith("DM:") or len(members) <= 2
 
             if name_match or emp_match:
+                notified_emp_ids.add(mem.employee_id)
                 _create_notification(
                     db=db,
                     employee_id=mem.employee_id,
@@ -2203,6 +2210,7 @@ async def send_project_message(
                     entity_id=str(project_id)
                 )
             elif is_dm:
+                notified_emp_ids.add(mem.employee_id)
                 _create_notification(
                     db=db,
                     employee_id=mem.employee_id,
@@ -2212,6 +2220,35 @@ async def send_project_message(
                     entity_type="project_chat",
                     entity_id=str(project_id)
                 )
+            else:
+                # Group channel message: notify group member
+                if mem.employee_id not in notified_emp_ids:
+                    notified_emp_ids.add(mem.employee_id)
+                    _create_notification(
+                        db=db,
+                        employee_id=mem.employee_id,
+                        title=f"New message in {proj_title}",
+                        message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
+                        notif_type="CHAT",
+                        entity_type="project_chat",
+                        entity_id=str(project_id)
+                    )
+
+        # 3. Always notify Admin if an employee sends a message in a channel and Admin wasn't in members
+        if (current_user.role or "").upper() != "ADMIN":
+            admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
+            for adm in admins:
+                if adm.id != current_user.id and (not adm.employee_id or adm.employee_id not in notified_emp_ids):
+                    _create_notification(
+                        db=db,
+                        user_id=adm.id,
+                        employee_id=adm.employee_id,
+                        title=f"New message in {proj_title}",
+                        message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
+                        notif_type="CHAT",
+                        entity_type="project_chat",
+                        entity_id=str(project_id)
+                    )
     except Exception as e:
         print(f"Warning: Failed to trigger mention/chat notifications: {e}")
 
