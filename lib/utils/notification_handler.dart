@@ -53,6 +53,14 @@ class NotificationHandler {
 
       case 'project_chat':
       case 'chat':
+      case 'messages':
+        if (isEmployeePath) {
+          context.go('/employee/messages?targetId=$entityId');
+        } else {
+          context.go('/admin/messages?targetId=$entityId');
+        }
+        break;
+
       case 'project':
       case 'task':
         if (isEmployeePath) {

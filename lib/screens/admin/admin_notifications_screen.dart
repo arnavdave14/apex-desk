@@ -25,7 +25,7 @@ class _AdminNotificationsScreenState extends ConsumerState<AdminNotificationsScr
   late final Map<String, GlobalKey> _chipKeys;
 
   final List<String> _filters = [
-    'All', 'Unread', 'Attendance', 'Leave', 'Leads', 'Payments', 'Tasks', 'Documents', 'System'
+    'All', 'Unread', 'Messages', 'Attendance', 'Leave', 'Leads', 'Payments', 'Tasks', 'Documents', 'System'
   ];
 
   @override
@@ -471,6 +471,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
 
   String _getActionLabel(String category) {
     switch (category) {
+      case 'Messages': return 'Open Message';
       case 'Leads': return 'View Lead';
       case 'Leave': return 'Review Leave';
       case 'Attendance': return 'View Attendance';
@@ -483,6 +484,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
 
   IconData _getActionIcon(String category) {
     switch (category) {
+      case 'Messages': return LucideIcons.messagesSquare;
       case 'Leads': return LucideIcons.userPlus;
       case 'Leave': return LucideIcons.calendar;
       case 'Attendance': return LucideIcons.clock;
@@ -680,6 +682,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
 
   Color _getCategoryColor(String cat, bool isDark) {
     switch (cat.toLowerCase()) {
+      case 'messages': return const Color(0xFF6366F1);
       case 'leads': return Colors.blue;
       case 'leave': return Colors.orange;
       case 'attendance': return Colors.teal;

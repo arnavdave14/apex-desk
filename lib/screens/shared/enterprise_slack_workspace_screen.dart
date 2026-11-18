@@ -6,6 +6,10 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
 
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../services/api_config.dart';
+import '../../services/document_storage_service.dart';
 import '../../models/project_message_model.dart';
 import '../../models/project_model.dart';
 import '../../models/today_task_model.dart';
@@ -245,9 +249,504 @@ class _EnterpriseSlackWorkspaceScreenState
     }
   }
 
+  // ─── Attachment URL Resolution & Download Helpers ───────────────────────────
+  String _resolveAttachmentUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.isEmpty) return '';
+    final base = ApiConfig.baseUrl; // e.g. "http://192.168.1.13:8000"
+    if (rawUrl.startsWith('http://127.0.0.1:8000')) {
+      final path = Uri.parse(rawUrl).path;
+      return '$base$path';
+    }
+    if (rawUrl.startsWith('http://localhost:8000')) {
+      final path = Uri.parse(rawUrl).path;
+      return '$base$path';
+    }
+    if (rawUrl.startsWith('/')) {
+      return '$base$rawUrl';
+    }
+    return rawUrl;
+  }
+
+  bool _isImageAttachment(String? name, String? url) {
+    final target = (name ?? url ?? '').toLowerCase();
+    return target.endsWith('.png') ||
+        target.endsWith('.jpg') ||
+        target.endsWith('.jpeg') ||
+        target.endsWith('.webp') ||
+        target.endsWith('.gif');
+  }
+
+  Future<void> _downloadAndOpenAttachment(
+    BuildContext context, {
+    required String url,
+    required String fileName,
+  }) async {
+    try {
+      final resolved = _resolveAttachmentUrl(url);
+      if (resolved.isEmpty) {
+        ToastService.error(context, 'Invalid attachment URL', title: 'Download Failed');
+        return;
+      }
+      ToastService.info(context, 'Downloading $fileName...', title: 'Downloading');
+
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('jwt_token');
+
+      final uri = Uri.parse(resolved);
+      final response = await http.get(
+        uri,
+        headers: token != null ? {'Authorization': 'Bearer $token'} : {},
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception('Server returned ${response.statusCode}');
+      }
+
+      final savedFile = await DocumentStorageService.instance.saveDownloadFile(
+        fileName,
+        response.bodyBytes,
+      );
+
+      if (context.mounted) {
+        ToastService.success(
+          context,
+          'Saved to Downloads: ${savedFile.path}',
+          title: 'Download Complete',
+        );
+      }
+
+      if (Platform.isWindows) {
+        await DocumentStorageService.instance.openFileInExplorer(savedFile.path);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ToastService.error(context, 'Failed to download file: $e', title: 'Download Error');
+      }
+    }
+  }
+
+  void _showImagePreviewDialog(
+    BuildContext context, {
+    required String url,
+    required String fileName,
+    required bool isDark,
+  }) {
+    final resolved = _resolveAttachmentUrl(url);
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(LucideIcons.image, size: 16, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          fileName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(LucideIcons.download, size: 18, color: Color(0xFF2563EB)),
+                        tooltip: 'Download Image to PC',
+                        onPressed: () {
+                          _downloadAndOpenAttachment(context, url: url, fileName: fileName);
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(LucideIcons.x, size: 18),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: InteractiveViewer(
+                        panEnabled: true,
+                        minScale: 0.5,
+                        maxScale: 4.0,
+                        child: Image.network(
+                          resolved,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (ctx, child, progress) {
+                            if (progress == null) return child;
+                            return const Center(child: CircularProgressIndicator());
+                          },
+                          errorBuilder: (ctx, err, stack) {
+                            return Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(LucideIcons.imageOff, size: 40, color: Colors.grey),
+                                  const SizedBox(height: 8),
+                                  Text('Unable to display image: $fileName', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                                  const SizedBox(height: 8),
+                                  FilledButton.icon(
+                                    onPressed: () => _downloadAndOpenAttachment(context, url: url, fileName: fileName),
+                                    icon: const Icon(LucideIcons.download, size: 14),
+                                    label: const Text('Download File'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ─── Quick Task Progress & Hours Interactive Dialog ────────────────────────
+  void _openQuickTaskProgressDialog(
+    BuildContext context, {
+    TodayTask? preselectedTask,
+    String? initialSummary,
+    required ProjectChatNotifier chatNotifier,
+  }) {
+    final allTasks = ref.read(allWorkspaceTasksProvider);
+    if (allTasks.isEmpty) {
+      ToastService.warning(context, 'No Jira tasks available to log progress for.', title: 'No Tasks');
+      return;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    TodayTask selectedTask = preselectedTask ?? allTasks.first;
+    double progressPercent = 75;
+    if (selectedTask.isCompleted) {
+      progressPercent = 100;
+    } else if (selectedTask.isPending) {
+      progressPercent = 25;
+    }
+    double hoursSpent = 2.0;
+    String selectedStatus = selectedTask.status.toUpperCase();
+    if (!['PENDING', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED'].contains(selectedStatus)) {
+      selectedStatus = 'IN_PROGRESS';
+    }
+    final summaryCtrl = TextEditingController(text: initialSummary ?? '');
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(LucideIcons.gauge, size: 18, color: Color(0xFF10B981)),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Log Task Progress & Hours',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: SizedBox(
+                  width: 480,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Task selection
+                      const Text(
+                        'SELECT JIRA TASK',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int>(
+                            isExpanded: true,
+                            value: selectedTask.id,
+                            items: allTasks.map((t) {
+                              return DropdownMenuItem<int>(
+                                value: t.id,
+                                child: Text(
+                                  '#${t.id} - ${t.title} (${t.status})',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (id) {
+                              if (id != null) {
+                                final found = allTasks.firstWhere((t) => t.id == id);
+                                setDialogState(() {
+                                  selectedTask = found;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // Progress Bar & Slider
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'TASK PROGRESS (SLIDER)',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${progressPercent.toInt()}%',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      // Visual Linear Progress Bar
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: progressPercent / 100.0,
+                          minHeight: 8,
+                          backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            progressPercent == 100
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF2563EB),
+                          ),
+                        ),
+                      ),
+                      Slider(
+                        value: progressPercent,
+                        min: 0,
+                        max: 100,
+                        divisions: 20,
+                        label: '${progressPercent.toInt()}%',
+                        onChanged: (val) => setDialogState(() => progressPercent = val),
+                      ),
+
+                      // Hours Spent
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'HOURS SPENT TODAY',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
+                          ),
+                          Text(
+                            '${hoursSpent.toStringAsFixed(1)} hrs',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          for (final h in [0.5, 1.0, 2.0, 4.0, 6.0])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                label: Text('+$h h', style: const TextStyle(fontSize: 11)),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  setDialogState(() {
+                                    hoursSpent = (hoursSpent + h).clamp(0.5, 24.0);
+                                  });
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // Status Dropdown
+                      const Text(
+                        'TASK STATUS',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            isExpanded: true,
+                            value: selectedStatus,
+                            items: const [
+                              DropdownMenuItem(value: 'PENDING', child: Text('Pending')),
+                              DropdownMenuItem(value: 'IN_PROGRESS', child: Text('In Progress')),
+                              DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
+                              DropdownMenuItem(value: 'BLOCKED', child: Text('Blocked')),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setDialogState(() {
+                                  selectedStatus = val;
+                                  if (val == 'COMPLETED') progressPercent = 100;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // Work Summary Input
+                      const Text(
+                        'DAILY WORK SUMMARY / NOTES',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: summaryCtrl,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          hintText: 'What did you complete or work on today?',
+                          hintStyle: TextStyle(fontSize: 12, color: isDark ? Colors.white38 : Colors.grey),
+                          filled: true,
+                          fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                          ),
+                          contentPadding: const EdgeInsets.all(10),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton.icon(
+                  onPressed: () async {
+                    final summary = summaryCtrl.text.trim().isEmpty
+                        ? 'Task progress updated to ${progressPercent.toInt()}% (${hoursSpent.toStringAsFixed(1)} hrs)'
+                        : summaryCtrl.text.trim();
+                    Navigator.pop(ctx);
+
+                    try {
+                      await TaskService().postTaskDailyUpdate(
+                        taskId: selectedTask.id,
+                        summary: summary,
+                        hoursSpent: hoursSpent,
+                        progressPercent: progressPercent.toInt(),
+                        statusAfter: selectedStatus,
+                      );
+                      ref.read(allWorkspaceTasksProvider.notifier).refresh();
+                      ref.read(todayTasksProvider.notifier).refresh();
+
+                      await chatNotifier.sendMessage(
+                        text: '[JIRA_UPDATE] 🚀 *Jira Task Update Logged for "${selectedTask.title}"*\nSummary: $summary\nProgress: ${progressPercent.toInt()}% • ${hoursSpent.toStringAsFixed(1)} hrs logged • $selectedStatus',
+                        messageType: 'SYSTEM_UPDATE',
+                      );
+
+                      if (context.mounted) {
+                        ToastService.success(
+                          context,
+                          'Logged ${progressPercent.toInt()}% progress & ${hoursSpent.toStringAsFixed(1)}h to "${selectedTask.title}"!',
+                          title: 'Progress Saved',
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ToastService.error(context, 'Failed to log progress: $e', title: 'Update Error');
+                      }
+                    }
+                  },
+                  icon: const Icon(LucideIcons.send, size: 14, color: Colors.white),
+                  label: const Text('Post Update & Share to Chat', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<bool> _handleSlashCommand(String input, ProjectChatNotifier chatNotifier) async {
     final allTasks = ref.read(allWorkspaceTasksProvider);
     final raw = input.trim();
+
+    // If user enters /update or /jira without parameters, open the interactive dialog
+    if (raw == '/update' || raw == '/jira') {
+      _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier);
+      return true;
+    }
 
     // 1. /update/jira/<task_name> <work_summary> OR /jira <task_name> <work_summary>
     if (raw.startsWith('/update/jira/') || raw.startsWith('/jira ')) {
@@ -262,7 +761,6 @@ class _EnterpriseSlackWorkspaceScreenState
           summary = rest.substring(spaceIdx + 1).trim();
         } else {
           targetQuery = rest;
-          summary = 'Daily progress update via slash command';
         }
       } else {
         final rest = raw.substring('/jira '.length).trim();
@@ -272,7 +770,6 @@ class _EnterpriseSlackWorkspaceScreenState
           summary = rest.substring(spaceIdx + 1).trim();
         } else {
           targetQuery = rest;
-          summary = 'Daily progress update via slash command';
         }
       }
 
@@ -285,39 +782,14 @@ class _EnterpriseSlackWorkspaceScreenState
       );
 
       if (match != null) {
-        try {
-          await TaskService().postTaskDailyUpdate(
-            taskId: match.id,
-            summary: summary,
-            progressPercent: 75,
-            statusAfter: 'IN_PROGRESS',
-          );
-          ref.read(allWorkspaceTasksProvider.notifier).refresh();
-          ref.read(todayTasksProvider.notifier).refresh();
-
-          await chatNotifier.sendMessage(
-            text: '[JIRA_UPDATE] 🚀 *Jira Task Update Logged for "${match.title}"*\nSummary: $summary\nProgress updated to 75% • In Progress',
-            messageType: 'SYSTEM_UPDATE',
-          );
-
-          if (mounted) {
-            ToastService.success(
-              context,
-              'Update successfully logged to Jira task "${match.title}"!',
-              title: 'Jira Update Logged',
-            );
-          }
-          return true;
-        } catch (e) {
-          if (mounted) {
-            ToastService.error(
-              context,
-              'Failed to log Jira update: $e',
-              title: 'Update Error',
-            );
-          }
-          return true;
-        }
+        // Open the interactive dialog with preselected task & prefilled summary
+        _openQuickTaskProgressDialog(
+          context,
+          preselectedTask: match,
+          initialSummary: summary.isNotEmpty ? summary : null,
+          chatNotifier: chatNotifier,
+        );
+        return true;
       } else {
         if (mounted) {
           ToastService.warning(
@@ -330,7 +802,6 @@ class _EnterpriseSlackWorkspaceScreenState
       }
     } else if (raw.startsWith('/update ')) {
       final summary = raw.substring('/update '.length).trim();
-      if (summary.isEmpty) return false;
 
       final currentUser = ref.read(currentUserProvider).value;
       final profile = ref.read(profileProvider);
@@ -345,40 +816,13 @@ class _EnterpriseSlackWorkspaceScreenState
         orElse: () => allTasks.isNotEmpty ? allTasks.first : null,
       );
 
-      if (myTask != null) {
-        try {
-          await TaskService().postTaskDailyUpdate(
-            taskId: myTask.id,
-            summary: summary,
-            progressPercent: 60,
-          );
-          ref.read(allWorkspaceTasksProvider.notifier).refresh();
-          ref.read(todayTasksProvider.notifier).refresh();
-
-          await chatNotifier.sendMessage(
-            text: '[WORK_UPDATE] 📝 *Daily Work Update Logged*\nTask: "${myTask.title}"\nUpdate: $summary',
-            messageType: 'SYSTEM_UPDATE',
-          );
-
-          if (mounted) {
-            ToastService.success(
-              context,
-              'Work update added to Today\'s Tasks timeline for "${myTask.title}"!',
-              title: 'Daily Update Logged',
-            );
-          }
-          return true;
-        } catch (e) {
-          if (mounted) {
-            ToastService.error(
-              context,
-              'Error logging update: $e',
-              title: 'Update Error',
-            );
-          }
-          return true;
-        }
-      }
+      _openQuickTaskProgressDialog(
+        context,
+        preselectedTask: myTask,
+        initialSummary: summary.isNotEmpty ? summary : null,
+        chatNotifier: chatNotifier,
+      );
+      return true;
     }
     return false;
   }
@@ -1022,6 +1466,7 @@ class _EnterpriseSlackWorkspaceScreenState
                           .map((project) {
                         final isSelected = _activeProjectId == project.numericId && !_isDm;
                         return _buildChannelItem(
+                          projectId: project.numericId,
                           title: project.projectName.startsWith('#')
                               ? project.projectName
                               : '# ${project.projectName.toLowerCase().replaceAll(' ', '-')}',
@@ -1066,6 +1511,7 @@ class _EnterpriseSlackWorkspaceScreenState
                         final isSelected = _activeProjectId == dmProj.numericId && _dmTargetEmployeeName == emp.name;
 
                         return _buildDmItem(
+                          projectId: dmProj.numericId,
                           name: emp.name,
                           role: emp.designation.isNotEmpty ? emp.designation : emp.role,
                           isSelected: isSelected,
@@ -1383,115 +1829,165 @@ class _EnterpriseSlackWorkspaceScreenState
   }
 
   Widget _buildChannelItem({
+    required int projectId,
     required String title,
     required bool isSelected,
     required bool isDark,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? const Color(0xFF6366F1).withValues(alpha: 0.14)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: ListTile(
-        dense: true,
-        visualDensity: const VisualDensity(horizontal: -2, vertical: -3),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-        leading: Icon(
-          LucideIcons.hash,
-          size: 15,
-          color: isSelected
-              ? const Color(0xFF6366F1)
-              : (isDark ? Colors.white60 : const Color(0xFF64748B)),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+    return Consumer(
+      builder: (context, ref, _) {
+        final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
+        final unread = isSelected ? 0 : (unreadAsync.value ?? 0);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 2),
+          decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFF6366F1)
-                : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                ? const Color(0xFF6366F1).withValues(alpha: 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
           ),
-          overflow: TextOverflow.ellipsis,
-        ),
-        onTap: onTap,
-      ),
+          child: ListTile(
+            dense: true,
+            visualDensity: const VisualDensity(horizontal: -2, vertical: -3),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+            leading: Icon(
+              LucideIcons.hash,
+              size: 15,
+              color: isSelected
+                  ? const Color(0xFF6366F1)
+                  : (isDark ? Colors.white60 : const Color(0xFF64748B)),
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: isSelected || unread > 0 ? FontWeight.bold : FontWeight.w500,
+                color: isSelected
+                    ? const Color(0xFF6366F1)
+                    : (isDark ? Colors.white : const Color(0xFF0F172A)),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: unread > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$unread',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                : null,
+            onTap: onTap,
+          ),
+        );
+      },
     );
   }
 
   Widget _buildDmItem({
+    required int projectId,
     required String name,
     required String role,
     required bool isSelected,
     required bool isDark,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? const Color(0xFF6366F1).withValues(alpha: 0.14)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: ListTile(
-        dense: true,
-        visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        leading: Stack(
-          alignment: Alignment.bottomRight,
-          children: [
-            CircleAvatar(
-              radius: 13,
-              backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF6366F1),
-                ),
-              ),
-            ),
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                  width: 1.2,
-                ),
-              ),
-            ),
-          ],
-        ),
-        title: Text(
-          name,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+    return Consumer(
+      builder: (context, ref, _) {
+        final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
+        final unread = isSelected ? 0 : (unreadAsync.value ?? 0);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 2),
+          decoration: BoxDecoration(
             color: isSelected
-                ? const Color(0xFF6366F1)
-                : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                ? const Color(0xFF6366F1).withValues(alpha: 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
           ),
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          role,
-          style: TextStyle(
-            fontSize: 10.5,
-            color: isDark ? Colors.white38 : Colors.grey.shade500,
+          child: ListTile(
+            dense: true,
+            visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            leading: Stack(
+              alignment: Alignment.bottomRight,
+              children: [
+                CircleAvatar(
+                  radius: 13,
+                  backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                  child: Text(
+                    name.isNotEmpty ? name[0].toUpperCase() : '?',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF6366F1),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                      width: 1.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            title: Text(
+              name,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: isSelected || unread > 0 ? FontWeight.bold : FontWeight.w500,
+                color: isSelected
+                    ? const Color(0xFF6366F1)
+                    : (isDark ? Colors.white : const Color(0xFF0F172A)),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              role,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: isDark ? Colors.white38 : Colors.grey.shade500,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: unread > 0
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$unread',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                : null,
+            onTap: onTap,
           ),
-          overflow: TextOverflow.ellipsis,
-        ),
-        onTap: onTap,
-      ),
+        );
+      },
     );
   }
 
@@ -1629,6 +2125,190 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  // ─── Rich Chat Attachment Widget (Thumbnails, Lightbox & Download) ─────────
+  Widget _buildMessageAttachmentWidget(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isMe,
+    required bool isDark,
+  }) {
+    final rawUrl = msg.attachmentUrl ?? '';
+    final fileName = msg.attachmentName ?? 'Attachment';
+    final fileSize = msg.attachmentSize;
+    final isImg = _isImageAttachment(fileName, rawUrl);
+    final resolvedUrl = _resolveAttachmentUrl(rawUrl);
+
+    return Column(
+      crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        // If image: show thumbnail preview that opens lightbox on click
+        if (isImg && resolvedUrl.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: GestureDetector(
+              onTap: () => _showImagePreviewDialog(
+                context,
+                url: resolvedUrl,
+                fileName: fileName,
+                isDark: isDark,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    maxWidth: 320,
+                    maxHeight: 220,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.black38 : Colors.grey.shade200,
+                    border: Border.all(
+                      color: isDark ? Colors.white24 : const Color(0xFFBAE6FD),
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Stack(
+                    children: [
+                      Image.network(
+                        resolvedUrl,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) {
+                          if (progress == null) return child;
+                          return const SizedBox(
+                            width: 200,
+                            height: 140,
+                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          );
+                        },
+                        errorBuilder: (ctx, err, stack) {
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(LucideIcons.imageOff, size: 20, color: Colors.grey),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    fileName,
+                                    style: const TextStyle(fontSize: 11),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      Positioned(
+                        bottom: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Icon(LucideIcons.maximize2, size: 12, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Attachment Action Chip
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              if (isImg) {
+                _showImagePreviewDialog(
+                  context,
+                  url: resolvedUrl,
+                  fileName: fileName,
+                  isDark: isDark,
+                );
+              } else {
+                _downloadAndOpenAttachment(
+                  context,
+                  url: resolvedUrl,
+                  fileName: fileName,
+                );
+              }
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.black38 : Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isDark ? Colors.white24 : const Color(0xFFBAE6FD),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isImg ? LucideIcons.image : LucideIcons.fileText,
+                    size: 16,
+                    color: isImg ? const Color(0xFF10B981) : const Color(0xFF0284C7),
+                  ),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      fileName,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (fileSize != null && fileSize.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      '($fileSize)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white54 : Colors.grey.shade600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () => _downloadAndOpenAttachment(
+                      context,
+                      url: resolvedUrl,
+                      fileName: fileName,
+                    ),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Icon(LucideIcons.download, size: 13, color: Color(0xFF2563EB)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSlackMessageRow(
     BuildContext context, {
     required ProjectMessageModel msg,
@@ -1645,11 +2325,89 @@ class _EnterpriseSlackWorkspaceScreenState
         msg.messageType == 'SYSTEM_UPDATE';
     final timeStr = DateFormat('h:mm a').format(msg.createdAt);
 
-    // If it's a Jira task announcement card, show full-width notification card
+    // If it's a Jira task announcement card:
+    // When isMe: align to the RIGHT with YOU badge!
+    // When !isMe: align to the LEFT
     if (isJiraTaskMessage) {
+      if (isMe) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.65,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4, right: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            timeStr,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.white38 : Colors.grey.shade500,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2563EB).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'YOU',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2563EB),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            msg.senderName,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _buildInteractiveJiraCardInChat(
+                      context,
+                      msg: msg,
+                      isDark: isDark,
+                      isMe: true,
+                      chatNotifier: chatNotifier,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: const Color(0xFF0284C7),
+                child: Text(
+                  msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      // If !isMe: Left side Jira card
       return Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             CircleAvatar(
@@ -1658,7 +2416,10 @@ class _EnterpriseSlackWorkspaceScreenState
               child: const Icon(LucideIcons.kanbanSquare, size: 16, color: Color(0xFF0284C7)),
             ),
             const SizedBox(width: 12),
-            Expanded(
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.65,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1675,9 +2436,9 @@ class _EnterpriseSlackWorkspaceScreenState
                           color: const Color(0xFF6366F1).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Text(
-                          'SYSTEM / ADMIN',
-                          style: TextStyle(
+                        child: Text(
+                          msg.senderRole.toUpperCase() == 'ADMIN' ? 'ADMIN' : 'TEAM',
+                          style: const TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF6366F1),
@@ -1695,7 +2456,13 @@ class _EnterpriseSlackWorkspaceScreenState
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _buildInteractiveJiraCardInChat(context, msg: msg, isDark: isDark),
+                  _buildInteractiveJiraCardInChat(
+                    context,
+                    msg: msg,
+                    isDark: isDark,
+                    isMe: false,
+                    chatNotifier: chatNotifier,
+                  ),
                 ],
               ),
             ),
@@ -1861,42 +2628,14 @@ class _EnterpriseSlackWorkspaceScreenState
                     children: [
                       _buildMessageText(msg.message, isMe, isDark),
 
-                      // Attachment preview if any
+                      // Rich Attachment preview (Images + Files with Download & Lightbox)
                       if (msg.attachmentUrl != null) ...[
                         const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.black26 : Colors.white.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: isDark ? Colors.white12 : Colors.black12,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(LucideIcons.fileText, size: 15, color: Color(0xFF0284C7)),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  msg.attachmentName ?? 'File Attachment',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (msg.attachmentSize != null) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${msg.attachmentSize})',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isDark ? Colors.white54 : Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
+                        _buildMessageAttachmentWidget(
+                          context,
+                          msg: msg,
+                          isMe: isMe,
+                          isDark: isDark,
                         ),
                       ],
                     ],
@@ -1931,6 +2670,8 @@ class _EnterpriseSlackWorkspaceScreenState
     BuildContext context, {
     required ProjectMessageModel msg,
     required bool isDark,
+    bool isMe = false,
+    required ProjectChatNotifier chatNotifier,
   }) {
     final isJiraUpdate = msg.message.startsWith('[JIRA_UPDATE]');
     final isWorkUpdate = msg.message.startsWith('[WORK_UPDATE]');
@@ -1957,14 +2698,30 @@ class _EnterpriseSlackWorkspaceScreenState
         .replaceFirst('[WORK_UPDATE]', '')
         .trim();
 
+    final allTasks = ref.read(allWorkspaceTasksProvider);
+    // Find task mentioned in the card
+    TodayTask? matchedTask;
+    for (final t in allTasks) {
+      if (cleanText.toLowerCase().contains(t.title.toLowerCase()) ||
+          cleanText.toLowerCase().contains('task #${t.id}') ||
+          cleanText.toLowerCase().contains('id: ${t.id}')) {
+        matchedTask = t;
+        break;
+      }
+    }
+
     return Container(
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        color: isMe
+            ? (isDark ? const Color(0xFF1E3A8A).withValues(alpha: 0.35) : const Color(0xFFF0F9FF))
+            : (isDark ? const Color(0xFF0F172A) : Colors.white),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: cardColor.withValues(alpha: 0.4),
+          color: isMe
+              ? (isDark ? const Color(0xFF3B82F6).withValues(alpha: 0.4) : const Color(0xFFBAE6FD))
+              : cardColor.withValues(alpha: 0.4),
           width: 1.2,
         ),
         boxShadow: [
@@ -2019,11 +2776,46 @@ class _EnterpriseSlackWorkspaceScreenState
           ),
           const SizedBox(height: 10),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              FilledButton.icon(
+                onPressed: () {
+                  setState(() => _isJiraPanelOpen = true);
+                  if (matchedTask != null) {
+                    TaskDailyUpdateDialog.show(
+                      context,
+                      taskId: matchedTask.id,
+                      taskTitle: matchedTask.title,
+                      initialStatus: matchedTask.status,
+                    );
+                  } else {
+                    ToastService.info(
+                      context,
+                      'Opened Jira Task Board in side panel.',
+                      title: 'Task Board',
+                    );
+                  }
+                },
+                icon: const Icon(LucideIcons.externalLink, size: 12, color: Colors.white),
+                label: const Text('View in Task Board', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: cardColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: () => setState(() => _isJiraPanelOpen = true),
-                icon: const Icon(LucideIcons.externalLink, size: 12),
-                label: const Text('View in Task Board', style: TextStyle(fontSize: 11)),
+                onPressed: () {
+                  _openQuickTaskProgressDialog(
+                    context,
+                    preselectedTask: matchedTask,
+                    chatNotifier: chatNotifier,
+                  );
+                },
+                icon: const Icon(LucideIcons.gauge, size: 12),
+                label: const Text('Log Hours & %', style: TextStyle(fontSize: 11)),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   visualDensity: VisualDensity.compact,
@@ -2152,11 +2944,27 @@ class _EnterpriseSlackWorkspaceScreenState
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  trailing: Text(
-                    t.status,
-                    style: const TextStyle(fontSize: 10.5, color: Color(0xFF2563EB), fontWeight: FontWeight.bold),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      'Log Progress',
+                      style: TextStyle(fontSize: 10, color: Color(0xFF2563EB), fontWeight: FontWeight.bold),
+                    ),
                   ),
-                  onTap: () => _insertSlashCommand('/update/jira/${t.title} '),
+                  onTap: () {
+                    setState(() => _showSlashSuggestions = false);
+                    if (_activeProjectId != null) {
+                      _openQuickTaskProgressDialog(
+                        context,
+                        preselectedTask: t,
+                        chatNotifier: ref.read(projectChatProvider(_activeProjectId!).notifier),
+                      );
+                    }
+                  },
                 );
               }),
             ],
@@ -2330,6 +3138,34 @@ class _EnterpriseSlackWorkspaceScreenState
                 icon: const Icon(LucideIcons.slash, size: 18, color: Color(0xFF2563EB)),
                 tooltip: 'Slash commands (/update, /jira)',
                 onPressed: () => _insertSlashCommand('/'),
+              ),
+              InkWell(
+                onTap: () => _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  margin: const EdgeInsets.only(left: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.gauge, size: 13, color: Color(0xFF10B981)),
+                      SizedBox(width: 4),
+                      Text(
+                        'Log Progress & Hours',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               if (widget.isAdmin)
                 IconButton(

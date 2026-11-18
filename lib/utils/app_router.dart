@@ -389,7 +389,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/messages',
             name: 'adminMessages',
-            builder: (context, state) => const EnterpriseSlackWorkspaceScreen(isAdmin: true),
+            builder: (context, state) {
+              final targetId = state.uri.queryParameters['targetId'] ?? state.uri.queryParameters['projectId'];
+              return EnterpriseSlackWorkspaceScreen(
+                isAdmin: true,
+                initialProjectId: targetId != null ? int.tryParse(targetId) : null,
+              );
+            },
           ),
           GoRoute(
             path: '/admin/documents',
@@ -438,7 +444,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/employee/messages',
             name: 'employeeMessages',
-            builder: (context, state) => const EnterpriseSlackWorkspaceScreen(isAdmin: false),
+            builder: (context, state) {
+              final targetId = state.uri.queryParameters['targetId'] ?? state.uri.queryParameters['projectId'];
+              return EnterpriseSlackWorkspaceScreen(
+                isAdmin: false,
+                initialProjectId: targetId != null ? int.tryParse(targetId) : null,
+              );
+            },
           ),
           GoRoute(
             path: '/employee/projects',

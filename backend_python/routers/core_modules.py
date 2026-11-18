@@ -2160,30 +2160,60 @@ async def send_project_message(
     except Exception as e:
         print(f"Warning: Failed to update sender read record: {e}")
 
-    # Mentions Notification Trigger: check for @member mentions
+    # Mentions & Message Notification Trigger
     try:
-        if "@" in msg_text:
-            members = db.query(models.ProjectMember).filter(
-                models.ProjectMember.project_id == project_id
-            ).all()
-            for mem in members:
-                # Do not notify sender
-                if mem.employee_id == current_user.employee_id:
-                    continue
-                name_match = mem.employee_name and f"@{mem.employee_name.lower()}" in msg_text.lower()
-                emp_match = mem.employee_id and f"@{mem.employee_id.lower()}" in msg_text.lower()
-                if name_match or emp_match:
+        proj_title = project.projectName or project.name or f"Channel {project_id}"
+        lowered_text = msg_text.lower()
+
+        # 1. Check if Admin or Channel is mentioned
+        if "@admin" in lowered_text or "@channel" in lowered_text or "@all" in lowered_text:
+            admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
+            for adm in admins:
+                if adm.id != current_user.id:
                     _create_notification(
                         db=db,
-                        employee_id=mem.employee_id,
-                        title=f"Mentioned in {project.projectName or project.name}",
-                        message=f"{current_user.name} mentioned you: {msg_text[:120]}",
-                        notif_type="MENTION",
+                        user_id=adm.id,
+                        employee_id=adm.employee_id,
+                        title=f"Mentioned in {proj_title}",
+                        message=f"{current_user.name} mentioned Admin: {msg_text[:120]}",
+                        notif_type="CHAT",
                         entity_type="project_chat",
                         entity_id=str(project_id)
                     )
+
+        # 2. Check for member mentions or DM notifications
+        members = db.query(models.ProjectMember).filter(
+            models.ProjectMember.project_id == project_id
+        ).all()
+        for mem in members:
+            if mem.employee_id == current_user.employee_id:
+                continue
+            name_match = mem.employee_name and f"@{mem.employee_name.lower()}" in lowered_text
+            emp_match = mem.employee_id and f"@{mem.employee_id.lower()}" in lowered_text
+            is_dm = "direct message" in (project.description or "").lower() or len(members) <= 2
+
+            if name_match or emp_match:
+                _create_notification(
+                    db=db,
+                    employee_id=mem.employee_id,
+                    title=f"Mentioned in {proj_title}",
+                    message=f"{current_user.name} mentioned you: {msg_text[:120]}",
+                    notif_type="CHAT",
+                    entity_type="project_chat",
+                    entity_id=str(project_id)
+                )
+            elif is_dm:
+                _create_notification(
+                    db=db,
+                    employee_id=mem.employee_id,
+                    title=f"New message from {current_user.name}",
+                    message=msg_text[:120] if msg_text else "Sent an attachment",
+                    notif_type="CHAT",
+                    entity_type="project_chat",
+                    entity_id=str(project_id)
+                )
     except Exception as e:
-        print(f"Warning: Failed to trigger mention notifications: {e}")
+        print(f"Warning: Failed to trigger mention/chat notifications: {e}")
 
     msg_dict = schemas.ProjectMessageResponse.model_validate(new_msg).model_dump(mode="json")
     msg_dict["reactions"] = {}
@@ -2397,7 +2427,7 @@ def upload_project_chat_file(
     else:
         size_str = f"{round(file_size_bytes / (1024 * 1024), 1)} MB"
 
-    relative_url = f"http://127.0.0.1:8000/uploads/chat/{project_id}/{safe_filename}"
+    relative_url = f"/uploads/chat/{project_id}/{safe_filename}"
     return schemas.ProjectFileUploadResponse(
         url=relative_url,
         filename=clean_name,

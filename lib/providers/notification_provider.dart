@@ -160,6 +160,9 @@ class NotificationNotifier extends Notifier<List<AppNotification>> {
           } else if (type == 'ATTENDANCE') {
             icon = LucideIcons.clock;
             category = 'Attendance';
+          } else if (type == 'CHAT' || type == 'MENTION' || type == 'MESSAGE') {
+            icon = LucideIcons.messagesSquare;
+            category = 'Messages';
           }
 
           return AppNotification(
