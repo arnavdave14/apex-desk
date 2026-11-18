@@ -1,0 +1,1401 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:file_picker/file_picker.dart';
+
+import '../../models/project_message_model.dart';
+import '../../models/today_task_model.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/employees_provider.dart';
+import '../../providers/profile_provider.dart';
+import '../../providers/project_chat_provider.dart';
+import '../../providers/projects_provider.dart';
+import '../../providers/today_tasks_provider.dart';
+import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
+import '../../widgets/project/task_daily_update_dialog.dart';
+
+class EnterpriseSlackWorkspaceScreen extends ConsumerStatefulWidget {
+  final bool isAdmin;
+  final int? initialProjectId;
+
+  const EnterpriseSlackWorkspaceScreen({
+    super.key,
+    this.isAdmin = true,
+    this.initialProjectId,
+  });
+
+  @override
+  ConsumerState<EnterpriseSlackWorkspaceScreen> createState() =>
+      _EnterpriseSlackWorkspaceScreenState();
+}
+
+class _EnterpriseSlackWorkspaceScreenState
+    extends ConsumerState<EnterpriseSlackWorkspaceScreen> {
+  int? _activeProjectId;
+  String _activeTitle = 'Select a Channel';
+  String _activeSubtitle = '';
+  bool _isDm = false;
+  String? _dmTargetEmployeeName;
+  String? _dmTargetEmployeeId;
+
+  final TextEditingController _messageInputCtrl = TextEditingController();
+  final ScrollController _messagesScrollCtrl = ScrollController();
+  final TextEditingController _channelSearchCtrl = TextEditingController();
+  final FocusNode _inputFocusNode = FocusNode();
+
+  bool _isJiraPanelOpen = true;
+  String _jiraStatusFilter = 'ALL'; // ALL, Pending, In Progress, Completed
+  String _searchFilterText = '';
+
+  // Mentions
+  bool _showMentionSuggestions = false;
+  String _mentionQuery = '';
+  ProjectMessageModel? _replyingTo;
+
+  @override
+  void initState() {
+    super.initState();
+    _messageInputCtrl.addListener(_handleInputChanged);
+  }
+
+  @override
+  void dispose() {
+    _messageInputCtrl.removeListener(_handleInputChanged);
+    _messageInputCtrl.dispose();
+    _messagesScrollCtrl.dispose();
+    _channelSearchCtrl.dispose();
+    _inputFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _handleInputChanged() {
+    final text = _messageInputCtrl.text;
+    final sel = _messageInputCtrl.selection;
+    if (sel.baseOffset > 0 && sel.baseOffset <= text.length) {
+      final textBeforeCursor = text.substring(0, sel.baseOffset);
+      final atIndex = textBeforeCursor.lastIndexOf('@');
+      if (atIndex != -1) {
+        final query = textBeforeCursor.substring(atIndex + 1);
+        if (!query.contains(' ')) {
+          setState(() {
+            _showMentionSuggestions = true;
+            _mentionQuery = query.toLowerCase();
+          });
+          return;
+        }
+      }
+    }
+    if (_showMentionSuggestions) {
+      setState(() => _showMentionSuggestions = false);
+    }
+  }
+
+  void _insertMention(String name) {
+    final text = _messageInputCtrl.text;
+    final sel = _messageInputCtrl.selection;
+    final textBeforeCursor = text.substring(0, sel.baseOffset);
+    final textAfterCursor = text.substring(sel.baseOffset);
+    final atIndex = textBeforeCursor.lastIndexOf('@');
+    if (atIndex != -1) {
+      final newText = '${textBeforeCursor.substring(0, atIndex)}@$name $textAfterCursor';
+      _messageInputCtrl.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: atIndex + name.length + 2),
+      );
+    }
+    setState(() => _showMentionSuggestions = false);
+    _inputFocusNode.requestFocus();
+  }
+
+  void _scrollToBottom() {
+    if (_messagesScrollCtrl.hasClients) {
+      _messagesScrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _sendMessage(ProjectChatNotifier chatNotifier) async {
+    final text = _messageInputCtrl.text.trim();
+    if (text.isEmpty || _activeProjectId == null) return;
+
+    _messageInputCtrl.clear();
+    setState(() => _showMentionSuggestions = false);
+
+    if (_replyingTo != null) {
+      chatNotifier.setReplyingTo(_replyingTo);
+    }
+
+    await chatNotifier.sendMessage(
+      text: text,
+      messageType: 'TEXT',
+    );
+
+    if (_replyingTo != null) {
+      chatNotifier.setReplyingTo(null);
+      setState(() => _replyingTo = null);
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _pickAndSendAttachment(ProjectChatNotifier chatNotifier) async {
+    if (_activeProjectId == null) return;
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'zip', 'docx', 'xlsx', 'txt'],
+      );
+      if (result.isEmpty) return;
+      final file = result.first;
+      if (file.path == null) return;
+
+      final service = ref.read(projectChatServiceProvider);
+      final uploadRes = await service.uploadAttachment(
+        _activeProjectId!,
+        file.path!,
+        file.name,
+      );
+
+      if (uploadRes != null) {
+        await chatNotifier.sendMessage(
+          text: 'Shared attachment: ${file.name}',
+          attachmentUrl: uploadRes['url'],
+          attachmentName: uploadRes['filename'],
+          attachmentSize: uploadRes['size'],
+          messageType: 'FILE',
+        );
+        _scrollToBottom();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openTaskCreationDialog(BuildContext context, {String? targetEmployeeName, String? targetEmployeeId}) async {
+    await showAddTodayTaskDialog(context);
+    
+    // Once task is created, broadcast an interactive Jira Task Card into this chat if active
+    if (_activeProjectId != null) {
+      final chatNotifier = ref.read(projectChatProvider(_activeProjectId!).notifier);
+      final assigneeStr = targetEmployeeName != null && targetEmployeeName.isNotEmpty
+          ? '@$targetEmployeeName'
+          : 'Team';
+      await chatNotifier.sendMessage(
+        text: '[JIRA_TASK] New Jira task assigned to $assigneeStr. Check the Jira Tasks panel to view requirements and log updates.',
+        messageType: 'SYSTEM_UPDATE',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final allProjects = ref.watch(dynamicProjectsProvider);
+    final allEmployees = ref.watch(employeesProvider);
+    final allTasks = ref.watch(todayTasksProvider);
+    final currentUser = ref.watch(currentUserProvider).asData?.value;
+    final profile = ref.watch(profileProvider);
+
+    final currentUserId = currentUser?.uid != null ? int.tryParse(currentUser!.uid) : null;
+    final currentEmpId = currentUser?.employeeId ?? profile.employeeId;
+
+    // Filter projects into channels and direct messages
+    final channelProjects = allProjects.where((p) => !p.projectName.startsWith('DM:')).toList();
+    final dmProjects = allProjects.where((p) => p.projectName.startsWith('DM:')).toList();
+
+    // Auto-select initial channel if none selected
+    if (_activeProjectId == null && (channelProjects.isNotEmpty || dmProjects.isNotEmpty)) {
+      if (channelProjects.isNotEmpty) {
+        final general = channelProjects.firstWhere(
+          (p) => p.projectName.contains('general'),
+          orElse: () => channelProjects.first,
+        );
+        _activeProjectId = general.numericId;
+        _activeTitle = general.projectName;
+        _activeSubtitle = general.description.isNotEmpty ? general.description : 'Team Channel';
+        _isDm = false;
+      } else if (dmProjects.isNotEmpty) {
+        final firstDm = dmProjects.first;
+        _activeProjectId = firstDm.numericId;
+        _activeTitle = firstDm.projectName.replaceFirst('DM: Admin & ', '@ ');
+        _activeSubtitle = 'Direct Message';
+        _isDm = true;
+      }
+    }
+
+    // Chat state for the active project
+    final chatState = _activeProjectId != null
+        ? ref.watch(projectChatProvider(_activeProjectId!))
+        : null;
+    final chatNotifier = _activeProjectId != null
+        ? ref.read(projectChatProvider(_activeProjectId!).notifier)
+        : null;
+
+    // Filter tasks for the right Jira Inspector panel
+    List<TodayTask> activeContextTasks = [];
+    if (_isDm && _dmTargetEmployeeName != null) {
+      activeContextTasks = allTasks.where((t) {
+        final matchName = t.assignedEmployeeName.toLowerCase() == _dmTargetEmployeeName!.toLowerCase();
+        final matchId = _dmTargetEmployeeId != null && t.assignedTo == _dmTargetEmployeeId;
+        return matchName || matchId;
+      }).toList();
+    } else if (_activeProjectId != null) {
+      activeContextTasks = allTasks.where((t) => t.projectId == _activeProjectId).toList();
+      if (activeContextTasks.isEmpty) {
+        // Fallback: show recent tasks across projects so the admin always has actionable tasks visible
+        activeContextTasks = allTasks.take(8).toList();
+      }
+    }
+
+    if (_jiraStatusFilter != 'ALL') {
+      activeContextTasks = activeContextTasks.where((t) {
+        return t.status.toLowerCase() == _jiraStatusFilter.toLowerCase();
+      }).toList();
+    }
+
+    return Scaffold(
+      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+      body: Row(
+        children: [
+          // ═══════════════════════════════════════════════════════════════════
+          // 1. LEFT WORKSPACE NAVIGATION DRAWER (Slack Channels & DMs)
+          // ═══════════════════════════════════════════════════════════════════
+          Container(
+            width: 270,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              border: Border(
+                right: BorderSide(
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                ),
+              ),
+            ),
+            child: Column(
+              children: [
+                // Workspace Header
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(LucideIcons.messagesSquare, size: 18, color: Color(0xFF6366F1)),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'ApexDesk Workspace',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF10B981),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  widget.isAdmin ? 'Admin Workspace' : 'Team Workspace',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Channel/DM Quick Search
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                  child: TextField(
+                    controller: _channelSearchCtrl,
+                    onChanged: (val) => setState(() => _searchFilterText = val.toLowerCase().trim()),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Jump to channel or @person...',
+                      hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white38 : Colors.grey.shade400,
+                      ),
+                      prefixIcon: const Icon(LucideIcons.search, size: 14),
+                      filled: true,
+                      fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide.none,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                ),
+
+                // Channels & DMs Scrollable List
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    children: [
+                      // ── CHANNELS SECTION ───────────────────────────────────
+                      _buildSectionHeader(
+                        title: 'CHANNELS',
+                        count: channelProjects.length,
+                        isDark: isDark,
+                        onAdd: widget.isAdmin
+                            ? () => _openTaskCreationDialog(context)
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      ...channelProjects
+                          .where((p) => p.projectName.toLowerCase().contains(_searchFilterText))
+                          .map((project) {
+                        final isSelected = _activeProjectId == project.numericId && !_isDm;
+                        return _buildChannelItem(
+                          title: project.projectName.startsWith('#')
+                              ? project.projectName
+                              : '# ${project.projectName.toLowerCase().replaceAll(' ', '-')}',
+                          isSelected: isSelected,
+                          isDark: isDark,
+                          onTap: () {
+                            setState(() {
+                              _activeProjectId = project.numericId;
+                              _activeTitle = project.projectName;
+                              _activeSubtitle = project.description.isNotEmpty
+                                  ? project.description
+                                  : 'Project Channel';
+                              _isDm = false;
+                              _dmTargetEmployeeName = null;
+                              _dmTargetEmployeeId = null;
+                            });
+                          },
+                        );
+                      }),
+
+                      const SizedBox(height: 16),
+
+                      // ── DIRECT MESSAGES SECTION ────────────────────────────
+                      _buildSectionHeader(
+                        title: 'DIRECT MESSAGES',
+                        count: allEmployees.length,
+                        isDark: isDark,
+                      ),
+                      const SizedBox(height: 4),
+
+                      // List all employees for 1-on-1 DMs
+                      ...allEmployees
+                          .where((emp) =>
+                              emp.name.toLowerCase().contains(_searchFilterText) ||
+                              emp.designation.toLowerCase().contains(_searchFilterText))
+                          .map((emp) {
+                        // Find or match DM project for this employee
+                        final dmProj = dmProjects.firstWhere(
+                          (p) => p.projectName.contains(emp.name),
+                          orElse: () => channelProjects.isNotEmpty ? channelProjects.first : allProjects.first,
+                        );
+                        final isSelected = _activeProjectId == dmProj.numericId && _dmTargetEmployeeName == emp.name;
+
+                        return _buildDmItem(
+                          name: emp.name,
+                          role: emp.designation.isNotEmpty ? emp.designation : emp.role,
+                          isSelected: isSelected,
+                          isDark: isDark,
+                          onTap: () {
+                            setState(() {
+                              _activeProjectId = dmProj.numericId;
+                              _activeTitle = '@ ${emp.name}';
+                              _activeSubtitle = emp.designation.isNotEmpty
+                                  ? '${emp.designation} • Direct Message'
+                                  : 'Direct Message';
+                              _isDm = true;
+                              _dmTargetEmployeeName = emp.name;
+                              _dmTargetEmployeeId = emp.id;
+                            });
+                          },
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // ═══════════════════════════════════════════════════════════════════
+          // 2. CENTER PANEL (Slack Message Stream & Composer)
+          // ═══════════════════════════════════════════════════════════════════
+          Expanded(
+            child: Column(
+              children: [
+                // Chat Header Bar
+                _buildChatHeader(
+                  context,
+                  isDark: isDark,
+                  title: _activeTitle,
+                  subtitle: _activeSubtitle,
+                  isDm: _isDm,
+                  chatState: chatState,
+                ),
+
+                // Main Chat Stream
+                Expanded(
+                  child: Stack(
+                    children: [
+                      if (chatState == null || chatState.isLoading)
+                        const Center(child: CircularProgressIndicator())
+                      else if (chatState.messages.isEmpty)
+                        _buildEmptyConversationView(isDark)
+                      else
+                        ListView.builder(
+                          controller: _messagesScrollCtrl,
+                          reverse: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                          itemCount: chatState.messages.length,
+                          itemBuilder: (ctx, idx) {
+                            final msg = chatState.messages[idx];
+                            return _buildSlackMessageRow(
+                              context,
+                              msg: msg,
+                              isDark: isDark,
+                              currentUserId: currentUserId,
+                              currentEmpId: currentEmpId,
+                              chatNotifier: chatNotifier!,
+                            );
+                          },
+                        ),
+
+                      // Mention suggestion autocomplete popup
+                      if (_showMentionSuggestions)
+                        Positioned(
+                          bottom: 0,
+                          left: 16,
+                          right: 16,
+                          child: _buildMentionAutocompleteCard(
+                            isDark: isDark,
+                            employees: allEmployees,
+                            query: _mentionQuery,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                // Replying to banner
+                if (_replyingTo != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.reply, size: 14, color: Color(0xFF6366F1)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Replying to ${_replyingTo!.senderName}: "${_replyingTo!.message}"',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(LucideIcons.x, size: 14),
+                          onPressed: () => setState(() => _replyingTo = null),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // Chat Composer Bar
+                if (chatNotifier != null)
+                  _buildSlackComposer(
+                    context,
+                    isDark: isDark,
+                    chatNotifier: chatNotifier,
+                  ),
+              ],
+            ),
+          ),
+
+          // ═══════════════════════════════════════════════════════════════════
+          // 3. RIGHT PANEL: JIRA TASK BOARD & WORKSPACE INSPECTOR (Collapsible)
+          // ═══════════════════════════════════════════════════════════════════
+          if (_isJiraPanelOpen)
+            Container(
+              width: 320,
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                border: Border(
+                  left: BorderSide(
+                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                  ),
+                ),
+              ),
+              child: Column(
+                children: [
+                  // Jira Header
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.kanbanSquare, size: 18, color: Color(0xFF38BDF8)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _isDm ? 'Tasks: $_dmTargetEmployeeName' : 'Jira Project Tasks',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${activeContextTasks.length} active issues',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.isAdmin)
+                          IconButton(
+                            icon: const Icon(LucideIcons.plusCircle, size: 18, color: Color(0xFF2563EB)),
+                            tooltip: 'Assign New Task',
+                            onPressed: () => _openTaskCreationDialog(
+                              context,
+                              targetEmployeeName: _dmTargetEmployeeName,
+                              targetEmployeeId: _dmTargetEmployeeId,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  // Filter Chips (All, Pending, In Progress, Completed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(
+                      children: [
+                        _buildFilterPill('ALL', isDark),
+                        const SizedBox(width: 4),
+                        _buildFilterPill('Pending', isDark),
+                        const SizedBox(width: 4),
+                        _buildFilterPill('In Progress', isDark),
+                        const SizedBox(width: 4),
+                        _buildFilterPill('Completed', isDark),
+                      ],
+                    ),
+                  ),
+
+                  const Divider(height: 1, thickness: 0.8),
+
+                  // Tasks List
+                  Expanded(
+                    child: activeContextTasks.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(LucideIcons.checkCheck, size: 36, color: isDark ? Colors.white24 : Colors.grey.shade300),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'No tasks found',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: isDark ? Colors.white54 : Colors.black54,
+                                  ),
+                                ),
+                                if (widget.isAdmin) ...[
+                                  const SizedBox(height: 10),
+                                  FilledButton.icon(
+                                    onPressed: () => _openTaskCreationDialog(
+                                      context,
+                                      targetEmployeeName: _dmTargetEmployeeName,
+                                      targetEmployeeId: _dmTargetEmployeeId,
+                                    ),
+                                    icon: const Icon(LucideIcons.plus, size: 13),
+                                    label: const Text('Assign Task', style: TextStyle(fontSize: 11)),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF2563EB),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: activeContextTasks.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (ctx, idx) {
+                              final task = activeContextTasks[idx];
+                              return _buildJiraTaskCard(context, task: task, isDark: isDark);
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  UI BUILDERS & HELPERS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildSectionHeader({
+    required String title,
+    required int count,
+    required bool isDark,
+    VoidCallback? onAdd,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            '$title ($count)',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+            ),
+          ),
+          if (onAdd != null)
+            InkWell(
+              onTap: onAdd,
+              borderRadius: BorderRadius.circular(4),
+              child: const Icon(LucideIcons.plus, size: 14),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChannelItem({
+    required String title,
+    required bool isSelected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? const Color(0xFF6366F1).withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ListTile(
+        dense: true,
+        visualDensity: const VisualDensity(horizontal: -2, vertical: -3),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+        leading: Icon(
+          LucideIcons.hash,
+          size: 15,
+          color: isSelected
+              ? const Color(0xFF6366F1)
+              : (isDark ? Colors.white60 : const Color(0xFF64748B)),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected
+                ? const Color(0xFF6366F1)
+                : (isDark ? Colors.white : const Color(0xFF0F172A)),
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _buildDmItem({
+    required String name,
+    required String role,
+    required bool isSelected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? const Color(0xFF6366F1).withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ListTile(
+        dense: true,
+        visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        leading: Stack(
+          alignment: Alignment.bottomRight,
+          children: [
+            CircleAvatar(
+              radius: 13,
+              backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
+              child: Text(
+                name.isNotEmpty ? name[0].toUpperCase() : '?',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF6366F1),
+                ),
+              ),
+            ),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  width: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+        title: Text(
+          name,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected
+                ? const Color(0xFF6366F1)
+                : (isDark ? Colors.white : const Color(0xFF0F172A)),
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          role,
+          style: TextStyle(
+            fontSize: 10.5,
+            color: isDark ? Colors.white38 : Colors.grey.shade500,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _buildChatHeader(
+    BuildContext context, {
+    required bool isDark,
+    required String title,
+    required String subtitle,
+    required bool isDm,
+    required ProjectChatState? chatState,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isDm ? LucideIcons.atSign : LucideIcons.hash,
+            size: 20,
+            color: const Color(0xFF6366F1),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+
+          // Header Actions
+          if (widget.isAdmin) ...[
+            FilledButton.icon(
+              onPressed: () => _openTaskCreationDialog(
+                context,
+                targetEmployeeName: _dmTargetEmployeeName,
+                targetEmployeeId: _dmTargetEmployeeId,
+              ),
+              icon: const Icon(LucideIcons.plusCircle, size: 14, color: Colors.white),
+              label: const Text(
+                'Assign Jira Task',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+
+          IconButton(
+            icon: Icon(
+              LucideIcons.kanbanSquare,
+              size: 18,
+              color: _isJiraPanelOpen ? const Color(0xFF38BDF8) : (isDark ? Colors.white70 : Colors.black87),
+            ),
+            tooltip: 'Toggle Jira Tasks & Sprints',
+            onPressed: () => setState(() => _isJiraPanelOpen = !_isJiraPanelOpen),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSlackMessageRow(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+    required int? currentUserId,
+    required String? currentEmpId,
+    required ProjectChatNotifier chatNotifier,
+  }) {
+    final isMe = msg.isMe(currentUserId, currentEmpId);
+    final isJiraTaskMessage = msg.message.startsWith('[JIRA_TASK]') || msg.messageType == 'SYSTEM_UPDATE';
+    final timeStr = DateFormat('h:mm a').format(msg.createdAt);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 17,
+            backgroundColor: isMe
+                ? const Color(0xFF6366F1).withValues(alpha: 0.25)
+                : const Color(0xFF3B82F6).withValues(alpha: 0.25),
+            child: Text(
+              msg.senderName.isNotEmpty ? msg.senderName[0].toUpperCase() : '?',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: isMe ? const Color(0xFF6366F1) : const Color(0xFF3B82F6),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header (Name + Role + Timestamp)
+                Row(
+                  children: [
+                    Text(
+                      msg.senderName,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: msg.senderRole.toUpperCase() == 'ADMIN'
+                            ? const Color(0xFF6366F1).withValues(alpha: 0.15)
+                            : const Color(0xFF10B981).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        msg.senderRole.toUpperCase() == 'ADMIN' ? 'ADMIN' : 'TEAM',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          color: msg.senderRole.toUpperCase() == 'ADMIN'
+                              ? const Color(0xFF6366F1)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      timeStr,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white38 : Colors.grey.shade500,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+
+                // Special Interactive Jira Task Card
+                if (isJiraTaskMessage)
+                  _buildInteractiveJiraCardInChat(context, msg: msg, isDark: isDark)
+                else
+                  Text(
+                    msg.message,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.4,
+                      color: isDark ? Colors.white.withValues(alpha: 0.95) : const Color(0xFF0F172A),
+                    ),
+                  ),
+
+                // Attachment preview if any
+                if (msg.attachmentUrl != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.fileText, size: 16, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 8),
+                        Text(
+                          msg.attachmentName ?? 'File Attachment',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                        if (msg.attachmentSize != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '(${msg.attachmentSize})',
+                            style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.grey.shade600),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInteractiveJiraCardInChat(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(LucideIcons.kanbanSquare, size: 14, color: Color(0xFF38BDF8)),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'JIRA TASK CARD',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                  color: Color(0xFF38BDF8),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  'HIGH PRIORITY',
+                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            msg.message.replaceFirst('[JIRA_TASK]', '').trim(),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _isJiraPanelOpen = true),
+                icon: const Icon(LucideIcons.externalLink, size: 12),
+                label: const Text('View in Task Board', style: TextStyle(fontSize: 11)),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSlackComposer(
+    BuildContext context, {
+    required bool isDark,
+    required ProjectChatNotifier chatNotifier,
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(LucideIcons.paperclip, size: 18),
+                tooltip: 'Attach file',
+                onPressed: () => _pickAndSendAttachment(chatNotifier),
+              ),
+              IconButton(
+                icon: const Icon(LucideIcons.atSign, size: 18, color: Color(0xFF6366F1)),
+                tooltip: 'Mention someone',
+                onPressed: () => _insertMention(''),
+              ),
+              if (widget.isAdmin)
+                IconButton(
+                  icon: const Icon(LucideIcons.listPlus, size: 18, color: Color(0xFF2563EB)),
+                  tooltip: 'Assign Jira Task directly from chat',
+                  onPressed: () => _openTaskCreationDialog(
+                    context,
+                    targetEmployeeName: _dmTargetEmployeeName,
+                    targetEmployeeId: _dmTargetEmployeeId,
+                  ),
+                ),
+              const Spacer(),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _messageInputCtrl,
+                  focusNode: _inputFocusNode,
+                  maxLines: 4,
+                  minLines: 1,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendMessage(chatNotifier),
+                  decoration: InputDecoration(
+                    hintText: _isDm
+                        ? 'Message $_dmTargetEmployeeName... Type @ to tag'
+                        : 'Message $_activeTitle... Type @ to tag someone',
+                    hintStyle: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.white38 : Colors.grey.shade400,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(LucideIcons.send, size: 18, color: Color(0xFF6366F1)),
+                onPressed: () => _sendMessage(chatNotifier),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMentionAutocompleteCard({
+    required bool isDark,
+    required List<EmployeeModel> employees,
+    required String query,
+  }) {
+    final matches = employees.where((e) => e.name.toLowerCase().contains(query)).toList();
+    if (matches.isEmpty) return const SizedBox.shrink();
+
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(8),
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 180),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: matches.length,
+          itemBuilder: (ctx, idx) {
+            final emp = matches[idx];
+            return ListTile(
+              dense: true,
+              leading: CircleAvatar(
+                radius: 12,
+                backgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                child: Text(
+                  emp.name.isNotEmpty ? emp.name[0] : '?',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
+                ),
+              ),
+              title: Text(emp.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+              subtitle: Text(emp.designation, style: const TextStyle(fontSize: 10.5)),
+              onTap: () => _insertMention(emp.name),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyConversationView(bool isDark) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.messagesSquare, size: 48, color: isDark ? Colors.white24 : Colors.grey.shade300),
+          const SizedBox(height: 12),
+          Text(
+            'Welcome to $_activeTitle!',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'This is the start of the conversation. Assign tasks or send a message below.',
+            style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterPill(String filter, bool isDark) {
+    final isSelected = _jiraStatusFilter == filter;
+    return InkWell(
+      onTap: () => setState(() => _jiraStatusFilter = filter),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF2563EB)
+              : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          filter,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJiraTaskCard(BuildContext context, {required TodayTask task, required bool isDark}) {
+    final isDone = task.status.toLowerCase() == 'completed' || task.status.toLowerCase() == 'done';
+    final isInProgress = task.status.toLowerCase() == 'in progress';
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (isDone
+                          ? const Color(0xFF10B981)
+                          : (isInProgress ? const Color(0xFF2563EB) : const Color(0xFFF59E0B)))
+                      .withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  task.status.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                    color: isDone
+                        ? const Color(0xFF10B981)
+                        : (isInProgress ? const Color(0xFF2563EB) : const Color(0xFFF59E0B)),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                task.priority,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: task.priority.toLowerCase() == 'high'
+                      ? const Color(0xFFEF4444)
+                      : const Color(0xFF64748B),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            task.title,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+              decoration: isDone ? TextDecoration.lineThrough : null,
+            ),
+          ),
+          if (task.assignedEmployeeName.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(LucideIcons.user, size: 12, color: Color(0xFF64748B)),
+                const SizedBox(width: 4),
+                Text(
+                  task.assignedEmployeeName,
+                  style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              InkWell(
+                onTap: () => TaskDailyUpdateDialog.show(
+                  context,
+                  taskId: task.id,
+                  taskTitle: task.title,
+                  initialStatus: task.status,
+                ),
+                borderRadius: BorderRadius.circular(4),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.messageSquareQuote, size: 12, color: Color(0xFF2563EB)),
+                      SizedBox(width: 4),
+                      Text('Log Update', style: TextStyle(fontSize: 11, color: Color(0xFF2563EB), fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

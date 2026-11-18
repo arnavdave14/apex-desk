@@ -61,6 +61,12 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           'badge': null,
         },
         {
+          'title': 'Messages',
+          'icon': LucideIcons.messagesSquare,
+          'route': '/employee/messages',
+          'badge': null,
+        },
+        {
           'title': 'Attendance',
           'icon': LucideIcons.clock,
           'route': '/employee/attendance',

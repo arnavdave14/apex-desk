@@ -95,6 +95,7 @@ class SidebarContainer extends ConsumerWidget {
             final adminNavItems = [
               SidebarNavigationItem(title: 'Dashboard', route: '/admin', icon: LucideIcons.layoutDashboard),
               SidebarNavigationItem(title: 'Employees', route: '/admin/employees', icon: LucideIcons.users),
+              SidebarNavigationItem(title: 'Messages', route: '/admin/messages', icon: LucideIcons.messagesSquare),
               SidebarNavigationItem(title: 'Leads', route: '/admin/leads', icon: LucideIcons.userPlus),
               SidebarNavigationItem(title: 'Projects', route: '/admin/projects', icon: LucideIcons.folder),
               SidebarNavigationItem(title: 'Tasks', route: '/admin/tasks', icon: LucideIcons.listTodo),

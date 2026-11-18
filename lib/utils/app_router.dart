@@ -11,6 +11,7 @@ import '../screens/admin/admin_dashboard.dart';
 import '../screens/admin/admin_settings_screen.dart';
 import '../screens/admin/admin_accounting_screen.dart';
 import '../screens/admin/admin_tasks_screen.dart';
+import '../screens/shared/enterprise_slack_workspace_screen.dart';
 import '../screens/employee/employee_dashboard_screen.dart';
 import '../widgets/dashboard_shell.dart';
 import '../widgets/employee_shell.dart';
@@ -187,6 +188,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               title: 'Projects',
               icon: Icons.folder_rounded,
               route: '/admin/projects',
+              group: 'Core',
+              iconColor: Colors.blueGrey.shade400,
+            ),
+            NavigationItem(
+              title: 'Messages',
+              icon: Icons.forum_rounded,
+              route: '/admin/messages',
               group: 'Core',
               iconColor: Colors.blueGrey.shade400,
             ),
@@ -379,6 +387,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AdminTasksScreen(),
           ),
           GoRoute(
+            path: '/admin/messages',
+            name: 'adminMessages',
+            builder: (context, state) => const EnterpriseSlackWorkspaceScreen(isAdmin: true),
+          ),
+          GoRoute(
             path: '/admin/documents',
             name: 'adminDocuments',
             builder: (context, state) => const AdminDocumentsScreen(),
@@ -421,6 +434,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/employee/tasks',
             builder: (context, state) => const EmployeeTasksScreen(),
+          ),
+          GoRoute(
+            path: '/employee/messages',
+            name: 'employeeMessages',
+            builder: (context, state) => const EnterpriseSlackWorkspaceScreen(isAdmin: false),
           ),
           GoRoute(
             path: '/employee/projects',
