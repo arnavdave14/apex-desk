@@ -1499,18 +1499,24 @@ class _ProjectKanbanBoardState extends State<ProjectKanbanBoard> {
 
   // ─── Helpers ────────────────────────────────────────────────
   bool _matchesColumn(String status, String colName) {
-    final s = status.toLowerCase();
+    final s = status.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ').trim();
+    final isDone = s == 'completed' || s == 'done' || s == 'approved' || s == 'finished';
+    final isReview = s == 'review' || s == 'in review' || s == 'under review' || s == 'ready for review';
+    final isRework = s == 'rework' || s == 'rejected' || s == 'changes requested' || s == 'needs rework' || s == 'blocked';
+    final isInProgress = s == 'in progress' || s == 'running' || s == 'doing' || s == 'started' || s == 'active';
+    final isPending = s == 'pending' || s == 'onhold' || s == 'on hold' || s == 'todo' || s == 'to do' || s == 'open';
+
     switch (colName) {
-      case 'Pending':
-        return s == 'pending' || s == 'onhold';
       case 'In Progress':
-        return s == 'in progress' || s == 'running';
+        return isInProgress;
       case 'Review':
-        return s == 'review' || s == 'ready for review';
+        return isReview;
       case 'Rework':
-        return s == 'rework' || s == 'rejected';
+        return isRework;
       case 'Completed':
-        return s == 'completed' || s == 'done' || s == 'approved';
+        return isDone;
+      case 'Pending':
+        return isPending || (!isInProgress && !isReview && !isRework && !isDone);
       default:
         return false;
     }

@@ -39,7 +39,32 @@ class ProjectTask {
     this.updatesCount = 0,
   });
 
-  bool get isCompleted => status.toLowerCase() == 'done' || status.toLowerCase() == 'completed';
+  bool get isCompleted => normalizeStatus(status) == 'Completed';
+  bool get isPending => normalizeStatus(status) == 'Pending';
+  bool get isInProgress => normalizeStatus(status) == 'In Progress';
+  bool get isReview => normalizeStatus(status) == 'Review';
+  bool get isRework => normalizeStatus(status) == 'Rework';
+
+  static String normalizeStatus(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'Pending';
+    final s = raw.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ').trim();
+    if (s == 'pending' || s == 'onhold' || s == 'on hold' || s == 'todo' || s == 'to do' || s == 'open') {
+      return 'Pending';
+    }
+    if (s == 'in progress' || s == 'running' || s == 'doing' || s == 'started' || s == 'active') {
+      return 'In Progress';
+    }
+    if (s == 'review' || s == 'in review' || s == 'under review' || s == 'ready for review') {
+      return 'Review';
+    }
+    if (s == 'rework' || s == 'rejected' || s == 'changes requested' || s == 'needs rework' || s == 'blocked') {
+      return 'Rework';
+    }
+    if (s == 'completed' || s == 'done' || s == 'approved' || s == 'finished') {
+      return 'Completed';
+    }
+    return raw;
+  }
 
   static DateTime? _parseDate(dynamic val) {
     if (val == null) return null;
@@ -56,7 +81,7 @@ class ProjectTask {
       description: data['description']?.toString() ?? '',
       assignedTo: data['assigned_to']?.toString() ?? data['assignedTo']?.toString() ?? '',
       assignedEmployeeName: data['assigned_employee_name']?.toString() ?? data['assignedEmployeeName']?.toString(),
-      status: data['status']?.toString() ?? 'Pending',
+      status: normalizeStatus(data['status']?.toString()),
       priority: data['priority']?.toString() ?? 'Medium',
       githubLink: data['github_link']?.toString() ?? data['githubLink']?.toString(),
       rejectionReason: data['rejection_reason']?.toString() ?? data['rejectionReason']?.toString(),
