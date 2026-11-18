@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -15,8 +16,10 @@ import '../../providers/project_chat_provider.dart';
 import '../../providers/projects_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../services/project_service.dart';
+import '../../services/task_service.dart';
 import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 import '../../widgets/project/task_daily_update_dialog.dart';
+import '../../widgets/premium/toast_service.dart';
 
 class EnterpriseSlackWorkspaceScreen extends ConsumerStatefulWidget {
   final bool isAdmin;
@@ -31,6 +34,26 @@ class EnterpriseSlackWorkspaceScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<EnterpriseSlackWorkspaceScreen> createState() =>
       _EnterpriseSlackWorkspaceScreenState();
+}
+
+class StagedAttachment {
+  final String path;
+  final String name;
+  final int size;
+  final bool isImage;
+
+  StagedAttachment({
+    required this.path,
+    required this.name,
+    required this.size,
+    required this.isImage,
+  });
+
+  String get formattedSize {
+    if (size < 1024) return '$size B';
+    if (size < 1024 * 1024) return '${(size / 1024).toStringAsFixed(1)} KB';
+    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 }
 
 class _EnterpriseSlackWorkspaceScreenState
@@ -56,6 +79,14 @@ class _EnterpriseSlackWorkspaceScreenState
   String _mentionQuery = '';
   ProjectMessageModel? _replyingTo;
 
+  // Staged attachments (Antigravity-style file staging & live preview)
+  final List<StagedAttachment> _stagedFiles = [];
+  bool _isUploadingFiles = false;
+
+  // Slash commands (/update, /jira)
+  bool _showSlashSuggestions = false;
+  String _slashQuery = '';
+
   @override
   void initState() {
     super.initState();
@@ -80,8 +111,26 @@ class _EnterpriseSlackWorkspaceScreenState
   void _handleInputChanged() {
     final text = _messageInputCtrl.text;
     final sel = _messageInputCtrl.selection;
-    if (sel.baseOffset > 0 && sel.baseOffset <= text.length) {
-      final textBeforeCursor = text.substring(0, sel.baseOffset);
+    final offset = (sel.baseOffset >= 0 && sel.baseOffset <= text.length)
+        ? sel.baseOffset
+        : text.length;
+
+    // 1. Slash commands (/update, /jira)
+    if (text.startsWith('/')) {
+      final query = text.substring(1).split(' ').first.toLowerCase();
+      setState(() {
+        _showSlashSuggestions = true;
+        _slashQuery = query;
+        _showMentionSuggestions = false;
+      });
+      return;
+    } else if (_showSlashSuggestions) {
+      setState(() => _showSlashSuggestions = false);
+    }
+
+    // 2. Mentions (@...)
+    if (offset > 0) {
+      final textBeforeCursor = text.substring(0, offset);
       final atIndex = textBeforeCursor.lastIndexOf('@');
       if (atIndex != -1) {
         final query = textBeforeCursor.substring(atIndex + 1);
@@ -99,20 +148,62 @@ class _EnterpriseSlackWorkspaceScreenState
     }
   }
 
+  void _triggerMentionFromButton() {
+    final text = _messageInputCtrl.text;
+    final sel = _messageInputCtrl.selection;
+    final baseOffset = (sel.baseOffset >= 0 && sel.baseOffset <= text.length)
+        ? sel.baseOffset
+        : text.length;
+    final textBefore = text.substring(0, baseOffset);
+    final textAfter = text.substring(baseOffset);
+    final spacePrefix = (textBefore.isNotEmpty && !textBefore.endsWith(' ')) ? ' ' : '';
+    final newText = '$textBefore$spacePrefix@$textAfter';
+    final newOffset = baseOffset + spacePrefix.length + 1;
+    _messageInputCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: newOffset),
+    );
+    setState(() {
+      _showMentionSuggestions = true;
+      _mentionQuery = '';
+      _showSlashSuggestions = false;
+    });
+    _inputFocusNode.requestFocus();
+  }
+
   void _insertMention(String name) {
     final text = _messageInputCtrl.text;
     final sel = _messageInputCtrl.selection;
-    final textBeforeCursor = text.substring(0, sel.baseOffset);
-    final textAfterCursor = text.substring(sel.baseOffset);
+    final offset = (sel.baseOffset >= 0 && sel.baseOffset <= text.length)
+        ? sel.baseOffset
+        : text.length;
+    final textBeforeCursor = text.substring(0, offset);
+    final textAfterCursor = text.substring(offset);
     final atIndex = textBeforeCursor.lastIndexOf('@');
+    final String newText;
+    final int newOffset;
     if (atIndex != -1) {
-      final newText = '${textBeforeCursor.substring(0, atIndex)}@$name $textAfterCursor';
-      _messageInputCtrl.value = TextEditingValue(
-        text: newText,
-        selection: TextSelection.collapsed(offset: atIndex + name.length + 2),
-      );
+      newText = '${textBeforeCursor.substring(0, atIndex)}@$name $textAfterCursor';
+      newOffset = atIndex + name.length + 2;
+    } else {
+      final prefix = (text.isNotEmpty && !text.endsWith(' ')) ? ' ' : '';
+      newText = '$text$prefix@$name ';
+      newOffset = newText.length;
     }
+    _messageInputCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: newOffset),
+    );
     setState(() => _showMentionSuggestions = false);
+    _inputFocusNode.requestFocus();
+  }
+
+  void _insertSlashCommand(String template) {
+    _messageInputCtrl.value = TextEditingValue(
+      text: template,
+      selection: TextSelection.collapsed(offset: template.length),
+    );
+    setState(() => _showSlashSuggestions = false);
     _inputFocusNode.requestFocus();
   }
 
@@ -126,58 +217,237 @@ class _EnterpriseSlackWorkspaceScreenState
     }
   }
 
+  Future<void> _pickFilesForStaging() async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'zip', 'docx', 'xlsx', 'txt', 'csv'],
+      );
+      if (result.isEmpty) return;
+      final newStaged = <StagedAttachment>[];
+      for (final f in result) {
+        if (f.path == null) continue;
+        final ext = f.extension?.toLowerCase() ?? '';
+        final isImg = ['png', 'jpg', 'jpeg', 'webp', 'gif'].contains(ext);
+        newStaged.add(StagedAttachment(
+          path: f.path!,
+          name: f.name,
+          size: File(f.path!).lengthSync(),
+          isImage: isImg,
+        ));
+      }
+      setState(() {
+        _stagedFiles.addAll(newStaged);
+      });
+      _inputFocusNode.requestFocus();
+    } catch (e) {
+      debugPrint("File staging error: $e");
+    }
+  }
+
+  Future<bool> _handleSlashCommand(String input, ProjectChatNotifier chatNotifier) async {
+    final allTasks = ref.read(allWorkspaceTasksProvider);
+    final raw = input.trim();
+
+    // 1. /update/jira/<task_name> <work_summary> OR /jira <task_name> <work_summary>
+    if (raw.startsWith('/update/jira/') || raw.startsWith('/jira ')) {
+      String targetQuery = '';
+      String summary = '';
+
+      if (raw.startsWith('/update/jira/')) {
+        final rest = raw.substring('/update/jira/'.length).trim();
+        final spaceIdx = rest.indexOf(' ');
+        if (spaceIdx != -1) {
+          targetQuery = rest.substring(0, spaceIdx).trim();
+          summary = rest.substring(spaceIdx + 1).trim();
+        } else {
+          targetQuery = rest;
+          summary = 'Daily progress update via slash command';
+        }
+      } else {
+        final rest = raw.substring('/jira '.length).trim();
+        final spaceIdx = rest.indexOf(' ');
+        if (spaceIdx != -1) {
+          targetQuery = rest.substring(0, spaceIdx).trim();
+          summary = rest.substring(spaceIdx + 1).trim();
+        } else {
+          targetQuery = rest;
+          summary = 'Daily progress update via slash command';
+        }
+      }
+
+      final match = allTasks.cast<TodayTask?>().firstWhere(
+        (t) =>
+            t != null &&
+            (t.title.toLowerCase().contains(targetQuery.toLowerCase()) ||
+                t.id.toString() == targetQuery),
+        orElse: () => null,
+      );
+
+      if (match != null) {
+        try {
+          await TaskService().postTaskDailyUpdate(
+            taskId: match.id,
+            summary: summary,
+            progressPercent: 75,
+            statusAfter: 'IN_PROGRESS',
+          );
+          ref.read(allWorkspaceTasksProvider.notifier).refresh();
+          ref.read(todayTasksProvider.notifier).refresh();
+
+          await chatNotifier.sendMessage(
+            text: '[JIRA_UPDATE] 🚀 *Jira Task Update Logged for "${match.title}"*\nSummary: $summary\nProgress updated to 75% • In Progress',
+            messageType: 'SYSTEM_UPDATE',
+          );
+
+          if (mounted) {
+            ToastService.success(
+              context,
+              'Update successfully logged to Jira task "${match.title}"!',
+              title: 'Jira Update Logged',
+            );
+          }
+          return true;
+        } catch (e) {
+          if (mounted) {
+            ToastService.error(
+              context,
+              'Failed to log Jira update: $e',
+              title: 'Update Error',
+            );
+          }
+          return true;
+        }
+      } else {
+        if (mounted) {
+          ToastService.warning(
+            context,
+            'No Jira task found matching "$targetQuery". Available tasks: ${allTasks.take(3).map((t) => t.title).join(", ")}',
+            title: 'Task Not Found',
+          );
+        }
+        return false;
+      }
+    } else if (raw.startsWith('/update ')) {
+      final summary = raw.substring('/update '.length).trim();
+      if (summary.isEmpty) return false;
+
+      final currentUser = ref.read(currentUserProvider).value;
+      final profile = ref.read(profileProvider);
+      final myEmpId = currentUser?.employeeId ?? profile.employeeId;
+
+      final myTask = allTasks.cast<TodayTask?>().firstWhere(
+        (t) =>
+            t != null &&
+            (t.assignedTo == myEmpId ||
+                t.assignedEmployeeName.toLowerCase() == (currentUser?.name ?? '').toLowerCase() ||
+                (_activeProjectId != null && t.projectId == _activeProjectId)),
+        orElse: () => allTasks.isNotEmpty ? allTasks.first : null,
+      );
+
+      if (myTask != null) {
+        try {
+          await TaskService().postTaskDailyUpdate(
+            taskId: myTask.id,
+            summary: summary,
+            progressPercent: 60,
+          );
+          ref.read(allWorkspaceTasksProvider.notifier).refresh();
+          ref.read(todayTasksProvider.notifier).refresh();
+
+          await chatNotifier.sendMessage(
+            text: '[WORK_UPDATE] 📝 *Daily Work Update Logged*\nTask: "${myTask.title}"\nUpdate: $summary',
+            messageType: 'SYSTEM_UPDATE',
+          );
+
+          if (mounted) {
+            ToastService.success(
+              context,
+              'Work update added to Today\'s Tasks timeline for "${myTask.title}"!',
+              title: 'Daily Update Logged',
+            );
+          }
+          return true;
+        } catch (e) {
+          if (mounted) {
+            ToastService.error(
+              context,
+              'Error logging update: $e',
+              title: 'Update Error',
+            );
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   Future<void> _sendMessage(ProjectChatNotifier chatNotifier) async {
     final text = _messageInputCtrl.text.trim();
-    if (text.isEmpty || _activeProjectId == null) return;
+    if (text.isEmpty && _stagedFiles.isEmpty) return;
+    if (_activeProjectId == null) return;
 
     _messageInputCtrl.clear();
-    setState(() => _showMentionSuggestions = false);
+    setState(() {
+      _showMentionSuggestions = false;
+      _showSlashSuggestions = false;
+    });
+
+    // Check if message is a slash command
+    if (text.startsWith('/')) {
+      final handled = await _handleSlashCommand(text, chatNotifier);
+      if (handled) {
+        _scrollToBottom();
+        return;
+      }
+    }
 
     if (_replyingTo != null) {
       chatNotifier.setReplyingTo(_replyingTo);
     }
 
-    await chatNotifier.sendMessage(
-      text: text,
-      messageType: 'TEXT',
-    );
+    // If there are staged files, upload each and send alongside the text caption
+    if (_stagedFiles.isNotEmpty) {
+      setState(() => _isUploadingFiles = true);
+      try {
+        final service = ref.read(projectChatServiceProvider);
+        for (int i = 0; i < _stagedFiles.length; i++) {
+          final file = _stagedFiles[i];
+          final uploadRes = await service.uploadAttachment(
+            _activeProjectId!,
+            file.path,
+            file.name,
+          );
+          if (uploadRes != null) {
+            final caption = (i == 0 && text.isNotEmpty) ? text : 'Shared file: ${file.name}';
+            await chatNotifier.sendMessage(
+              text: caption,
+              attachmentUrl: uploadRes['url'],
+              attachmentName: uploadRes['filename'],
+              attachmentSize: uploadRes['size'],
+              messageType: 'FILE',
+            );
+          }
+        }
+        setState(() => _stagedFiles.clear());
+      } catch (e) {
+        debugPrint("Error uploading staged files: $e");
+      } finally {
+        setState(() => _isUploadingFiles = false);
+      }
+    } else {
+      await chatNotifier.sendMessage(
+        text: text,
+        messageType: 'TEXT',
+      );
+    }
 
     if (_replyingTo != null) {
       chatNotifier.setReplyingTo(null);
       setState(() => _replyingTo = null);
     }
     _scrollToBottom();
-  }
-
-  Future<void> _pickAndSendAttachment(ProjectChatNotifier chatNotifier) async {
-    if (_activeProjectId == null) return;
-    try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'zip', 'docx', 'xlsx', 'txt'],
-      );
-      if (result.isEmpty) return;
-      final file = result.first;
-      if (file.path == null) return;
-
-      final service = ref.read(projectChatServiceProvider);
-      final uploadRes = await service.uploadAttachment(
-        _activeProjectId!,
-        file.path!,
-        file.name,
-      );
-
-      if (uploadRes != null) {
-        await chatNotifier.sendMessage(
-          text: 'Shared attachment: ${file.name}',
-          attachmentUrl: uploadRes['url'],
-          attachmentName: uploadRes['filename'],
-          attachmentSize: uploadRes['size'],
-          messageType: 'FILE',
-        );
-        _scrollToBottom();
-      }
-    } catch (_) {}
   }
 
   Future<void> _openTaskCreationDialog(BuildContext context, {String? targetEmployeeName, String? targetEmployeeId}) async {
@@ -877,6 +1147,19 @@ class _EnterpriseSlackWorkspaceScreenState
                             query: _mentionQuery,
                           ),
                         ),
+
+                      // Slash command autocomplete popup
+                      if (_showSlashSuggestions)
+                        Positioned(
+                          bottom: 0,
+                          left: 16,
+                          right: 16,
+                          child: _buildSlashCommandAutocompleteCard(
+                            isDark: isDark,
+                            tasks: allTasks,
+                            query: _slashQuery,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1356,7 +1639,10 @@ class _EnterpriseSlackWorkspaceScreenState
     required ProjectChatNotifier chatNotifier,
   }) {
     final isMe = msg.isMe(currentUserId, currentEmpId, currentUserName);
-    final isJiraTaskMessage = msg.message.startsWith('[JIRA_TASK]') || msg.messageType == 'SYSTEM_UPDATE';
+    final isJiraTaskMessage = msg.message.startsWith('[JIRA_TASK]') ||
+        msg.message.startsWith('[JIRA_UPDATE]') ||
+        msg.message.startsWith('[WORK_UPDATE]') ||
+        msg.messageType == 'SYSTEM_UPDATE';
     final timeStr = DateFormat('h:mm a').format(msg.createdAt);
 
     // If it's a Jira task announcement card, show full-width notification card
@@ -1646,6 +1932,31 @@ class _EnterpriseSlackWorkspaceScreenState
     required ProjectMessageModel msg,
     required bool isDark,
   }) {
+    final isJiraUpdate = msg.message.startsWith('[JIRA_UPDATE]');
+    final isWorkUpdate = msg.message.startsWith('[WORK_UPDATE]');
+
+    final cardTitle = isJiraUpdate
+        ? 'JIRA TASK PROGRESS UPDATE'
+        : (isWorkUpdate ? 'DAILY WORK LOG UPDATE' : 'JIRA TASK CARD');
+
+    final cardIcon = isJiraUpdate
+        ? LucideIcons.badgeCheck
+        : (isWorkUpdate ? LucideIcons.calendarCheck2 : LucideIcons.kanbanSquare);
+
+    final cardColor = isJiraUpdate
+        ? const Color(0xFF6366F1)
+        : (isWorkUpdate ? const Color(0xFF10B981) : const Color(0xFF38BDF8));
+
+    final badgeLabel = isJiraUpdate
+        ? 'PROGRESS LOGGED'
+        : (isWorkUpdate ? 'TODAY\'S UPDATE' : 'HIGH PRIORITY');
+
+    final cleanText = msg.message
+        .replaceFirst('[JIRA_TASK]', '')
+        .replaceFirst('[JIRA_UPDATE]', '')
+        .replaceFirst('[WORK_UPDATE]', '')
+        .trim();
+
     return Container(
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.all(14),
@@ -1653,7 +1964,7 @@ class _EnterpriseSlackWorkspaceScreenState
         color: isDark ? const Color(0xFF0F172A) : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
+          color: cardColor.withValues(alpha: 0.4),
           width: 1.2,
         ),
         boxShadow: [
@@ -1672,39 +1983,39 @@ class _EnterpriseSlackWorkspaceScreenState
               Container(
                 padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                  color: cardColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(LucideIcons.kanbanSquare, size: 14, color: Color(0xFF38BDF8)),
+                child: Icon(cardIcon, size: 14, color: cardColor),
               ),
               const SizedBox(width: 8),
-              const Text(
-                'JIRA TASK CARD',
+              Text(
+                cardTitle,
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 0.5,
-                  color: Color(0xFF38BDF8),
+                  color: cardColor,
                 ),
               ),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  color: cardColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: const Text(
-                  'HIGH PRIORITY',
-                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+                child: Text(
+                  badgeLabel,
+                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: cardColor),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            msg.message.replaceFirst('[JIRA_TASK]', '').trim(),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            cleanText,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, height: 1.35),
           ),
           const SizedBox(height: 10),
           Row(
@@ -1725,13 +2036,143 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  Widget _buildSlashCommandAutocompleteCard({
+    required bool isDark,
+    required List<TodayTask> tasks,
+    required String query,
+  }) {
+    final commands = <Map<String, String>>[
+      {
+        'cmd': '/update <work summary>',
+        'desc': 'Log daily work update to Today\'s Tasks',
+        'template': '/update ',
+      },
+      {
+        'cmd': '/update/jira/<task_name> <work_summary>',
+        'desc': 'Log daily update & 75% progress directly to a Jira task',
+        'template': '/update/jira/',
+      },
+      {
+        'cmd': '/jira <task_name> <work_summary>',
+        'desc': 'Shortcut to log progress & note to a Jira task',
+        'template': '/jira ',
+      },
+    ];
+
+    final cleanQuery = query.toLowerCase().trim();
+    final matchedCmds = commands.where((c) {
+      return c['cmd']!.toLowerCase().contains(cleanQuery) ||
+          c['desc']!.toLowerCase().contains(cleanQuery);
+    }).toList();
+
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(10),
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 250),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(LucideIcons.terminal, size: 13, color: Color(0xFF2563EB)),
+                  const SizedBox(width: 6),
+                  Text(
+                    'SLASH COMMANDS (CHAT & JIRA INTEGRATION)',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                      color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ...matchedCmds.map((c) {
+              return ListTile(
+                dense: true,
+                leading: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(LucideIcons.slash, size: 14, color: Color(0xFF2563EB)),
+                ),
+                title: Text(
+                  c['cmd']!,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
+                ),
+                subtitle: Text(
+                  c['desc']!,
+                  style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
+                ),
+                onTap: () => _insertSlashCommand(c['template']!),
+              );
+            }),
+            if (tasks.isNotEmpty) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Text(
+                  'TAP JIRA TASK TO AUTOFILL /update/jira/...',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white38 : Colors.grey.shade600,
+                  ),
+                ),
+              ),
+              ...tasks.take(4).map((t) {
+                return ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const Icon(LucideIcons.kanbanSquare, size: 14, color: Color(0xFF0284C7)),
+                  title: Text(
+                    t.title,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Text(
+                    t.status,
+                    style: const TextStyle(fontSize: 10.5, color: Color(0xFF2563EB), fontWeight: FontWeight.bold),
+                  ),
+                  onTap: () => _insertSlashCommand('/update/jira/${t.title} '),
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSlackComposer(
     BuildContext context, {
     required bool isDark,
     required ProjectChatNotifier chatNotifier,
   }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border(
@@ -1741,18 +2182,154 @@ class _EnterpriseSlackWorkspaceScreenState
         ),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Antigravity-Style Staged Attachments Preview Strip ─────────────
+          if (_stagedFiles.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(LucideIcons.paperclip, size: 13, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Attached Files (${_stagedFiles.length}) • Will be sent with your message',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: _stagedFiles.map((file) {
+                        return Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (file.isImage)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Image.file(
+                                    File(file.path),
+                                    width: 36,
+                                    height: 36,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(LucideIcons.image, size: 24),
+                                  ),
+                                )
+                              else
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Icon(LucideIcons.fileText, size: 20, color: Color(0xFF2563EB)),
+                                ),
+                              const SizedBox(width: 8),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 160),
+                                    child: Text(
+                                      file.name,
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    file.formattedSize,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _stagedFiles.remove(file);
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(
+                                    LucideIcons.x,
+                                    size: 14,
+                                    color: isDark ? Colors.white60 : Colors.black54,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          if (_isUploadingFiles)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: LinearProgressIndicator(),
+            ),
+
+          // ── Composer Toolbar ──────────────────────────────────────────────
           Row(
             children: [
               IconButton(
                 icon: const Icon(LucideIcons.paperclip, size: 18),
-                tooltip: 'Attach file',
-                onPressed: () => _pickAndSendAttachment(chatNotifier),
+                tooltip: 'Attach file (Stage & Preview)',
+                onPressed: _pickFilesForStaging,
               ),
               IconButton(
                 icon: const Icon(LucideIcons.atSign, size: 18, color: Color(0xFF6366F1)),
-                tooltip: 'Mention someone',
-                onPressed: () => _insertMention(''),
+                tooltip: 'Mention someone (@)',
+                onPressed: _triggerMentionFromButton,
+              ),
+              IconButton(
+                icon: const Icon(LucideIcons.slash, size: 18, color: Color(0xFF2563EB)),
+                tooltip: 'Slash commands (/update, /jira)',
+                onPressed: () => _insertSlashCommand('/'),
               ),
               if (widget.isAdmin)
                 IconButton(
@@ -1767,6 +2344,8 @@ class _EnterpriseSlackWorkspaceScreenState
               const Spacer(),
             ],
           ),
+
+          // ── Input Field & Send Button ─────────────────────────────────────
           Row(
             children: [
               Expanded(
@@ -1779,8 +2358,8 @@ class _EnterpriseSlackWorkspaceScreenState
                   onSubmitted: (_) => _sendMessage(chatNotifier),
                   decoration: InputDecoration(
                     hintText: _isDm
-                        ? 'Message $_dmTargetEmployeeName... Type @ to tag'
-                        : 'Message $_activeTitle... Type @ to tag someone',
+                        ? 'Message $_dmTargetEmployeeName... Type @ to tag, / for commands'
+                        : 'Message $_activeTitle... Type @ to tag, / for commands',
                     hintStyle: TextStyle(
                       fontSize: 13,
                       color: isDark ? Colors.white38 : Colors.grey.shade400,
