@@ -2336,10 +2336,7 @@ class _EnterpriseSlackWorkspaceScreenState
             mainAxisAlignment: MainAxisAlignment.end,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.of(context).size.width * 0.65,
-                ),
+              Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -2416,10 +2413,7 @@ class _EnterpriseSlackWorkspaceScreenState
               child: const Icon(LucideIcons.kanbanSquare, size: 16, color: Color(0xFF0284C7)),
             ),
             const SizedBox(width: 12),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.65,
-              ),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2502,10 +2496,7 @@ class _EnterpriseSlackWorkspaceScreenState
           ],
 
           // Message bubble column with maximum width constraint
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.58,
-            ),
+          Flexible(
             child: Column(
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
@@ -2775,8 +2766,10 @@ class _EnterpriseSlackWorkspaceScreenState
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, height: 1.35),
           ),
           const SizedBox(height: 10),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton.icon(
                 onPressed: () {
@@ -2805,7 +2798,6 @@ class _EnterpriseSlackWorkspaceScreenState
                   visualDensity: VisualDensity.compact,
                 ),
               ),
-              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () {
                   _openQuickTaskProgressDialog(
