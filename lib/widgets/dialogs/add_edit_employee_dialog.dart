@@ -26,6 +26,24 @@ const List<String> _employeeStatuses = [
   'Inactive',
 ];
 
+const List<String> _standardDesignations = [
+  'Department Head',
+  'Team Lead',
+  'Project Manager',
+  'Senior Software Engineer',
+  'Software Engineer',
+  'Full Stack Developer',
+  'Frontend Developer',
+  'Backend Developer',
+  'QA Automation Engineer',
+  'UI/UX Designer',
+  'Product Designer',
+  'HR Executive',
+  'Sales Executive',
+  'Operations Specialist',
+  'Staff / Associate',
+];
+
 /// Opens the canonical Add / Edit Employee dialog.
 /// Preserves the real PostgreSQL backend provisioning flow via [employeeServiceProvider]
 /// and refreshes [employeesProvider].
@@ -84,10 +102,11 @@ class _AddEditEmployeeDialogContentState
       text: e != null ? FormValidators.stripCountryCode91(e.phone) : '',
     );
     _empIdC = TextEditingController(text: e?.employeeId ?? '');
+    final initialDesig = (e != null && e.designation.isNotEmpty)
+        ? e.designation
+        : ((e != null && e.role.isNotEmpty) ? e.role : 'Software Engineer');
     _designationC = TextEditingController(
-      text: (e?.designation != null && e!.designation.isNotEmpty)
-          ? e.designation
-          : (e?.role ?? ''),
+      text: _standardDesignations.contains(initialDesig) ? initialDesig : _standardDesignations.first,
     );
     _passwordC = TextEditingController();
     _salaryC = TextEditingController(
@@ -552,15 +571,35 @@ class _AddEditEmployeeDialogContentState
                       ),
                     const SizedBox(width: 14),
                     Expanded(
-                      child: _buildFormField(
-                        label: 'Designation / Role *',
-                        controller: _designationC,
-                        icon: LucideIcons.briefcase,
-                        isDark: isDark,
-                        hintText: 'e.g. Software Engineer',
-                        inputFormatters:
-                            FormValidators.designationInputFormatters,
-                        validator: FormValidators.validateDesignation,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Designation / Role *',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: labelColor,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          CustomOverlayDropdown<String>(
+                            label: '',
+                            hint: 'Select Designation',
+                            value: _standardDesignations.contains(_designationC.text)
+                                ? _designationC.text
+                                : _standardDesignations.first,
+                            items: _standardDesignations,
+                            itemLabel: (d) => d,
+                            prefixIcon: LucideIcons.briefcase,
+                            isDark: isDark,
+                            height: 44,
+                            borderRadius: BorderRadius.circular(10),
+                            onChanged: (v) {
+                              setState(() => _designationC.text = v);
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ],

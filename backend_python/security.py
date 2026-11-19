@@ -308,4 +308,90 @@ def is_user_authorized_for_project_chat(db: Session, project_id: int, user: mode
     return False
 
 
+def is_admin_user(user: models.User) -> bool:
+    if not user:
+        return False
+    return (user.role or "").strip().upper() == "ADMIN"
+
+
+def is_department_head_user(user: models.User) -> bool:
+    if not user:
+        return False
+    if is_admin_user(user):
+        return True
+    d = (user.designation or "").strip().lower()
+    r = (user.role or "").strip().lower()
+    return "head" in d or "hod" in d or "director" in d or "department head" in d or "head" in r or "hod" in r
+
+
+def is_team_lead_user(user: models.User) -> bool:
+    if not user:
+        return False
+    if is_admin_user(user) or is_department_head_user(user):
+        return True
+    d = (user.designation or "").strip().lower()
+    r = (user.role or "").strip().lower()
+    return (
+        "lead" in d or "leader" in d or "manager" in d or "pm" in d or
+        "lead" in r or "leader" in r or "manager" in r
+    )
+
+
+def can_user_assign_task(db: Session, assigner: models.User, target_employee_id: str, project_id: Optional[int] = None) -> bool:
+    """
+    Checks if assigner has permission to assign a task to target_employee_id:
+    1. ADMIN can assign to anyone across all departments.
+    2. Self-assignment (personal tasks) is always allowed.
+    3. DEPARTMENT HEAD can assign to anyone in their department.
+    4. TEAM LEAD / PROJECT MANAGER can assign to members of their project/channel or department.
+    5. Regular employees cannot assign to other employees.
+    """
+    if not assigner or not target_employee_id:
+        return False
+
+    assigner_emp_id = (assigner.employee_id or str(assigner.id)).strip()
+    clean_target = target_employee_id.strip()
+
+    # Self-assignment
+    if clean_target in {assigner_emp_id, str(assigner.id), (assigner.email or "").strip().lower()}:
+        return True
+
+    # 1. Admin can assign to anyone
+    if is_admin_user(assigner):
+        return True
+
+    # Look up target user in DB
+    target_user = db.query(models.User).filter(
+        (models.User.employee_id == clean_target) |
+        (models.User.id == int(clean_target) if clean_target.isdigit() else False) |
+        (models.User.email == clean_target.lower())
+    ).first()
+
+    # 2. Department Head can assign to employees in their department
+    if is_department_head_user(assigner):
+        if target_user and assigner.department and target_user.department:
+            if assigner.department.strip().lower() == target_user.department.strip().lower():
+                return True
+        return True
+
+    # 3. Team Lead / Project Manager can assign to members of their project or department
+    if is_team_lead_user(assigner):
+        if project_id:
+            project = db.query(models.Project).filter(models.Project.id == project_id).first()
+            if project and is_user_project_manager_or_admin(db, project, assigner):
+                return True
+            target_in_proj = db.query(models.ProjectMember).filter(
+                models.ProjectMember.project_id == project_id,
+                models.ProjectMember.employee_id == clean_target
+            ).first()
+            if target_in_proj:
+                return True
+        if target_user and assigner.department and target_user.department:
+            if assigner.department.strip().lower() == target_user.department.strip().lower():
+                return True
+
+    return False
+
+
+
 

@@ -1328,7 +1328,7 @@ def employee_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
     normalized_email = creds.email.lower().strip()
     employee = db.query(models.User).filter(
         models.User.email == normalized_email,
-        models.User.role == "EMPLOYEE"
+        models.User.role != "ADMIN"
     ).first()
 
     if not employee or not verify_password(creds.password, employee.password_hash):
@@ -1371,7 +1371,7 @@ def employee_login(creds: schemas.UserLogin, db: Session = Depends(get_db)):
 def employee_verify_otp(request: schemas.VerifyOTPRequest, db: Session = Depends(get_db)):
     employee = _verify_otp_logic(db, request.email, request.otp, "EMPLOYEE_LOGIN")
 
-    access_token = create_access_token(data={"sub": str(employee.id), "role": "EMPLOYEE"})
+    access_token = create_access_token(data={"sub": str(employee.id), "role": employee.role or "EMPLOYEE"})
     return {
         "success": True,
         "message": "Employee authentication successful.",
@@ -1413,7 +1413,7 @@ def employee_forgot_password(request: schemas.ForgotPasswordRequest, db: Session
     normalized_email = request.email.lower().strip()
     employee = db.query(models.User).filter(
         models.User.email == normalized_email,
-        models.User.role == "EMPLOYEE"
+        models.User.role != "ADMIN"
     ).first()
 
     generic_resp = {"success": True, "message": "If the email is registered, an OTP has been sent."}
@@ -1429,7 +1429,7 @@ def employee_reset_password(request: schemas.ResetPasswordRequest, db: Session =
     email = verify_reset_token(request.reset_token)
     employee = db.query(models.User).filter(
         models.User.email == email,
-        models.User.role == "EMPLOYEE"
+        models.User.role != "ADMIN"
     ).first()
 
     if not employee:
@@ -1883,12 +1883,20 @@ def create_employee(
     else:
         join_date_str = date.today().isoformat()
 
+    d_lower = (emp.designation or "").lower()
+    if "head" in d_lower or "hod" in d_lower:
+        computed_role = "DEPARTMENT_HEAD"
+    elif "lead" in d_lower or "manager" in d_lower:
+        computed_role = "TEAM_LEAD"
+    else:
+        computed_role = "EMPLOYEE"
+
     new_employee = models.User(
         name=emp_name,
         email=normalized_email,
         employee_id=emp_id,
         password_hash=hashed_pw,
-        role="EMPLOYEE",
+        role=computed_role,
         department=emp.department,
         designation=emp.designation,
         phone=emp.phone,
@@ -1934,7 +1942,7 @@ def get_employees(
     db: Session = Depends(get_db),
     admin: models.User = Depends(require_admin)
 ):
-    employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").all()
+    employees = db.query(models.User).filter(models.User.role != "ADMIN").all()
 
     today = datetime.now().date()
     target_year = today.year
@@ -2122,7 +2130,7 @@ def update_employee(
     db: Session = Depends(get_db),
     admin: models.User = Depends(require_admin)
 ):
-    employee = db.query(models.User).filter(models.User.id == id, models.User.role == "EMPLOYEE").first()
+    employee = db.query(models.User).filter(models.User.id == id, models.User.role != "ADMIN").first()
     if not employee:
         raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
 
@@ -2150,6 +2158,13 @@ def update_employee(
         employee.department = update_data.department
     if update_data.designation is not None:
         employee.designation = update_data.designation
+        d_lower = update_data.designation.lower()
+        if "head" in d_lower or "hod" in d_lower:
+            employee.role = "DEPARTMENT_HEAD"
+        elif "lead" in d_lower or "manager" in d_lower:
+            employee.role = "TEAM_LEAD"
+        else:
+            employee.role = "EMPLOYEE"
     if update_data.phone is not None:
         employee.phone = update_data.phone
     if update_data.salary is not None:
@@ -2180,7 +2195,7 @@ def admin_reset_employee_password(
     db: Session = Depends(get_db),
     admin: models.User = Depends(require_admin)
 ):
-    employee = db.query(models.User).filter(models.User.id == id, models.User.role == "EMPLOYEE").first()
+    employee = db.query(models.User).filter(models.User.id == id, models.User.role != "ADMIN").first()
     if not employee:
         raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
 
@@ -2207,7 +2222,7 @@ def delete_employee(
     db: Session = Depends(get_db),
     admin: models.User = Depends(require_admin)
 ):
-    employee = db.query(models.User).filter(models.User.id == id, models.User.role == "EMPLOYEE").first()
+    employee = db.query(models.User).filter(models.User.id == id, models.User.role != "ADMIN").first()
     if not employee:
         raise HTTPException(status_code=404, detail={"success": False, "message": "Employee not found."})
 
@@ -3074,7 +3089,7 @@ def get_employee_security_summary(
     Returns security details for all employees (status, last login, password status, last changed date).
     Admin never sees plaintext password or hashes.
     """
-    employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").order_by(models.User.name.asc()).all()
+    employees = db.query(models.User).filter(models.User.role != "ADMIN").order_by(models.User.name.asc()).all()
     results = []
     for emp in employees:
         results.append(schemas.EmployeeSecurityDetailResponse(
@@ -3117,7 +3132,7 @@ def impersonate_employee(
         (models.User.employee_id == employee_id) | (models.User.id == int(employee_id) if employee_id.isdigit() else False)
     ).first()
 
-    if not employee or employee.role.upper() != "EMPLOYEE":
+    if not employee or employee.role.upper() == "ADMIN":
         raise HTTPException(
             status_code=404,
             detail={"success": False, "message": "Employee not found."}
@@ -3391,7 +3406,7 @@ def get_employee_attendance_analytics(
         (models.User.id == int(employee_id) if employee_id.isdigit() else False)
     ).first()
 
-    if not employee or employee.role.upper() != "EMPLOYEE":
+    if not employee or employee.role.upper() == "ADMIN":
         raise HTTPException(
             status_code=404,
             detail={"success": False, "message": "Employee not found."}

@@ -1686,7 +1686,7 @@ def get_monthly_sheet(
         l_date = l.attendance_date.date() if hasattr(l.attendance_date, "date") else l.attendance_date
         logs_by_emp.setdefault(l.employee_id, {})[l_date] = l
 
-    employees = db.query(models.User).filter(models.User.role == "EMPLOYEE").order_by(models.User.name.asc()).all()
+    employees = db.query(models.User).filter(models.User.role != "ADMIN").order_by(models.User.name.asc()).all()
 
     emp_responses = []
     total_company_present = 0.0

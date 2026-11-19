@@ -7,6 +7,8 @@ import '../../../models/today_task_model.dart';
 import '../../../providers/today_tasks_provider.dart';
 import '../../../providers/employees_provider.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../providers/profile_provider.dart';
+import '../../../providers/projects_provider.dart';
 import '../../../providers/impersonation_provider.dart';
 import '../../../repositories/task_repository.dart';
 import '../../../theme/app_colors.dart';
@@ -169,8 +171,13 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
       final effectiveEmployeeName = isImpersonating
           ? (impersonation.impersonatedEmployeeName ?? '')
           : (currentUser?.name ?? '');
-      final isEmployee = widget.isEmployeeMode || isImpersonating || (currentUser?.role ?? '').toUpperCase() != 'ADMIN';
-      final isAdmin = !isEmployee;
+      final profile = ref.read(profileProvider);
+      final userRole = (currentUser?.role ?? '').toUpperCase();
+      final userDesig = (currentUser?.designation ?? profile.position).toLowerCase();
+      final isAdmin = (userRole == 'ADMIN' || userRole == 'SUPER_ADMIN') && !widget.isEmployeeMode && !isImpersonating;
+      final isDeptHead = userRole == 'DEPARTMENT_HEAD' || userDesig.contains('department head') || userDesig.contains('head of');
+      final isTeamLead = userRole == 'TEAM_LEAD' || userDesig.contains('team lead') || userDesig.contains('project manager');
+      final canAssignToOthers = isAdmin || isDeptHead || isTeamLead;
 
       // Build combined due datetime
       DateTime? dueDatetime;
@@ -205,17 +212,21 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
       final String? resolvedAssignedTo;
       final String resolvedAssignedName;
 
-      if (!isAdmin) {
-        // Employee creates/updates only personal tasks for self
+      if (!canAssignToOthers) {
+        // Regular employee creates/updates only personal tasks for self
         resolvedTaskType = 'Personal';
         resolvedAssignedTo = effectiveEmployeeId.isNotEmpty ? effectiveEmployeeId : null;
         resolvedAssignedName = effectiveEmployeeName;
       } else {
-        // Admin: check if delegated to employee or personal
-        if (_assignedEmployeeId.isNotEmpty) {
+        // Admin, Department Head, or Team Lead: check if delegated to employee or personal
+        if (_assignedEmployeeId.isNotEmpty && _assignedEmployeeId != effectiveEmployeeId) {
           resolvedTaskType = 'Employee';
           resolvedAssignedTo = _assignedEmployeeId;
           resolvedAssignedName = _assignedEmployeeName;
+        } else if (_assignedEmployeeId == effectiveEmployeeId) {
+          resolvedTaskType = 'Personal';
+          resolvedAssignedTo = effectiveEmployeeId;
+          resolvedAssignedName = effectiveEmployeeName;
         } else {
           resolvedTaskType = 'Personal';
           resolvedAssignedTo = null;
@@ -228,22 +239,22 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
 
       TodayTask? savedTask;
       if (_isEditing) {
-        final bool isAssigningToEmployee = isAdmin && resolvedAssignedTo != null && resolvedAssignedTo.isNotEmpty;
+        final bool isAssigningToEmployee = canAssignToOthers && resolvedAssignedTo != null && resolvedAssignedTo.isNotEmpty && resolvedAssignedTo != effectiveEmployeeId;
         final updated = widget.editTask!.copyWith(
           title: _titleCtrl.text.trim(),
           description: _descCtrl.text.trim(),
           status: _status,
-          taskType: isAdmin ? resolvedTaskType : widget.editTask!.taskType,
+          taskType: canAssignToOthers ? resolvedTaskType : widget.editTask!.taskType,
           category: widget.editTask!.category,
-          assignedTo: isAdmin ? resolvedAssignedTo : widget.editTask!.assignedTo,
-          clearAssignedTo: isAdmin && (resolvedAssignedTo == null || resolvedAssignedTo.isEmpty),
+          assignedTo: canAssignToOthers ? resolvedAssignedTo : widget.editTask!.assignedTo,
+          clearAssignedTo: canAssignToOthers && (resolvedAssignedTo == null || resolvedAssignedTo.isEmpty),
           assignedEmployeeName:
-              isAdmin ? resolvedAssignedName : widget.editTask!.assignedEmployeeName,
-          clearAssignedEmployeeName: isAdmin && resolvedAssignedName.isEmpty,
-          assignedAt: isAdmin
+              canAssignToOthers ? resolvedAssignedName : widget.editTask!.assignedEmployeeName,
+          clearAssignedEmployeeName: canAssignToOthers && resolvedAssignedName.isEmpty,
+          assignedAt: canAssignToOthers
               ? (isAssigningToEmployee ? (widget.editTask!.assignedAt ?? now) : null)
               : widget.editTask!.assignedAt,
-          clearAssignedAt: isAdmin && !isAssigningToEmployee,
+          clearAssignedAt: canAssignToOthers && !isAssigningToEmployee,
           taskDate: _workDate,
           dueDate: dueDatetime,
           clearDueDate: dueDatetime == null,
@@ -254,6 +265,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
         await notifier.updateTask(updated);
         savedTask = updated;
       } else {
+        final bool isAssigningToEmployee = canAssignToOthers && resolvedAssignedTo != null && resolvedAssignedTo.isNotEmpty && resolvedAssignedTo != effectiveEmployeeId;
         final newTask = TodayTask(
           id: 0,
           title: _titleCtrl.text.trim(),
@@ -265,6 +277,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
           projectId: widget.preselectedProjectId,
           assignedTo: resolvedAssignedTo,
           assignedEmployeeName: resolvedAssignedName,
+          assignedAt: isAssigningToEmployee ? now : null,
           createdBy: effectiveEmployeeId.isNotEmpty ? effectiveEmployeeId : null,
           taskDate: _workDate,
           dueDate: dueDatetime,
@@ -338,9 +351,14 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final impersonation = ref.watch(impersonationProvider);
     final currentUser = ref.watch(currentUserProvider).value;
+    final profile = ref.watch(profileProvider);
     final isImpersonating = impersonation.isImpersonating;
-    final isEmployee = widget.isEmployeeMode || isImpersonating || (currentUser?.role ?? '').toUpperCase() != 'ADMIN';
-    final isAdmin = !isEmployee;
+    final userRole = (currentUser?.role ?? '').toUpperCase();
+    final userDesig = (currentUser?.designation ?? profile.position).toLowerCase();
+    final isAdmin = (userRole == 'ADMIN' || userRole == 'SUPER_ADMIN') && !widget.isEmployeeMode && !isImpersonating;
+    final isDeptHead = userRole == 'DEPARTMENT_HEAD' || userDesig.contains('department head') || userDesig.contains('head of');
+    final isTeamLead = userRole == 'TEAM_LEAD' || userDesig.contains('team lead') || userDesig.contains('project manager');
+    final canAssignToOthers = isAdmin || isDeptHead || isTeamLead;
 
     return Dialog(
       backgroundColor: isDark ? AppColors.cardDark : AppColors.cardLight,
@@ -386,8 +404,8 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // ── 1. Admin-Only Assign To ──────────────────────────
-                        if (isAdmin) ...[
+                        // ── 1. Role-Aware Assign To ──────────────────────────
+                        if (canAssignToOthers) ...[
                           _sectionLabel('ASSIGN TO', isDark),
                           _buildAssignToSelector(isDark),
                           const SizedBox(height: 16),
@@ -598,6 +616,42 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
             e.role.toLowerCase() != 'admin')
         .toList();
 
+    final currentUser = ref.watch(currentUserProvider).value;
+    final profile = ref.watch(profileProvider);
+    final userRole = (currentUser?.role ?? '').toUpperCase();
+    final userDesig = (currentUser?.designation ?? profile.position).toLowerCase();
+    final isAdmin = (userRole == 'ADMIN' || userRole == 'SUPER_ADMIN') && !widget.isEmployeeMode;
+    final isDeptHead = userRole == 'DEPARTMENT_HEAD' || userDesig.contains('department head') || userDesig.contains('head of');
+    final isTeamLead = userRole == 'TEAM_LEAD' || userDesig.contains('team lead') || userDesig.contains('project manager');
+
+    List<EmployeeModel> assignableEmployees = activeEmployees;
+    if (isAdmin) {
+      assignableEmployees = activeEmployees;
+    } else if (isDeptHead) {
+      final myDept = (currentUser?.department ?? profile.department).trim().toLowerCase();
+      if (myDept.isNotEmpty) {
+        final deptEmps = activeEmployees.where((e) => e.department.trim().toLowerCase() == myDept).toList();
+        if (deptEmps.isNotEmpty) {
+          assignableEmployees = deptEmps;
+        }
+      }
+    } else if (isTeamLead) {
+      if (widget.preselectedProjectId != null) {
+        final projects = ref.watch(projectsProvider);
+        final proj = projects.where((p) => p.id == widget.preselectedProjectId.toString()).firstOrNull;
+        if (proj != null && proj.members.isNotEmpty) {
+          final memberIds = proj.members.map((m) => m.employeeId.trim().toLowerCase()).toSet();
+          final projEmps = activeEmployees.where((e) =>
+            memberIds.contains(e.id.trim().toLowerCase()) ||
+            memberIds.contains(e.employeeId.trim().toLowerCase())
+          ).toList();
+          if (projEmps.isNotEmpty) {
+            assignableEmployees = projEmps;
+          }
+        }
+      }
+    }
+
     final selectedDayTasks = ref.watch(todayTasksProvider);
     final activeDateKey = DateFormat('yyyy-MM-dd')
         .format(ref.watch(todayTasksSelectedDateProvider));
@@ -644,9 +698,9 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
             _assignedEmployeeId = '';
             _assignedEmployeeName = '';
           } else {
-            final emp = activeEmployees.firstWhere(
+            final emp = assignableEmployees.firstWhere(
               (e) => e.id == val || e.employeeId == val,
-              orElse: () => activeEmployees.first,
+              orElse: () => assignableEmployees.first,
             );
             _assignedEmployeeId =
                 emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
@@ -682,8 +736,8 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                   : null,
             ),
           ),
-          if (activeEmployees.isNotEmpty) const PopupMenuDivider(),
-          ...activeEmployees.map((emp) {
+          if (assignableEmployees.isNotEmpty) const PopupMenuDivider(),
+          ...assignableEmployees.map((emp) {
             final isThisOne = isAssigned &&
                 (_assignedEmployeeId == emp.id ||
                     _assignedEmployeeId == emp.employeeId);

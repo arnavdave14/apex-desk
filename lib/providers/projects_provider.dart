@@ -41,6 +41,12 @@ final employeeProjectsProvider = Provider<List<ProjectModel>>((ref) {
     return projects;
   }
 
+  // Non-admin employees who are directly logged in (not impersonating)
+  // receive their exact authorized projects list directly from the backend /core/projects RBAC filter.
+  if (!impersonation.isImpersonating && currentUser != null && (currentUser.role.toUpperCase() != 'ADMIN')) {
+    return projects;
+  }
+
   final empName = impersonation.isImpersonating
       ? (impersonation.impersonatedEmployeeName?.trim() ?? '')
       : ((currentUser?.name.isNotEmpty == true)

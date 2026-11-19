@@ -1230,13 +1230,15 @@ class _EnterpriseSlackWorkspaceScreenState
                             if (created != null) {
                               // Add all selected members
                               for (final empId in selectedEmployeeIds) {
-                                final emp = employees.firstWhere((e) => e.id == empId);
-                                await service.addProjectMember(
-                                  created.id,
-                                  emp.employeeId.isNotEmpty ? emp.employeeId : emp.id,
-                                  emp.name,
-                                  role: 'Member',
-                                );
+                                final emp = employees.where((e) => e.id == empId).firstOrNull;
+                                if (emp != null) {
+                                  await service.addProjectMember(
+                                    created.id,
+                                    emp.employeeId.isNotEmpty ? emp.employeeId : emp.id,
+                                    emp.name,
+                                    role: 'Member',
+                                  );
+                                }
                               }
 
                               // Refresh projects in Riverpod
@@ -1323,6 +1325,19 @@ class _EnterpriseSlackWorkspaceScreenState
     final currentUserName = (currentUser?.name != null && currentUser!.name.isNotEmpty)
         ? currentUser.name
         : profile.name;
+
+    final userRole = (currentUser?.role ?? '').toUpperCase();
+    final userDesig = ((currentUser?.designation != null && currentUser!.designation!.isNotEmpty)
+        ? currentUser.designation!
+        : profile.position).toLowerCase();
+    final isTeamLeadOrHOD = widget.isAdmin ||
+        userRole == 'ADMIN' ||
+        userRole == 'DEPARTMENT_HEAD' ||
+        userRole == 'TEAM_LEAD' ||
+        userDesig.contains('head') ||
+        userDesig.contains('lead') ||
+        userDesig.contains('manager') ||
+        userDesig.contains('hod');
 
     // Filter projects into channels and direct messages
     final channelProjects = allProjects.where((p) => !p.isDirectMessage).toList();
@@ -1505,11 +1520,11 @@ class _EnterpriseSlackWorkspaceScreenState
                             title: 'CHANNELS',
                             count: channelProjects.length,
                             isDark: isDark,
-                            onAdd: widget.isAdmin
+                            onAdd: isTeamLeadOrHOD
                                 ? () => _showCreateGroupDialog(context, isDark)
                                 : null,
                           ),
-                          if (widget.isAdmin)
+                          if (isTeamLeadOrHOD)
                             Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: InkWell(
@@ -1587,30 +1602,64 @@ class _EnterpriseSlackWorkspaceScreenState
                               emp.name.toLowerCase().contains(_searchFilterText) ||
                               emp.designation.toLowerCase().contains(_searchFilterText))
                           .map((emp) {
-                        // Find or match DM project for this employee
-                        final dmProj = dmProjects.firstWhere(
-                          (p) => p.projectName.contains(emp.name),
-                          orElse: () => channelProjects.isNotEmpty ? channelProjects.first : allProjects.first,
-                        );
-                        final isSelected = _activeProjectId == dmProj.numericId && _dmTargetEmployeeName == emp.name;
+                        // Find or match DM project for this employee safely
+                        final dmProj = dmProjects.where(
+                          (p) => p.projectName.toLowerCase().contains(emp.name.toLowerCase()),
+                        ).firstOrNull;
+                        final isSelected = _isDm && _dmTargetEmployeeName == emp.name;
 
                         return _buildDmItem(
-                          projectId: dmProj.numericId,
+                          projectId: dmProj?.numericId ?? 0,
                           name: emp.name,
                           role: emp.designation.isNotEmpty ? emp.designation : emp.role,
                           isSelected: isSelected,
                           isDark: isDark,
-                          onTap: () {
-                            setState(() {
-                              _activeProjectId = dmProj.numericId;
-                              _activeTitle = '@ ${emp.name}';
-                              _activeSubtitle = emp.designation.isNotEmpty
-                                  ? '${emp.designation} • Direct Message'
-                                  : 'Direct Message';
-                              _isDm = true;
-                              _dmTargetEmployeeName = emp.name;
-                              _dmTargetEmployeeId = emp.id;
-                            });
+                          onTap: () async {
+                            ProjectModel? targetDm = dmProj;
+                            if (targetDm == null) {
+                              final service = ProjectService();
+                              final created = await service.createProject(ProjectModel(
+                                id: '0',
+                                projectName: 'DM: $currentUserName & ${emp.name}',
+                                clientName: 'Internal Team',
+                                companyName: 'ApexDesk Workspace',
+                                manager: currentUserName,
+                                budget: 0.0,
+                                startDate: DateTime.now(),
+                                deadline: DateTime.now().add(const Duration(days: 365)),
+                                status: 'Running',
+                                priority: 'Low',
+                                description: 'Direct message between $currentUserName and ${emp.name}',
+                                progress: 0.0,
+                                projectType: 'DM',
+                                teamMembers: [currentUserName, emp.name],
+                                memberCount: 2,
+                                totalTasks: 0,
+                                completedTasks: 0,
+                                createdAt: DateTime.now(),
+                              ));
+                              if (created != null) {
+                                targetDm = created;
+                                if (currentEmpId.isNotEmpty) {
+                                  await service.addProjectMember(created.id, currentEmpId, currentUserName, role: 'Member');
+                                }
+                                await service.addProjectMember(created.id, emp.employeeId.isNotEmpty ? emp.employeeId : emp.id, emp.name, role: 'Member');
+                                ref.read(projectsProvider.notifier).load();
+                              }
+                            }
+
+                            if (mounted && targetDm != null) {
+                              setState(() {
+                                _activeProjectId = targetDm!.numericId;
+                                _activeTitle = '@ ${emp.name}';
+                                _activeSubtitle = emp.designation.isNotEmpty
+                                    ? '${emp.designation} • Direct Message'
+                                    : 'Direct Message';
+                                _isDm = true;
+                                _dmTargetEmployeeName = emp.name;
+                                _dmTargetEmployeeId = emp.id;
+                              });
+                            }
                           },
                         );
                       }),
@@ -1635,13 +1684,32 @@ class _EnterpriseSlackWorkspaceScreenState
                   subtitle: _activeSubtitle,
                   isDm: _isDm,
                   chatState: chatState,
+                  isTeamLeadOrHOD: isTeamLeadOrHOD,
                 ),
 
                 // Main Chat Stream
                 Expanded(
                   child: Stack(
                     children: [
-                      if (chatState == null || chatState.isLoading)
+                      if (_activeProjectId == null)
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.messageSquare, size: 48, color: isDark ? Colors.white30 : Colors.grey.shade400),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Select a channel or direct message to start chatting',
+                                style: TextStyle(
+                                  color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (chatState == null || chatState.isLoading)
                         const Center(child: CircularProgressIndicator())
                       else if (chatState.messages.isEmpty)
                         _buildEmptyConversationView(isDark)
@@ -1652,7 +1720,8 @@ class _EnterpriseSlackWorkspaceScreenState
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                           itemCount: chatState.messages.length,
                           itemBuilder: (ctx, idx) {
-                            final msg = chatState.messages[idx];
+                            // With reverse: true, idx 0 is at the bottom (newest message)
+                            final msg = chatState.messages[chatState.messages.length - 1 - idx];
                             return _buildSlackMessageRow(
                               context,
                               msg: msg,
@@ -2082,6 +2151,7 @@ class _EnterpriseSlackWorkspaceScreenState
     required String subtitle,
     required bool isDm,
     required ProjectChatState? chatState,
+    required bool isTeamLeadOrHOD,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -2163,7 +2233,7 @@ class _EnterpriseSlackWorkspaceScreenState
               );
             },
           ),
-          if (widget.isAdmin) ...[
+          if (isTeamLeadOrHOD) ...[
             FilledButton.icon(
               onPressed: () => _openTaskCreationDialog(
                 context,

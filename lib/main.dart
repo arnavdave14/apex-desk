@@ -33,7 +33,7 @@ String _resolveInitialRoute(String? token) {
         if (DateTime.now().isAfter(expiry)) return '/login';
       }
       final role = (payload['role'] ?? '').toString().toUpperCase();
-      return role == 'EMPLOYEE' ? '/employee' : '/admin';
+      return (role == 'ADMIN' || role == 'SUPER_ADMIN') ? '/admin' : '/employee';
     }
   } catch (_) {}
   return '/login';

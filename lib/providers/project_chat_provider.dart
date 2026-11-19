@@ -635,6 +635,7 @@ final projectUnreadOverrideProvider =
 
 final projectUnreadCountProvider =
     FutureProvider.family.autoDispose<int, int>((ref, projectId) async {
+  if (projectId <= 0) return 0;
   final override = ref.watch(projectUnreadOverrideProvider(projectId));
   if (override != null) return override;
   final service = ref.read(projectChatServiceProvider);

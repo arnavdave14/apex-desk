@@ -15,7 +15,17 @@ import shutil
 from database import get_db
 import models
 import schemas
-from security import get_current_user, require_admin, is_user_authorized_for_project, is_user_authorized_for_project_chat, is_user_project_manager_or_admin
+from security import (
+    get_current_user,
+    require_admin,
+    is_user_authorized_for_project,
+    is_user_authorized_for_project_chat,
+    is_user_project_manager_or_admin,
+    is_admin_user,
+    is_department_head_user,
+    is_team_lead_user,
+    can_user_assign_task,
+)
 from ws_manager import project_ws_manager
 
 router = APIRouter(
@@ -187,6 +197,13 @@ def get_projects(
 
     member_count_map = {pid: int(cnt or 0) for pid, cnt in member_count_rows}
 
+    members_by_project = {}
+    member_rows = db.query(models.ProjectMember).filter(models.ProjectMember.project_id.in_(project_ids)).all()
+    for m in member_rows:
+        members_by_project.setdefault(m.project_id, []).append(
+            schemas.ProjectMemberResponse.model_validate(m).model_dump()
+        )
+
     result = []
     progress_dirty = False
     for p in projects:
@@ -202,6 +219,7 @@ def get_projects(
         p_dict["member_count"] = member_count
         p_dict["total_tasks"] = total_tasks
         p_dict["completed_tasks"] = completed_tasks
+        p_dict["members"] = members_by_project.get(p.id, [])
         # Role-based budget visibility: only Admins and the Project Manager may see the exact budget
         if not is_admin and (p.manager_id != (current_user.employee_id or "")):
             p_dict["budget"] = 0.0
@@ -258,13 +276,41 @@ def create_project(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    if (current_user.role or "").upper() != "ADMIN":
-        raise HTTPException(status_code=403, detail="Admin privilege required to create projects")
+    # Admin, Department Head, and Team Lead can create channels/groups/projects
+    is_admin = is_admin_user(current_user)
+    is_lead = is_team_lead_user(current_user)
+    is_hod = is_department_head_user(current_user)
 
-    new_project = models.Project(**project.model_dump())
+    if not (is_admin or is_lead or is_hod):
+        raise HTTPException(
+            status_code=403,
+            detail="Admin, Department Head, or Team Lead privilege required to create groups"
+        )
+
+    proj_data = project.model_dump()
+    emp_id = (current_user.employee_id or str(current_user.id)).strip()
+
+    # If created by Team Lead or Department Head and manager not set, set current user as manager
+    if not is_admin:
+        if not proj_data.get("manager_id"):
+            proj_data["manager_id"] = emp_id
+        if not proj_data.get("manager_name"):
+            proj_data["manager_name"] = current_user.name
+
+    new_project = models.Project(**proj_data)
     db.add(new_project)
     db.commit()
     db.refresh(new_project)
+
+    # Automatically add creator as a member of the new group
+    creator_member = models.ProjectMember(
+        project_id=new_project.id,
+        employee_id=emp_id,
+        employee_name=current_user.name,
+        role="Team Lead" if is_lead else ("Department Head" if is_hod else "Leader")
+    )
+    db.add(creator_member)
+    db.commit()
 
     if new_project.lead_id:
         inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == new_project.lead_id).first()
@@ -466,6 +512,24 @@ async def remove_project_member(
     if not member:
         raise HTTPException(status_code=404, detail="Member not found in project")
 
+    # RULE: Team Lead / Group Leader cannot leave or abandon the group
+    is_lead_member = (
+        (project.manager_id and project.manager_id.strip() == employee_id.strip()) or
+        (member.role and member.role.lower() in ["leader", "team lead", "manager", "head"])
+    )
+    if is_lead_member:
+        curr_emp_id = (current_user.employee_id or str(current_user.id)).strip()
+        if curr_emp_id == employee_id.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Team Leads / Group Leaders cannot leave their own group. Please contact Admin to reassign leadership."
+            )
+        if not is_admin_user(current_user):
+            raise HTTPException(
+                status_code=403,
+                detail="Only Admin can remove or reassign a Team Lead from a group."
+            )
+
     emp_name = member.employee_name or member.employee_id
     db.delete(member)
     db.commit()
@@ -502,13 +566,40 @@ def get_tasks(
 
     # 1. Identity & Scope Authorization
     if not is_admin:
-        # Regular employee: MUST only see tasks assigned to them or created by them
-        query = query.filter(
-            or_(
-                models.Task.assigned_to == emp_id,
-                models.Task.created_by == emp_id
+        if is_department_head_user(current_user):
+            dept_users = db.query(models.User.employee_id).filter(
+                models.User.department == current_user.department,
+                models.User.employee_id != None
+            ).all()
+            dept_emp_ids = [u[0] for u in dept_users if u[0]]
+            query = query.filter(
+                or_(
+                    models.Task.assigned_to.in_(dept_emp_ids),
+                    models.Task.assigned_to == emp_id,
+                    models.Task.created_by == emp_id
+                )
             )
-        )
+        elif is_team_lead_user(current_user):
+            led_projs = db.query(models.Project.id).filter(
+                (models.Project.manager_id == emp_id) |
+                (models.Project.manager_name.ilike(current_user.name or ""))
+            ).all()
+            led_proj_ids = [p[0] for p in led_projs]
+            query = query.filter(
+                or_(
+                    models.Task.project_id.in_(led_proj_ids),
+                    models.Task.assigned_to == emp_id,
+                    models.Task.created_by == emp_id
+                )
+            )
+        else:
+            # Regular employee: MUST only see tasks assigned to them or created by them
+            query = query.filter(
+                or_(
+                    models.Task.assigned_to == emp_id,
+                    models.Task.created_by == emp_id
+                )
+            )
     else:
         # Admin:
         if employee_id:
@@ -602,21 +693,30 @@ def create_task(
 
     # Authorization checks
     if not is_admin:
-        # Regular employee:
-        # 1. Cannot assign task to another employee
-        if task.assigned_to and task.assigned_to.strip() not in valid_identifiers:
-            raise HTTPException(status_code=403, detail="Employees can only create personal tasks for themselves")
-        # 2. Cannot create tasks in unauthorized projects
+        target_assignee = (task.assigned_to or "").strip()
+        if target_assignee and target_assignee not in valid_identifiers:
+            if not can_user_assign_task(db, current_user, target_assignee, task.project_id):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Permission denied: Only Department Heads, Team Leads, and Admins can assign tasks to other employees."
+                )
         if task.project_id and not is_user_authorized_for_project(db, task.project_id, current_user):
-            raise HTTPException(status_code=403, detail="Admin privilege or Project access required to create task")
+            raise HTTPException(status_code=403, detail="Project access required to create task")
 
     data = task.model_dump()
     data["created_by"] = emp_id
 
-    # If employee, force self-assignment
-    if not is_admin:
+    # If employee and no assignee given, default to self-assignment
+    if not data.get("assigned_to"):
         data["assigned_to"] = current_user.employee_id or str(current_user.id)
         data["assigned_employee_name"] = current_user.name
+    elif not data.get("assigned_employee_name"):
+        assigned_user = db.query(models.User).filter(
+            (models.User.employee_id == data["assigned_to"]) |
+            (models.User.id == int(data["assigned_to"]) if data["assigned_to"].isdigit() else False)
+        ).first()
+        if assigned_user:
+            data["assigned_employee_name"] = assigned_user.name
 
     # Only stamp assigned_at when delegated/assigned to someone other than the creator
     # (Personal tasks for employee or admin have assigned_at = NULL)
@@ -676,6 +776,15 @@ def create_project_task(
     today = datetime.now(kolkata_tz).date()
     now_dt = datetime.now(kolkata_tz)
     emp_id = current_user.employee_id or str(current_user.id)
+    is_admin = is_admin_user(current_user)
+
+    target_assignee = (task.assigned_to or "").strip()
+    if not is_admin and target_assignee and target_assignee not in {str(current_user.id), (current_user.employee_id or "").strip()}:
+        if not can_user_assign_task(db, current_user, target_assignee, id):
+            raise HTTPException(
+                status_code=403,
+                detail="Permission denied: Only Team Leads, Department Heads, and Admins can assign tasks in this project."
+            )
 
     data = task.model_dump()
     data["project_id"] = id

@@ -15,6 +15,7 @@ import '../../services/task_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/premium/toast_service.dart';
 import '../../widgets/project/task_daily_update_dialog.dart';
+import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 
 class EmployeeTasksScreen extends ConsumerStatefulWidget {
   const EmployeeTasksScreen({super.key});
@@ -914,138 +915,10 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
   }
 
   Future<void> _showCreateTaskDialog(BuildContext context, bool isDark) async {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String priority = 'Medium';
-    DateTime? dueDate;
-    bool saving = false;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Text('New Task', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Task Title *',
-                    hintText: 'e.g. Build Leave Balance UI',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: priority,
-                        decoration: const InputDecoration(
-                          labelText: 'Priority',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: const [
-                          DropdownMenuItem(value: 'Low', child: Text('Low')),
-                          DropdownMenuItem(value: 'Medium', child: Text('Medium')),
-                          DropdownMenuItem(value: 'High', child: Text('High')),
-                          DropdownMenuItem(value: 'Urgent', child: Text('Urgent')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setDlgState(() => priority = v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: ctx,
-                            initialDate: dueDate ?? DateTime.now(),
-                            firstDate: DateTime.now().subtract(const Duration(days: 7)),
-                            lastDate: DateTime.now().add(const Duration(days: 365)),
-                          );
-                          if (picked != null) setDlgState(() => dueDate = picked);
-                        },
-                        icon: const Icon(LucideIcons.calendar, size: 14),
-                        label: Text(
-                          dueDate != null ? DateFormat('dd MMM').format(dueDate!) : 'Due Date',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (titleCtrl.text.trim().isEmpty) return;
-                      setDlgState(() => saving = true);
-                      try {
-                        final currentUser = ref.read(currentUserProvider).asData?.value;
-                        final profile = ref.read(profileProvider);
-                        final empId = profile.employeeId.isNotEmpty
-                            ? profile.employeeId
-                            : (currentUser?.uid ?? '');
-                        await TaskService().createTask(
-                          TaskModel(
-                            id: '',
-                            title: titleCtrl.text.trim(),
-                            description: descCtrl.text.trim(),
-                            assignedTo: empId,
-                            assignedToName: profile.name,
-                            assignedBy: empId,
-                            status: 'Pending',
-                            priority: priority,
-                            createdAt: DateTime.now(),
-                            updatedAt: DateTime.now(),
-                            dueDate: dueDate,
-                          ),
-                        );
-                        await ref.read(projectTasksProvider.notifier).refresh();
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
-                          ToastService.success(context, 'Task created successfully', title: 'Task Added');
-                        }
-                      } catch (e) {
-                        if (ctx.mounted) {
-                          setDlgState(() => saving = false);
-                          ToastService.error(context, e.toString().replaceAll('Exception: ', ''), title: 'Failed');
-                        }
-                      }
-                    },
-              child: Text(saving ? 'Creating...' : 'Create Task'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final res = await showAddTodayTaskDialog(context);
+    if (res != null) {
+      await ref.read(projectTasksProvider.notifier).refresh();
+      _loadUpdatesFeed();
+    }
   }
 }
