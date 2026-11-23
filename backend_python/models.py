@@ -115,6 +115,7 @@ class OfficeSetting(Base):
     late_grace_minutes = Column(Integer, nullable=False, default=15)
     half_day_minimum_hours = Column(Float, nullable=False, default=4.0)
     weekly_off_days = Column(String, nullable=False, default="Sunday")
+    department_weekly_offs = Column(Text, nullable=True, default="{}")
     overtime_enabled = Column(Boolean, nullable=False, default=True)
     weekoff_overtime_enabled = Column(Boolean, nullable=False, default=True)
     timezone = Column(String, nullable=False, default="Asia/Kolkata")
@@ -723,6 +724,30 @@ class UsedEmployeeId(Base):
     normalized_id = Column(String, unique=True, index=True, nullable=False)
     employee_name = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PersonalNote(Base):
+    """Personal notes, code snippets, tasks and alarms/reminders for employees and admin."""
+    __tablename__ = "personal_notes"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(String, nullable=True, index=True)
+    title = Column(String, nullable=False, default="Untitled Note")
+    content = Column(Text, nullable=False, default="")
+    category = Column(String, default="General")  # General, Code, Rock Task, Meeting, Personal, Alarm
+    tags = Column(String, default="")
+    color_hex = Column(String, default="#6366F1")
+    is_pinned = Column(Boolean, default=False)
+    is_code = Column(Boolean, default=False)
+    code_language = Column(String, default="dart")
+    has_reminder = Column(Boolean, default=False, index=True)
+    reminder_time = Column(DateTime(timezone=True), nullable=True)
+    reminder_title = Column(String, nullable=True)
+    reminder_priority = Column(String, default="Normal")  # High, Normal, Low
+    is_reminder_dismissed = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
 
 
 

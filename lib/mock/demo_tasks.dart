@@ -115,8 +115,8 @@ class DemoTasksData {
     ProjectTask(
       id: 'pt-401',
       projectId: 'proj_004',
-      title: 'Quotation PDF Generator & Multi-Currency Formatter',
-      description: 'Format professional printable PDF proposals with tax breakup in INR and USD.',
+      title: 'Quotation PDF Generator & Indian Currency Formatter',
+      description: 'Format professional printable PDF proposals with tax breakup in INR (₹).',
       assignedTo: 'Rahul Sharma',
       status: 'Completed',
       priority: 'Medium',

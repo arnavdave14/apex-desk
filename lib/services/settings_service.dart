@@ -107,6 +107,18 @@ class SettingsService {
           merged['weeklyOff'] = weeklyOffRaw;
         }
 
+        final deptWeeklyOffRaw = data['department_weekly_offs'];
+        if (deptWeeklyOffRaw is String && deptWeeklyOffRaw.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(deptWeeklyOffRaw);
+            if (decoded is Map) {
+              merged['departmentWeeklyOff'] = decoded.map<String, List<String>>(
+                (k, v) => MapEntry(k.toString(), (v.toString()).split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()),
+              );
+            }
+          } catch (_) {}
+        }
+
         merged['overtimeEnabled'] = data['overtime_enabled'] ?? true;
         merged['weekoffOvertimeEnabled'] = data['weekoff_overtime_enabled'] ?? true;
 
@@ -207,6 +219,12 @@ class SettingsService {
             'late_grace_minutes': updatedSettings['gracePeriodMins'] ?? 15,
             'half_day_minimum_hours': updatedSettings['halfDayThresholdHours'] ?? 4.0,
             'weekly_off_days': weeklyOffStr,
+            if (updatedSettings['departmentWeeklyOff'] != null)
+              'department_weekly_offs': jsonEncode(
+                (updatedSettings['departmentWeeklyOff'] as Map<String, dynamic>).map(
+                  (k, v) => MapEntry(k, v is List ? v.join(',') : v.toString()),
+                ),
+              ),
             'overtime_enabled': updatedSettings['overtimeEnabled'] ?? true,
             'weekoff_overtime_enabled': updatedSettings['weekoffOvertimeEnabled'] ?? true,
             'company_name': updatedSettings['companyName'],

@@ -166,26 +166,63 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
 
         return Container(
           width: double.infinity,
-          padding: EdgeInsets.all(isDesktop ? 24.0 : 18.0),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.cardDark : AppColors.cardLight,
-            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [
+                      const Color(0xFF1E293B),
+                      const Color(0xFF161F30),
+                    ]
+                  : [
+                      Colors.white,
+                      const Color(0xFFF8FAFC),
+                    ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.05),
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : const Color(0xFFE2E8F0),
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
+                color: (isDark ? Colors.black : const Color(0xFF6366F1))
+                    .withValues(alpha: isDark ? 0.35 : 0.06),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 3.5,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(0xFF6366F1),
+                          Color(0xFF8B5CF6),
+                          Color(0xFFEC4899),
+                          Color(0xFF38BDF8),
+                          Color(0xFF10B981),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.all(isDesktop ? 26.0 : 18.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
               // â”€â”€ 1. Admin Greeting Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
               _buildGreetingHeader(
                 context,
@@ -224,23 +261,58 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
               _buildReportAccordion(context,
                   isDark: isDark, isDesktop: isDesktop),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
 
-              // â”€â”€ 4. Subtle Divider â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-              Container(
-                height: 1,
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : Colors.black.withValues(alpha: 0.06),
+              // Executive Pulse Header Strip
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 1,
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.07)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.sparkles, size: 12, color: Color(0xFF6366F1)),
+                        const SizedBox(width: 6),
+                        Text(
+                          'EXECUTIVE PULSE & KEY METRICS',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                            color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      height: 1,
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.07)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                ],
               ),
 
               const SizedBox(height: 20),
 
-              // â”€â”€ 5. Four Overview Cards â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
               _buildCardsRow(context, isDark: isDark, isDesktop: isDesktop),
             ],
           ),
-        );
+        ),
+      ],
+    ),
+  ),
+);
       },
     );
   }
@@ -267,78 +339,166 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: isDesktop ? 22 : 18,
+              fontSize: isDesktop ? 26 : 20,
               fontWeight: FontWeight.w800,
-              color: isDark ? Colors.white : const Color(0xFF1E293B),
-              letterSpacing: -0.4,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+              letterSpacing: -0.6,
             ),
           ),
         ),
         const SizedBox(width: 8),
         Text(
           _greetingEmoji(),
-          style: TextStyle(fontSize: isDesktop ? 20 : 18),
+          style: TextStyle(fontSize: isDesktop ? 24 : 20),
         ),
       ],
     );
 
-    final subtitleStr = userId.isNotEmpty
-        ? '$userRole \u2022 $userDept \u2022 ID: $userId'
-        : '$userRole \u2022 $userDept';
-
-    final subtitle = Text(
-      subtitleStr,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color:
-            isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-      ),
-    );
-
-    final adminPill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.3),
+    final subtitle = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          userRole,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+          ),
         ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              shape: BoxShape.circle,
+        const SizedBox(width: 6),
+        Text(
+          '•',
+          style: TextStyle(
+            color: isDark ? Colors.white38 : Colors.black26,
+            fontSize: 12,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          userDept,
+          style: TextStyle(
+            fontSize: 13,
+            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+          decoration: BoxDecoration(
+            color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.16 : 0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.4 : 0.25),
             ),
           ),
-          const SizedBox(width: 6),
-          const Text(
-            'Admin',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primary,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF10B981),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
+              const Text(
+                'Live Workspace',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF10B981),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
-    final dateText = Text(
-      formattedDate,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color:
-            isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-      ),
+    final headerRightSide = Column(
+      crossAxisAlignment: isDesktop ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
+                  : [const Color(0xFFF8FAFC), const Color(0xFFEEF2FF)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : const Color(0xFFE2E8F0),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.calendarDays, size: 14, color: Color(0xFF6366F1)),
+              const SizedBox(width: 8),
+              Text(
+                formattedDate,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: isDark ? Colors.white : const Color(0xFF1E293B),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '⚡ ${widget.totalTasks} Rocks Active',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF6366F1),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '🔥 ${widget.hotLeadsCount} Hot Leads',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFFF59E0B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
 
     // Avatar widget with resilient fallback to initials
@@ -362,10 +522,14 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       height: 52,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: AppColors.primaryGradient,
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF38BDF8), Color(0xFF8B5CF6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
+            color: const Color(0xFF6366F1).withValues(alpha: 0.35),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -409,8 +573,8 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       nameAndGreeting,
-                      const SizedBox(height: 4),
-                      subtitle
+                      const SizedBox(height: 5),
+                      subtitle,
                     ],
                   ),
                 ),
@@ -418,10 +582,7 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
             ),
           ),
           const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [adminPill, const SizedBox(height: 6), dateText],
-          ),
+          headerRightSide,
         ],
       );
     } else {
@@ -437,18 +598,15 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     nameAndGreeting,
-                    const SizedBox(height: 3),
-                    subtitle
+                    const SizedBox(height: 4),
+                    subtitle,
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [dateText, adminPill],
-          ),
+          headerRightSide,
         ],
       );
     }
@@ -464,30 +622,37 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       _AdminActionChip(
         icon: LucideIcons.userPlus,
         label: 'Add Employee',
-        color: AppColors.primary,
+        color: const Color(0xFF6366F1),
         isDark: isDark,
         onTap: () => showAddEditEmployeeDialog(context),
       ),
       _AdminActionChip(
         icon: LucideIcons.plusCircle,
-        label: 'Add Lead',
-        color: AppColors.warning,
+        label: 'New Lead',
+        color: const Color(0xFFF59E0B),
         isDark: isDark,
         onTap: () => showAddEditLeadDialog(context),
       ),
       _AdminActionChip(
         icon: LucideIcons.briefcase,
-        label: 'Add Project',
-        color: AppColors.accent,
+        label: 'New Project',
+        color: const Color(0xFF8B5CF6),
         isDark: isDark,
         onTap: () => showAddEditProjectDialog(context),
       ),
       _AdminActionChip(
-        icon: LucideIcons.fileText,
-        label: 'Generate Report',
-        color: AppColors.primary,
+        icon: LucideIcons.checkSquare,
+        label: 'Assign Rock',
+        color: const Color(0xFF10B981),
         isDark: isDark,
-        isActive: false,
+        onTap: () => showTaskWorkspace(context),
+      ),
+      _AdminActionChip(
+        icon: LucideIcons.fileText,
+        label: 'Export Report',
+        color: const Color(0xFFE11D48),
+        isDark: isDark,
+        isActive: _reportExpanded,
         trailing: AnimatedRotation(
           turns: _reportExpanded ? 0.25 : 0.0,
           duration: const Duration(milliseconds: 200),
@@ -1820,36 +1985,70 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
     required bool isDark,
     required bool isDesktop,
   }) {
+    final activeEmpPercent = widget.totalEmployees > 0
+        ? (widget.activeEmployees / widget.totalEmployees).clamp(0.0, 1.0)
+        : 1.0;
+    final onTrackPercent = widget.runningProjects > 0
+        ? (widget.onTrackProjects / widget.runningProjects).clamp(0.0, 1.0)
+        : 1.0;
+    final taskDonePercent = widget.totalTasks > 0
+        ? (widget.completedTasksCount / widget.totalTasks).clamp(0.0, 1.0)
+        : 0.0;
+
     final cards = [
       _OverviewCard(
         icon: LucideIcons.users,
-        iconColor: const Color(0xFF4F46E5),
+        iconColor: const Color(0xFF6366F1),
+        gradientStart: const Color(0xFF4F46E5),
+        gradientEnd: const Color(0xFF818CF8),
         value: widget.totalEmployees,
-        label: 'Employees',
+        label: 'Workforce Staff',
+        badgeText: '${(activeEmpPercent * 100).toInt()}% Active',
+        subtitleText: '${widget.activeEmployees} active • ${widget.inactiveEmployees} away',
+        progressPercent: activeEmpPercent,
         route: '/admin/employees',
         isDark: isDark,
       ),
       _OverviewCard(
-        icon: LucideIcons.user,
+        icon: LucideIcons.userCheck,
         iconColor: const Color(0xFFF59E0B),
+        gradientStart: const Color(0xFFD97706),
+        gradientEnd: const Color(0xFFFBBF24),
         value: widget.totalLeads,
-        label: 'Total Leads',
+        label: 'Pipeline Leads',
+        badgeText: '🔥 ${widget.hotLeadsCount} Hot',
+        subtitleText: widget.followUpDueCount > 0
+            ? '${widget.followUpDueCount} follow-ups due'
+            : 'All follow-ups current',
+        progressPercent: widget.totalLeads > 0
+            ? (widget.hotLeadsCount / widget.totalLeads).clamp(0.1, 1.0)
+            : 0.2,
         route: '/admin/leads',
         isDark: isDark,
       ),
       _OverviewCard(
         icon: LucideIcons.briefcase,
         iconColor: const Color(0xFF8B5CF6),
+        gradientStart: const Color(0xFF7C3AED),
+        gradientEnd: const Color(0xFFA78BFA),
         value: widget.runningProjects,
         label: 'Running Projects',
+        badgeText: widget.overdueProjects == 0 ? '⚡ On Track' : '⚠️ Overdue Risk',
+        subtitleText: '${widget.onTrackProjects} on track • ${widget.overdueProjects} delayed',
+        progressPercent: onTrackPercent,
         route: '/admin/projects',
         isDark: isDark,
       ),
       _OverviewCard(
         icon: LucideIcons.checkSquare,
         iconColor: const Color(0xFF10B981),
+        gradientStart: const Color(0xFF059669),
+        gradientEnd: const Color(0xFF34D399),
         value: widget.totalTasks,
-        label: "Today's Tasks",
+        label: "Today's Rocks",
+        badgeText: '🎯 ${(taskDonePercent * 100).toInt()}% Done',
+        subtitleText: '${widget.completedTasksCount} done • ${widget.pendingTasksCount} in progress',
+        progressPercent: taskDonePercent,
         useOverlay: true,
         isDark: isDark,
       ),
@@ -1862,7 +2061,7 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
           children: [
             for (int i = 0; i < cards.length; i++) ...[
               Expanded(child: cards[i]),
-              if (i < cards.length - 1) const SizedBox(width: 12),
+              if (i < cards.length - 1) const SizedBox(width: 14),
             ],
           ],
         ),
@@ -1917,8 +2116,13 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
 class _OverviewCard extends StatefulWidget {
   final IconData icon;
   final Color iconColor;
+  final Color? gradientStart;
+  final Color? gradientEnd;
   final int value;
   final String label;
+  final String? badgeText;
+  final String? subtitleText;
+  final double? progressPercent;
   final String? route;
   final bool useOverlay;
   final bool isDark;
@@ -1926,8 +2130,13 @@ class _OverviewCard extends StatefulWidget {
   const _OverviewCard({
     required this.icon,
     required this.iconColor,
+    this.gradientStart,
+    this.gradientEnd,
     required this.value,
     required this.label,
+    this.badgeText,
+    this.subtitleText,
+    this.progressPercent,
     this.route,
     this.useOverlay = false,
     required this.isDark,
@@ -1953,15 +2162,20 @@ class _OverviewCardState extends State<_OverviewCard> {
 
   @override
   Widget build(BuildContext context) {
-    final surfaceColor = widget.isDark ? const Color(0xFF263348) : Colors.white;
-    final hoverBg =
-        widget.isDark ? const Color(0xFF2D3C52) : const Color(0xFFF8FAFC);
+    final startColor = widget.gradientStart ?? widget.iconColor;
+    final endColor = widget.gradientEnd ?? widget.iconColor.withValues(alpha: 0.7);
+
+    final cardBg = widget.isDark
+        ? const Color(0xFF1E293B)
+        : Colors.white;
+    final cardHoverBg = widget.isDark
+        ? const Color(0xFF24334A)
+        : const Color(0xFFFAFAFE);
+
     final targetScale = _isPressed ? AppMotion.buttonPressScale : 1.0;
 
-    final neutralText =
-        widget.isDark ? const Color(0xFFCBD5E1) : const Color(0xFF1E293B);
-    final mutedText =
-        widget.isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final primaryText = widget.isDark ? Colors.white : const Color(0xFF0F172A);
+    final secondaryText = widget.isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     return MouseRegion(
       onEnter: (_) {
@@ -1983,104 +2197,199 @@ class _OverviewCardState extends State<_OverviewCard> {
         },
         child: AnimatedScale(
           scale: targetScale,
-          duration:
-              _isPressed ? AppMotion.press : const Duration(milliseconds: 200),
+          duration: _isPressed ? AppMotion.press : const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           child: Transform.translate(
-            offset: Offset(0, _isHovered ? -2.0 : 0.0),
+            offset: Offset(0, _isHovered ? -4.0 : 0.0),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _handleTap(context),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
+                duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: _isHovered ? hoverBg : surfaceColor,
-                  borderRadius: BorderRadius.circular(999),
+                  color: _isHovered ? cardHoverBg : cardBg,
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: _isHovered
-                        ? (widget.isDark
-                            ? Colors.white.withValues(alpha: 0.16)
-                            : const Color(0xFFCBD5E1))
+                        ? widget.iconColor.withValues(alpha: widget.isDark ? 0.6 : 0.45)
                         : (widget.isDark
-                            ? Colors.white.withValues(alpha: 0.07)
+                            ? Colors.white.withValues(alpha: 0.08)
                             : const Color(0xFFE2E8F0)),
-                    width: 1,
+                    width: _isHovered ? 1.5 : 1.0,
                   ),
                   boxShadow: [
                     BoxShadow(
                       color: _isHovered
-                          ? (widget.isDark
-                              ? Colors.black.withValues(alpha: 0.25)
-                              : const Color(0xFF0F172A).withValues(alpha: 0.05))
+                          ? widget.iconColor.withValues(alpha: widget.isDark ? 0.25 : 0.14)
                           : (widget.isDark
-                              ? Colors.black.withValues(alpha: 0.12)
-                              : Colors.black.withValues(alpha: 0.02)),
-                      blurRadius: _isHovered ? 8 : 4,
-                      offset:
-                          _isHovered ? const Offset(0, 2) : const Offset(0, 1),
+                              ? Colors.black.withValues(alpha: 0.22)
+                              : const Color(0xFF64748B).withValues(alpha: 0.06)),
+                      blurRadius: _isHovered ? 22 : 10,
+                      offset: _isHovered ? const Offset(0, 8) : const Offset(0, 2),
                     ),
                   ],
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Icon without background container
-                    Icon(
-                      widget.icon,
-                      color: widget.iconColor,
-                      size: 22,
+                    // Top Row: Glowing squircle icon + badge + arrow
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                startColor.withValues(alpha: widget.isDark ? 0.28 : 0.15),
+                                endColor.withValues(alpha: widget.isDark ? 0.15 : 0.08),
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: widget.iconColor.withValues(alpha: widget.isDark ? 0.4 : 0.25),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Icon(
+                            widget.icon,
+                            color: widget.iconColor,
+                            size: 22,
+                          ),
+                        ),
+                        if (widget.badgeText != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: widget.iconColor.withValues(alpha: widget.isDark ? 0.18 : 0.10),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: widget.iconColor.withValues(alpha: widget.isDark ? 0.35 : 0.2),
+                              ),
+                            ),
+                            child: Text(
+                              widget.badgeText!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: widget.iconColor,
+                              ),
+                            ),
+                          )
+                        else
+                          AnimatedSlide(
+                            offset: Offset(_isHovered ? 0.25 : 0.0, 0),
+                            duration: AppMotion.hover,
+                            curve: AppMotion.easeOut,
+                            child: Icon(
+                              LucideIcons.arrowUpRight,
+                              size: 18,
+                              color: _isHovered ? widget.iconColor : secondaryText,
+                            ),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 14),
-                    // Number + Label
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedCountText(
-                            targetValue: widget.value,
-                            padLeft: 2,
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              height: 1.1,
-                              color: neutralText,
-                              letterSpacing: -0.5,
-                            ),
+
+                    const SizedBox(height: 16),
+
+                    // Metric Counter + Title
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AnimatedCountText(
+                          targetValue: widget.value,
+                          padLeft: 2,
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            height: 1.05,
+                            color: primaryText,
+                            letterSpacing: -1.0,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: mutedText,
-                            ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          widget.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: secondaryText,
                           ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Bottom: Subtitle Breakdown + Progress Bar
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (widget.subtitleText != null) ...[
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: widget.iconColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  widget.subtitleText!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: secondaryText,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                         ],
-                      ),
-                    ),
-                    // Navigation arrow
-                    AnimatedSlide(
-                      offset: Offset(_isHovered ? 0.25 : 0.0, 0),
-                      duration: AppMotion.hover,
-                      curve: AppMotion.easeOut,
-                      child: Icon(
-                        LucideIcons.chevronRight,
-                        size: 16,
-                        color: _isHovered
-                            ? (widget.isDark
-                                ? Colors.white70
-                                : const Color(0xFF475569))
-                            : (widget.isDark
-                                ? Colors.white30
-                                : const Color(0xFF94A3B8)),
-                      ),
+                        // Modern progress bar
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: Stack(
+                            children: [
+                              Container(
+                                height: 5,
+                                width: double.infinity,
+                                color: widget.isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                              FractionallySizedBox(
+                                widthFactor: (widget.progressPercent ?? 0.5).clamp(0.05, 1.0),
+                                child: Container(
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [startColor, endColor],
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -2128,11 +2437,6 @@ class _AdminActionChipState extends State<_AdminActionChip> {
   @override
   Widget build(BuildContext context) {
     final scale = _isPressed ? AppMotion.buttonPressScale : 1.0;
-
-    final defaultBg = widget.isDark ? const Color(0xFF1E293B) : Colors.white;
-    final defaultBorder = widget.isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFE2E8F0);
     final defaultText = widget.isDark ? Colors.white : const Color(0xFF0F172A);
 
     return MouseRegion(
@@ -2159,53 +2463,51 @@ class _AdminActionChipState extends State<_AdminActionChip> {
               _isPressed ? AppMotion.press : const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           child: Transform.translate(
-            offset: Offset(0, _isHovered ? -2.0 : 0.0),
+            offset: Offset(0, _isHovered ? -2.5 : 0.0),
             child: GestureDetector(
               onTap: widget.onTap,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOutCubic,
-                height: 44,
-                width: double.infinity,
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
-                  color: widget.isActive
-                      ? widget.color
-                          .withValues(alpha: widget.isDark ? 0.12 : 0.04)
-                      : (_isHovered
-                          ? (widget.isDark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : const Color(0xFFF8FAFC))
-                          : defaultBg),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: widget.isActive
-                        ? widget.color.withValues(alpha: widget.isDark ? 0.55 : 0.38)
+                  gradient: LinearGradient(
+                    colors: widget.isActive
+                        ? [
+                            widget.color.withValues(alpha: widget.isDark ? 0.25 : 0.12),
+                            widget.color.withValues(alpha: widget.isDark ? 0.15 : 0.06),
+                          ]
                         : (_isHovered
                             ? (widget.isDark
-                                ? Colors.white.withValues(alpha: 0.18)
-                                : const Color(0xFFCBD5E1))
-                            : defaultBorder),
-                    width: 1.0,
+                                ? [const Color(0xFF24334A), const Color(0xFF1E293B)]
+                                : [const Color(0xFFF8FAFC), Colors.white])
+                            : (widget.isDark
+                                ? [const Color(0xFF1E293B), const Color(0xFF162032)]
+                                : [Colors.white, const Color(0xFFFAFAFE)])),
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: widget.isActive || _isHovered
+                        ? widget.color.withValues(alpha: widget.isDark ? 0.55 : 0.4)
+                        : (widget.isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xFFE2E8F0)),
+                    width: (widget.isActive || _isHovered) ? 1.4 : 1.0,
                   ),
                   boxShadow: [
-                    if (widget.isActive)
+                    if (_isHovered || widget.isActive)
                       BoxShadow(
-                        color: widget.color.withValues(alpha: 0.05),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      )
-                    else if (_isHovered)
-                      BoxShadow(
-                        color: widget.isDark
-                            ? Colors.black.withValues(alpha: 0.25)
-                            : const Color(0xFF0F172A).withValues(alpha: 0.07),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
+                        color: widget.color.withValues(alpha: widget.isDark ? 0.22 : 0.12),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       )
                     else
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.03),
-                        blurRadius: 3,
+                        color: Colors.black.withValues(alpha: widget.isDark ? 0.1 : 0.02),
+                        blurRadius: 4,
                         offset: const Offset(0, 1),
                       ),
                   ],
@@ -2213,12 +2515,20 @@ class _AdminActionChipState extends State<_AdminActionChip> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      widget.icon,
-                      size: 16,
-                      color: widget.color,
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: widget.color.withValues(alpha: widget.isDark ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        size: 14,
+                        color: widget.color,
+                      ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 9),
                     Flexible(
                       child: Text(
                         widget.label,
@@ -2228,7 +2538,9 @@ class _AdminActionChipState extends State<_AdminActionChip> {
                           fontWeight: (widget.isActive || _isHovered)
                               ? FontWeight.w700
                               : FontWeight.w600,
-                          color: widget.isActive ? widget.color : defaultText,
+                          color: (widget.isActive || _isHovered)
+                              ? (widget.isDark ? Colors.white : widget.color)
+                              : defaultText,
                         ),
                       ),
                     ),

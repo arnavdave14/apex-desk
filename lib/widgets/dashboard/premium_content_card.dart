@@ -1,66 +1,55 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 class PremiumContentCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final BorderRadius? borderRadius;
 
   const PremiumContentCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(20),
+    this.borderRadius,
   });
 
   @override
   Widget build(BuildContext context) {
-    bool isAdmin = false;
-    try {
-      isAdmin = GoRouterState.of(context).uri.path.startsWith('/admin');
-    } catch (_) {}
-    
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    // Admin specific styling
-    if (isAdmin) {
-      return Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.04),
-          ),
-          boxShadow: isDark
-              ? []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: child,
-      );
-    }
+    final resolvedRadius = borderRadius ?? BorderRadius.circular(22);
 
-    // Original Employee styling
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2C) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: isDark
-            ? []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+    final glassFill = isDark
+        ? const Color(0xFF10172A).withValues(alpha: 0.78)
+        : Colors.white.withValues(alpha: 0.86);
+
+    final border = Border.all(
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.08)
+          : Colors.white.withValues(alpha: 0.90),
+      width: 1.2,
+    );
+
+    final shadow = BoxShadow(
+      color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.05),
+      blurRadius: 20,
+      offset: const Offset(0, 6),
+    );
+
+    return ClipRRect(
+      borderRadius: resolvedRadius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: glassFill,
+            borderRadius: resolvedRadius,
+            border: border,
+            boxShadow: [shadow],
+          ),
+          child: child,
+        ),
       ),
-      child: child,
     );
   }
 }
@@ -82,11 +71,19 @@ class PremiumCardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: iconBackgroundColor.withValues(alpha: isDark ? 0.16 : 0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: iconBackgroundColor.withValues(alpha: 0.25),
+              width: 1,
+            ),
+          ),
           alignment: Alignment.center,
           child: icon,
         ),
@@ -96,8 +93,9 @@ class PremiumCardHeader extends StatelessWidget {
             title,
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black87,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+              letterSpacing: -0.3,
             ),
           ),
         ),

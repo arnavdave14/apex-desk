@@ -96,82 +96,104 @@ class _SidebarHeaderState extends State<SidebarHeader> {
                     ),
                   ),
                 )
-              : Stack(
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // ChatGPT-style top-right sidebar collapse button
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      child: SidebarToggleButton(
-                        isCollapsed: false,
-                        isDark: isDark,
-                        onToggle: widget.onToggle,
+                    // Squircle Modern Brand Logo Pod
+                    _buildLogoImage(size: 40),
+                    const SizedBox(width: 12),
+
+                    // Company Name & Subtitle
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.companyName.isNotEmpty
+                                ? widget.companyName
+                                : "ApexDesk",
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: widget.sidebarTextColor,
+                              letterSpacing: -0.3,
+                              height: 1.15,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.companyTagline.isNotEmpty
+                                ? widget.companyTagline
+                                : "Enterprise Workspace",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: widget.sidebarSubtleColor,
+                              letterSpacing: -0.1,
+                              height: 1.1,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                     ),
 
-                    // Top Center Vertically Stacked Branding Section
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2.0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // Circular Logo Container
-                          _buildLogoImage(size: 105),
-                          const SizedBox(height: 8),
-                          // Company Name Stacked Center Below Logo
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                            child: Text(
-                              widget.companyName.isNotEmpty
-                                  ? widget.companyName
-                                  : "ApexDesk",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                color: widget.sidebarTextColor,
-                                letterSpacing: -0.3,
-                                height: 1.15,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                        ],
-                      ),
+                    // Collapse Toggle Button
+                    SidebarToggleButton(
+                      isCollapsed: false,
+                      isDark: isDark,
+                      onToggle: widget.onToggle,
                     ),
                   ],
                 ),
         ),
 
-        // Neeche Divider Line
-        Divider(
+        // Translucent Specular Gradient Separator
+        Container(
           height: 1,
-          thickness: 1,
-          color: dividerColor,
+          margin: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.transparent,
+                dividerColor,
+                Colors.transparent,
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
   Widget _buildLogoImage({required double size}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.black.withValues(alpha: 0.08),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: _kAccent.withValues(alpha: isDark ? 0.25 : 0.10),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: ClipOval(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
         child: widget.logoUrl.isNotEmpty
             ? UniversalImage(
                 widget.logoUrl,
@@ -207,7 +229,6 @@ class _SidebarHeaderState extends State<SidebarHeader> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
       child: Icon(

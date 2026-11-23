@@ -7,6 +7,7 @@ import '../models/project_message_model.dart';
 import '../services/project_chat_service.dart';
 import 'auth_provider.dart';
 import 'profile_provider.dart';
+import 'workspace_chat_unread_provider.dart';
 
 final projectChatServiceProvider =
     Provider<ProjectChatService>((ref) => ProjectChatService());
@@ -356,6 +357,7 @@ class ProjectChatNotifier extends StateNotifier<ProjectChatState> {
       if (!_isDisposed) {
         state = state.copyWith(unreadCount: unread);
       }
+      _ref.read(workspaceChatUnreadProvider.notifier).markProjectRead(projectId);
       _ref.read(projectUnreadOverrideProvider(projectId).notifier).state = unread;
       _ref.invalidate(projectUnreadCountProvider(projectId));
     } catch (_) {}

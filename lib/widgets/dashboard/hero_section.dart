@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -203,28 +204,55 @@ class _HeroSectionState extends ConsumerState<HeroSection>
           builder: (context, constraints) {
             final isDesktop = constraints.maxWidth > 900;
 
-            return Container(
-              width: double.infinity,
-              padding: EdgeInsets.all(isDesktop ? 28.0 : 20.0),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.cardDark : AppColors.cardLight,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : Colors.black.withValues(alpha: 0.05),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF10172A).withValues(alpha: 0.78)
+                        : Colors.white.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : Colors.white.withValues(alpha: 0.90),
+                      width: 1.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.05),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Google Aurora 5-Color Gradient Top Accent Ribbon
+                      Container(
+                        height: 3.5,
+                        width: double.infinity,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Color(0xFF3B82F6),
+                              Color(0xFF6366F1),
+                              Color(0xFF8B5CF6),
+                              Color(0xFFEC4899),
+                              Color(0xFF10B981),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.all(isDesktop ? 26.0 : 18.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                   // ── Top Header Tier: Identity + Status Pill ───────────────
                   if (isDesktop)
                     Row(
@@ -409,7 +437,7 @@ class _HeroSectionState extends ConsumerState<HeroSection>
                         Expanded(
                           child: _HeroActionChip(
                             icon: LucideIcons.checkSquare,
-                            label: 'Add Task',
+                            label: 'Add Rock',
                             color: const Color(0xFF6366F1),
                             isDark: isDark,
                             onTap: () {
@@ -461,7 +489,7 @@ class _HeroSectionState extends ConsumerState<HeroSection>
                       children: [
                         _HeroActionChip(
                           icon: LucideIcons.checkSquare,
-                          label: 'Add Task',
+                          label: 'Add Rock',
                           color: const Color(0xFF6366F1),
                           isDark: isDark,
                           onTap: () {
@@ -497,12 +525,17 @@ class _HeroSectionState extends ConsumerState<HeroSection>
                     ),
                 ],
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
+},
+),
+),
+);
+}
 
   Widget _buildAvatar(String? url, String name, bool isDark) {
     final initials = _getInitials(name);
@@ -567,27 +600,46 @@ class _HeroSectionState extends ConsumerState<HeroSection>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: isDark ? 0.16 : 0.10),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: color.withValues(alpha: 0.3),
-          width: 1,
+          color: color.withValues(alpha: 0.35),
+          width: 1.2,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.15),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            emoji,
-            style: const TextStyle(fontSize: 11),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.7),
+                  blurRadius: 4,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Text(
             label,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
               color: color,
+              letterSpacing: -0.1,
             ),
           ),
         ],

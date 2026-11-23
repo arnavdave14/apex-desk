@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -186,32 +187,38 @@ class _EmployeeWorkStatusBarState extends ConsumerState<EmployeeWorkStatusBar> {
     return MouseRegion(
       onEnter: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = true); }); },
       onExit: (_) { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) setState(() => _isHovered = false); }); },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: _isHovered
-                ? (isDark
-                      ? Colors.white.withValues(alpha: 0.15)
-                      : Colors.black.withValues(alpha: 0.15))
-                : (isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : Colors.black.withValues(alpha: 0.06)),
-          ),
-          boxShadow: [
-            if (_isHovered)
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF10172A).withValues(alpha: 0.78)
+                  : Colors.white.withValues(alpha: 0.88),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: _isHovered
+                    ? (isDark
+                          ? Colors.white.withValues(alpha: 0.20)
+                          : const Color(0xFF6366F1).withValues(alpha: 0.35))
+                    : (isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.white.withValues(alpha: 0.90)),
+                width: 1.2,
               ),
-          ],
-        ),
-        child: isDesktop
-            ? Row(
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: isDesktop
+                ? Row(
                 children: [
                   // 1. Work State Badge
                   _buildStatusBadge(
@@ -289,7 +296,9 @@ class _EmployeeWorkStatusBarState extends ConsumerState<EmployeeWorkStatusBar> {
                   ),
                 ],
               ),
-      ),
+            ),
+          ),
+        ),
     );
   }
 
@@ -401,10 +410,10 @@ class _EmployeeWorkStatusBarState extends ConsumerState<EmployeeWorkStatusBar> {
     if (isBusy) {
       onPressed = null;
     } else if (isClockedOut) {
-      label = 'Shift Completed';
-      icon = LucideIcons.checkCircle2;
-      buttonColor = const Color(0xFF64748B);
-      onPressed = null;
+      label = 'Resume Shift';
+      icon = LucideIcons.play;
+      buttonColor = const Color(0xFF10B981);
+      onPressed = _handleClockIn;
     } else if (isHoliday || isWeekoff) {
       label = 'Off Day';
       icon = LucideIcons.calendar;

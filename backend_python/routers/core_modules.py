@@ -280,8 +280,9 @@ def create_project(
     is_admin = is_admin_user(current_user)
     is_lead = is_team_lead_user(current_user)
     is_hod = is_department_head_user(current_user)
+    is_dm = (project.project_type or "").upper() == "DM"
 
-    if not (is_admin or is_lead or is_hod):
+    if not (is_admin or is_lead or is_hod or is_dm):
         raise HTTPException(
             status_code=403,
             detail="Admin, Department Head, or Team Lead privilege required to create groups"
@@ -290,7 +291,7 @@ def create_project(
     proj_data = project.model_dump()
     emp_id = (current_user.employee_id or str(current_user.id)).strip()
 
-    # If created by Team Lead or Department Head and manager not set, set current user as manager
+    # If created by non-admin and manager not set, set current user as manager
     if not is_admin:
         if not proj_data.get("manager_id"):
             proj_data["manager_id"] = emp_id
@@ -307,9 +308,31 @@ def create_project(
         project_id=new_project.id,
         employee_id=emp_id,
         employee_name=current_user.name,
-        role="Team Lead" if is_lead else ("Department Head" if is_hod else "Leader")
+        role="Team Lead" if is_lead else ("Department Head" if is_hod else "Member")
     )
     db.add(creator_member)
+
+    # If it's a DM, also add the other member from team_members if provided
+    if is_dm and proj_data.get("team_members"):
+        members_list = proj_data["team_members"]
+        if isinstance(members_list, str):
+            try:
+                members_list = json.loads(members_list)
+            except Exception:
+                members_list = [m.strip() for m in members_list.split(",") if m.strip()]
+        if isinstance(members_list, list):
+            for m_name in members_list:
+                clean_name = str(m_name).strip()
+                if clean_name and clean_name.lower() != current_user.name.strip().lower():
+                    target_u = db.query(models.User).filter(models.User.name.ilike(clean_name)).first()
+                    t_emp_id = (target_u.employee_id if target_u else None) or (str(target_u.id) if target_u else clean_name)
+                    db.add(models.ProjectMember(
+                        project_id=new_project.id,
+                        employee_id=t_emp_id,
+                        employee_name=clean_name,
+                        role="Member"
+                    ))
+
     db.commit()
 
     if new_project.lead_id:
@@ -2274,90 +2297,100 @@ async def send_project_message(
 
     # Mentions & Message Notification Trigger
     try:
-        proj_title = project.projectName or project.name or f"Channel {project_id}"
+        proj_title = project.name or f"Channel {project_id}"
         lowered_text = msg_text.lower()
-        notified_emp_ids = set()
+        notified_user_ids = {current_user.id}
 
-        # 1. Check if Admin or Channel is mentioned
-        if "@admin" in lowered_text or "@channel" in lowered_text or "@all" in lowered_text:
-            admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
-            for adm in admins:
-                if adm.id != current_user.id:
-                    if adm.employee_id:
-                        notified_emp_ids.add(adm.employee_id)
+        is_dm = (project.project_type or "").upper() == "DM" or (project.name or "").startswith("DM:") or "direct message" in (project.description or "").lower()
+
+        if is_dm:
+            # 1. Direct Message: Find the other participant in this DM
+            dm_target_users = set()
+            # Check project name e.g. "DM: Admin & aavra" or "DM: aavra & Admin"
+            if " & " in (project.name or ""):
+                parts = project.name.split(":", 1)[-1].split("&")
+                for part in parts:
+                    clean_part = part.strip()
+                    if clean_part and clean_part.lower() != current_user.name.lower():
+                        matched_users = db.query(models.User).filter(
+                            or_(
+                                models.User.name.ilike(f"%{clean_part}%"),
+                                models.User.employee_id.ilike(clean_part)
+                            )
+                        ).all()
+                        for u in matched_users:
+                            if u.id != current_user.id:
+                                dm_target_users.add(u)
+
+            # Also check project members table
+            members = db.query(models.ProjectMember).filter(
+                models.ProjectMember.project_id == project_id
+            ).all()
+            for mem in members:
+                if mem.employee_id and mem.employee_id != current_user.employee_id:
+                    matched_user = db.query(models.User).filter(models.User.employee_id == mem.employee_id).first()
+                    if matched_user and matched_user.id != current_user.id:
+                        dm_target_users.add(matched_user)
+
+            # If sent to Admin (e.g. employee chatting with Admin)
+            if "admin" in (project.name or "").lower() or (project.manager_name or "").lower() == "admin":
+                admin_users = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
+                for adm in admin_users:
+                    if adm.id != current_user.id:
+                        dm_target_users.add(adm)
+
+            for target in dm_target_users:
+                if target.id not in notified_user_ids:
+                    notified_user_ids.add(target.id)
                     _create_notification(
                         db=db,
-                        user_id=adm.id,
-                        employee_id=adm.employee_id,
-                        title=f"Mentioned in {proj_title}",
-                        message=f"{current_user.name} mentioned Admin: {msg_text[:120]}",
+                        user_id=target.id,
+                        employee_id=target.employee_id,
+                        title=f"New message from {current_user.name}",
+                        message=msg_text[:120] if msg_text else "Sent an attachment",
                         notif_type="CHAT",
                         entity_type="project_chat",
                         entity_id=str(project_id)
                     )
+        else:
+            # 2. Group Channel Message
+            # Notify mentioned members or channel broadcast
+            members = db.query(models.ProjectMember).filter(
+                models.ProjectMember.project_id == project_id
+            ).all()
+            member_emp_ids = [m.employee_id for m in members if m.employee_id and m.employee_id != current_user.employee_id]
+            if member_emp_ids:
+                target_users = db.query(models.User).filter(models.User.employee_id.in_(member_emp_ids)).all()
+                for target in target_users:
+                    if target.id not in notified_user_ids:
+                        notified_user_ids.add(target.id)
+                        _create_notification(
+                            db=db,
+                            user_id=target.id,
+                            employee_id=target.employee_id,
+                            title=f"New message in {proj_title}",
+                            message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
+                            notif_type="CHAT",
+                            entity_type="project_chat",
+                            entity_id=str(project_id)
+                        )
 
-        # 2. Check for member mentions or DM notifications, and general channel messages
-        members = db.query(models.ProjectMember).filter(
-            models.ProjectMember.project_id == project_id
-        ).all()
-        for mem in members:
-            if mem.employee_id == current_user.employee_id:
-                continue
-            name_match = mem.employee_name and f"@{mem.employee_name.lower()}" in lowered_text
-            emp_match = mem.employee_id and f"@{mem.employee_id.lower()}" in lowered_text
-            is_dm = "direct message" in (project.description or "").lower() or (project.name or "").startswith("DM:") or len(members) <= 2
-
-            if name_match or emp_match:
-                notified_emp_ids.add(mem.employee_id)
-                _create_notification(
-                    db=db,
-                    employee_id=mem.employee_id,
-                    title=f"Mentioned in {proj_title}",
-                    message=f"{current_user.name} mentioned you: {msg_text[:120]}",
-                    notif_type="CHAT",
-                    entity_type="project_chat",
-                    entity_id=str(project_id)
-                )
-            elif is_dm:
-                notified_emp_ids.add(mem.employee_id)
-                _create_notification(
-                    db=db,
-                    employee_id=mem.employee_id,
-                    title=f"New message from {current_user.name}",
-                    message=msg_text[:120] if msg_text else "Sent an attachment",
-                    notif_type="CHAT",
-                    entity_type="project_chat",
-                    entity_id=str(project_id)
-                )
-            else:
-                # Group channel message: notify group member
-                if mem.employee_id not in notified_emp_ids:
-                    notified_emp_ids.add(mem.employee_id)
-                    _create_notification(
-                        db=db,
-                        employee_id=mem.employee_id,
-                        title=f"New message in {proj_title}",
-                        message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
-                        notif_type="CHAT",
-                        entity_type="project_chat",
-                        entity_id=str(project_id)
-                    )
-
-        # 3. Always notify Admin if an employee sends a message in a channel and Admin wasn't in members
-        if (current_user.role or "").upper() != "ADMIN":
-            admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
-            for adm in admins:
-                if adm.id != current_user.id and (not adm.employee_id or adm.employee_id not in notified_emp_ids):
-                    _create_notification(
-                        db=db,
-                        user_id=adm.id,
-                        employee_id=adm.employee_id,
-                        title=f"New message in {proj_title}",
-                        message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
-                        notif_type="CHAT",
-                        entity_type="project_chat",
-                        entity_id=str(project_id)
-                    )
+            # Always notify Admin if employee sends message in group channel
+            if (current_user.role or "").upper() != "ADMIN":
+                admins = db.query(models.User).filter(func.upper(models.User.role) == "ADMIN").all()
+                for adm in admins:
+                    if adm.id not in notified_user_ids:
+                        notified_user_ids.add(adm.id)
+                        _create_notification(
+                            db=db,
+                            user_id=adm.id,
+                            employee_id=adm.employee_id,
+                            title=f"New message in {proj_title}",
+                            message=f"{current_user.name}: {msg_text[:120] if msg_text else 'Sent an attachment'}",
+                            notif_type="CHAT",
+                            entity_type="project_chat",
+                            entity_id=str(project_id)
+                        )
     except Exception as e:
         print(f"Warning: Failed to trigger mention/chat notifications: {e}")
 
@@ -2370,6 +2403,20 @@ async def send_project_message(
         "project_id": project_id,
         "message": msg_dict
     })
+
+    try:
+        from sync_manager import sync_manager
+        await sync_manager.broadcast({
+            "type": "sync",
+            "domain": "chat",
+            "project_id": project_id,
+            "sender_id": current_user.id,
+            "sender_name": current_user.name,
+            "sender_role": current_user.role or "Employee",
+            "message": new_msg.message[:120] if new_msg.message else "Sent an attachment"
+        })
+    except Exception as e:
+        print(f"Warning: Failed to broadcast chat sync event: {e}")
 
     return schemas.ProjectMessageResponse(**msg_dict)
 
@@ -2539,6 +2586,82 @@ def get_project_unread_count(
         ).count()
 
     return schemas.ProjectUnreadCountResponse(project_id=project_id, unread_count=count)
+
+
+@router.get("/messages/unread-summary", response_model=schemas.WorkspaceUnreadSummaryResponse)
+def get_unread_messages_summary(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if is_admin:
+        projects = db.query(models.Project).filter(models.Project.archived_at == None).all()
+    else:
+        member_proj_ids = [m.project_id for m in db.query(models.ProjectMember.project_id).filter(
+            models.ProjectMember.employee_id == current_user.employee_id
+        ).all()] if current_user.employee_id else []
+
+        projects = db.query(models.Project).filter(
+            models.Project.archived_at == None,
+            or_(
+                models.Project.manager_name == current_user.name,
+                models.Project.id.in_(member_proj_ids),
+                models.Project.project_type.in_(["CHANNEL", "GENERAL"]),
+                models.Project.name.ilike("#%"),
+                models.Project.name.ilike(f"%{current_user.name}%")
+            )
+        ).all()
+
+    by_project = {}
+    by_sender = {}
+    latest_unread_info = None
+    total_unread = 0
+
+    if not projects:
+        return schemas.WorkspaceUnreadSummaryResponse(total_unread=0, by_project={}, by_sender={}, latest=None)
+
+    proj_ids = [p.id for p in projects]
+    reads = {r.project_id: (r.last_read_message_id or 0) for r in db.query(models.ProjectChatRead).filter(
+        models.ProjectChatRead.user_id == current_user.id,
+        models.ProjectChatRead.project_id.in_(proj_ids)
+    ).all()}
+
+    for p in projects:
+        last_read_id = reads.get(p.id, 0)
+        unread_msgs = db.query(models.ProjectMessage).filter(
+            models.ProjectMessage.project_id == p.id,
+            models.ProjectMessage.sender_id != current_user.id,
+            models.ProjectMessage.id > last_read_id,
+            models.ProjectMessage.is_deleted == False
+        ).order_by(models.ProjectMessage.id.desc()).all()
+
+        count = len(unread_msgs)
+        if count > 0:
+            by_project[p.id] = count
+            total_unread += count
+            for m in unread_msgs:
+                s_name = (m.sender_name or "").strip().lower()
+                if s_name:
+                    by_sender[s_name] = by_sender.get(s_name, 0) + 1
+                s_emp_id = (m.sender_employee_id or "").strip().lower()
+                if s_emp_id:
+                    by_sender[s_emp_id] = by_sender.get(s_emp_id, 0) + 1
+
+            if latest_unread_info is None and unread_msgs:
+                latest_unread_info = {
+                    "project_id": p.id,
+                    "project_name": p.name,
+                    "sender_name": unread_msgs[0].sender_name,
+                    "message": unread_msgs[0].message[:100] if unread_msgs[0].message else "Sent an attachment",
+                    "created_at": unread_msgs[0].created_at.isoformat() if unread_msgs[0].created_at else None
+                }
+
+    return schemas.WorkspaceUnreadSummaryResponse(
+        total_unread=total_unread,
+        by_project=by_project,
+        by_sender=by_sender,
+        latest=latest_unread_info
+    )
 
 @router.post("/projects/{project_id}/messages/upload", response_model=schemas.ProjectFileUploadResponse)
 def upload_project_chat_file(

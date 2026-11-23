@@ -16,6 +16,7 @@ import '../providers/notification_provider.dart';
 import '../providers/projects_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/today_tasks_provider.dart';
+import '../providers/workspace_chat_unread_provider.dart';
 import 'api_client.dart';
 import 'api_config.dart';
 
@@ -173,6 +174,11 @@ class RealtimeSyncService {
           break;
         case 'leads':
           ref.read(leadsProvider.notifier).refresh();
+          break;
+        case 'chat':
+        case 'messages':
+          ref.read(workspaceChatUnreadProvider.notifier).refresh();
+          ref.read(projectsProvider.notifier).refresh();
           break;
         case 'ledger':
         case 'payment':

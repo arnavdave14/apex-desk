@@ -63,14 +63,20 @@ class _EmployeeAttendanceSummaryWidgetState
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final attendance = ref.watch(attendanceProvider);
 
-    final isClockedIn = attendance.clockInTime != null;
-    final isClockedOut = attendance.clockOutTime != null;
+    final todayState = attendance.dashboardData?.todayState;
+    final isActivelyClockedIn = (todayState?.isClockedIn ?? false) ||
+        (attendance.clockInTime != null && attendance.clockOutTime == null);
+    final isClockedOut = !isActivelyClockedIn &&
+        ((todayState?.isClockedOut ?? false) || attendance.clockOutTime != null);
+    final isClockedIn = isActivelyClockedIn ||
+        isClockedOut ||
+        (attendance.clockInTime != null) ||
+        (todayState?.punchIn != null && todayState!.punchIn!.isNotEmpty);
     final isOnBreak = attendance.isOnBreak;
 
     final clockInTime = attendance.clockInTime;
     final clockOutTime = attendance.clockOutTime;
 
-    final todayState = attendance.dashboardData?.todayState;
     final isHoliday = todayState?.isHoliday ?? false;
     final isWeekoff = todayState?.isWeekoff ?? false;
 
@@ -102,10 +108,10 @@ class _EmployeeAttendanceSummaryWidgetState
     }
 
     // Live Working Duration
-    Duration workedDuration = Duration.zero;
-    if (isClockedIn) {
+    Duration workedDuration = Duration(seconds: attendance.liveWorkedSeconds);
+    if (workedDuration == Duration.zero && clockInTime != null) {
       final end = clockOutTime ?? DateTime.now();
-      final elapsed = end.difference(clockInTime!);
+      final elapsed = end.difference(clockInTime);
       workedDuration = elapsed - attendance.totalBreakDuration;
       if (workedDuration.isNegative) workedDuration = Duration.zero;
     }
@@ -379,7 +385,8 @@ class _EmployeeAttendanceSummaryWidgetState
                   else if (!isClockedIn)
                     _buildClockInButton(ref)
                   else if (isClockedOut)
-                    _buildClockedOutBanner(isDark, clockOutTime)
+                    _buildClockedOutSection(
+                        isDark, clockOutTime, workedDuration, targetSeconds, ref)
                   else
                     Row(
                       children: [
@@ -388,7 +395,8 @@ class _EmployeeAttendanceSummaryWidgetState
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: _buildClockOutButton(ref),
+                          child: _buildClockOutButton(
+                              ref, workedDuration, targetSeconds, shiftTimeStr),
                         ),
                       ],
                     ),
@@ -614,35 +622,185 @@ class _EmployeeAttendanceSummaryWidgetState
     );
   }
 
-  Widget _buildClockOutButton(WidgetRef ref) {
+  Future<void> _confirmAndClockOut(
+    WidgetRef ref,
+    Duration workedDuration,
+    int targetSeconds,
+    String shiftTimeStr,
+  ) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final workedMins = workedDuration.inMinutes;
+    final isEarly = workedDuration.inSeconds < targetSeconds;
+    final isVeryEarly = workedMins < 240; // Less than half day minimum (4 hours)
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: (isVeryEarly ? const Color(0xFFEF4444) : const Color(0xFFF59E0B))
+                    .withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                isVeryEarly ? LucideIcons.alertTriangle : LucideIcons.logOut,
+                color: isVeryEarly ? const Color(0xFFEF4444) : const Color(0xFFF59E0B),
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                isVeryEarly ? 'Early Clock-Out Warning' : 'Confirm Clock-Out',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'You have recorded ${_formatDuration(workedDuration)} of work today.',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white70 : const Color(0xFF334155),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (isVeryEarly)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(LucideIcons.alertCircle, size: 16, color: Color(0xFFEF4444)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Standard shift is $shiftTimeStr. Clocking out now marks today as Under Hours / Half Day.\n\nDid you click by mistake, or do you want to step away temporarily? Choose "Take a Break" to keep your shift active.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (isEarly)
+              Text(
+                'Standard shift is $shiftTimeStr. Are you sure you want to end your shift early?',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              )
+            else
+              Text(
+                'Ready to end your work session for today?',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: Text(
+              'Cancel',
+              style: TextStyle(
+                color: isDark ? Colors.white60 : Colors.black54,
+              ),
+            ),
+          ),
+          if (isVeryEarly)
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop('break'),
+              icon: const Icon(LucideIcons.coffee, size: 14),
+              label: const Text('Take a Break Instead'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('clock_out'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Confirm Clock Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (result == 'break') {
+      await ref.read(attendanceProvider.notifier).startBreak();
+    } else if (result == 'clock_out') {
+      final error = await ref.read(attendanceProvider.notifier).clockOut();
+      if (error != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(error),
+              backgroundColor: const Color(0xFFEF4444),
+            ),
+          );
+        }
+      } else {
+        ref.read(notificationProvider.notifier).addNotification(
+              AppNotification(
+                title: 'Clocked Out',
+                message: 'Ended today\'s work session.',
+                time: 'Just now',
+                icon: LucideIcons.logOut,
+                category: 'Attendance',
+              ),
+            );
+      }
+    }
+  }
+
+  Widget _buildClockOutButton(
+    WidgetRef ref,
+    Duration workedDuration,
+    int targetSeconds,
+    String shiftTimeStr,
+  ) {
     return SizedBox(
       height: 42,
       child: OutlinedButton.icon(
-        onPressed: () async {
-          final error = await ref.read(attendanceProvider.notifier).clockOut();
-          if (error != null) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(error),
-                  backgroundColor: const Color(0xFFEF4444),
-                ),
-              );
-            }
-          } else {
-            ref.read(notificationProvider.notifier).addNotification(
-                  AppNotification(
-                    title: 'Clocked Out',
-                    message: 'Ended today\'s work session.',
-                    time: 'Just now',
-                    icon: LucideIcons.logOut,
-                    category: 'Attendance',
-                  ),
-                );
-          }
-        },
-        icon:
-            const Icon(LucideIcons.logOut, size: 15, color: Color(0xFFEF4444)),
+        onPressed: () => _confirmAndClockOut(ref, workedDuration, targetSeconds, shiftTimeStr),
+        icon: const Icon(LucideIcons.logOut, size: 15, color: Color(0xFFEF4444)),
         label: const Text(
           'Clock Out',
           style: TextStyle(
@@ -661,33 +819,167 @@ class _EmployeeAttendanceSummaryWidgetState
     );
   }
 
-  Widget _buildClockedOutBanner(bool isDark, DateTime? clockOutTime) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF6366F1).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFF6366F1).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(LucideIcons.checkCircle2,
-              size: 16, color: Color(0xFF6366F1)),
-          const SizedBox(width: 8),
-          Text(
-            'Shift Completed • Clocked Out at ${_formatTime(clockOutTime)}',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF6366F1),
+  Widget _buildClockedOutSection(
+    bool isDark,
+    DateTime? clockOutTime,
+    Duration workedDuration,
+    int targetSeconds,
+    WidgetRef ref,
+  ) {
+    final isUnderTarget = workedDuration.inSeconds < targetSeconds;
+    final workedDurationStr = _formatDuration(workedDuration);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Status indicator banner
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+          decoration: BoxDecoration(
+            color: isUnderTarget
+                ? const Color(0xFFF59E0B).withValues(alpha: 0.1)
+                : const Color(0xFF6366F1).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isUnderTarget
+                  ? const Color(0xFFF59E0B).withValues(alpha: 0.3)
+                  : const Color(0xFF6366F1).withValues(alpha: 0.3),
             ),
           ),
-        ],
-      ),
+          child: Row(
+            children: [
+              Icon(
+                isUnderTarget ? LucideIcons.alertTriangle : LucideIcons.checkCircle2,
+                size: 15,
+                color: isUnderTarget ? const Color(0xFFF59E0B) : const Color(0xFF6366F1),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isUnderTarget
+                      ? 'Clocked Out at ${_formatTime(clockOutTime)} • $workedDurationStr logged (Under Shift Target)'
+                      : 'Shift Target Met • Clocked Out at ${_formatTime(clockOutTime)} ($workedDurationStr)',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: isUnderTarget ? const Color(0xFFD97706) : const Color(0xFF6366F1),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        // Action Buttons: Resume Shift & Undo Clock-Out
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 40,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final error = await ref.read(attendanceProvider.notifier).clockIn();
+                    if (error != null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(error),
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                        );
+                      }
+                    } else {
+                      ref.read(notificationProvider.notifier).addNotification(
+                            AppNotification(
+                              title: 'Shift Resumed',
+                              message: 'Resumed work session at ${_formatTime(DateTime.now())}.',
+                              time: 'Just now',
+                              icon: LucideIcons.play,
+                              category: 'Attendance',
+                            ),
+                          );
+                    }
+                  },
+                  icon: const Icon(LucideIcons.play, size: 15, color: Colors.white),
+                  label: const Text(
+                    'Resume Shift',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 40,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final error = await ref.read(attendanceProvider.notifier).undoClockOut();
+                    if (error != null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(error),
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                        );
+                      }
+                    } else {
+                      ref.read(notificationProvider.notifier).addNotification(
+                            AppNotification(
+                              title: 'Clock-Out Undone',
+                              message: 'Accidental clock-out reverted. Work session restored.',
+                              time: 'Just now',
+                              icon: LucideIcons.undo2,
+                              category: 'Attendance',
+                            ),
+                          );
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Accidental clock-out reverted! Work session restored.'),
+                            backgroundColor: Color(0xFF10B981),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(LucideIcons.undo2, size: 15, color: Color(0xFF6366F1)),
+                  label: const Text(
+                    'Undo Clock-Out',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF6366F1),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFF6366F1), width: 1.2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

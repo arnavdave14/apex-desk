@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -18,6 +19,7 @@ import '../../providers/employees_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/project_chat_provider.dart';
 import '../../providers/projects_provider.dart';
+import '../../providers/workspace_chat_unread_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../services/project_service.dart';
 import '../../services/task_service.dart';
@@ -94,12 +96,30 @@ class _EnterpriseSlackWorkspaceScreenState
   @override
   void initState() {
     super.initState();
+    if (widget.initialProjectId != null) {
+      _activeProjectId = widget.initialProjectId;
+    }
     _messageInputCtrl.addListener(_handleInputChanged);
     Future.microtask(() {
       try {
         ref.read(allWorkspaceTasksProvider.notifier).refresh();
+        ref.read(employeesProvider.notifier).refresh();
+        ref.read(projectsProvider.notifier).load();
+        ref.read(workspaceChatUnreadProvider.notifier).refresh();
       } catch (_) {}
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant EnterpriseSlackWorkspaceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialProjectId != null && widget.initialProjectId != oldWidget.initialProjectId) {
+      setState(() {
+        _activeProjectId = widget.initialProjectId;
+        _activeTitle = '';
+      });
+      ref.read(workspaceChatUnreadProvider.notifier).markProjectRead(widget.initialProjectId!);
+    }
   }
 
   @override
@@ -448,7 +468,7 @@ class _EnterpriseSlackWorkspaceScreenState
   }) {
     final allTasks = ref.read(allWorkspaceTasksProvider);
     if (allTasks.isEmpty) {
-      ToastService.warning(context, 'No Jira tasks available to log progress for.', title: 'No Tasks');
+      ToastService.warning(context, 'No Rocks available to log progress for.', title: 'No Rocks');
       return;
     }
 
@@ -488,7 +508,7 @@ class _EnterpriseSlackWorkspaceScreenState
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Log Task Progress & Hours',
+                      'Log Rock Progress & Hours',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -503,7 +523,7 @@ class _EnterpriseSlackWorkspaceScreenState
                     children: [
                       // Task selection
                       const Text(
-                        'SELECT JIRA TASK',
+                        'SELECT ROCK',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Colors.grey),
                       ),
                       const SizedBox(height: 6),
@@ -708,7 +728,7 @@ class _EnterpriseSlackWorkspaceScreenState
                       ref.read(todayTasksProvider.notifier).refresh();
 
                       await chatNotifier.sendMessage(
-                        text: '[JIRA_UPDATE] 🚀 *Jira Task Update Logged for "${selectedTask.title}"*\nSummary: $summary\nProgress: ${progressPercent.toInt()}% • ${hoursSpent.toStringAsFixed(1)} hrs logged • $selectedStatus',
+                        text: '[ROCK_UPDATE] 🚀 *Rock Update Logged for "${selectedTask.title}"*\nSummary: $summary\nProgress: ${progressPercent.toInt()}% • ${hoursSpent.toStringAsFixed(1)} hrs logged • $selectedStatus',
                         messageType: 'SYSTEM_UPDATE',
                       );
 
@@ -746,89 +766,255 @@ class _EnterpriseSlackWorkspaceScreenState
     final allTasks = ref.read(allWorkspaceTasksProvider);
     final raw = input.trim();
 
-    // If user enters /update or /jira without parameters, open the interactive dialog
-    if (raw == '/update' || raw == '/jira') {
+    if (!raw.startsWith('/rock') && !raw.startsWith('/update') && !raw.startsWith('/jira')) {
+      return false;
+    }
+
+    // Bare command fallback -> open interactive dialog
+    if (raw == '/update' || raw == '/jira' || raw == '/rock') {
       _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier);
       return true;
     }
 
-    // 1. /update/jira/<task_name> <work_summary> OR /jira <task_name> <work_summary>
-    if (raw.startsWith('/update/jira/') || raw.startsWith('/jira ')) {
-      String targetQuery = '';
-      String summary = '';
+    // Extract payload after command
+    String payload = '';
+    if (raw.startsWith('/update/rock/')) {
+      payload = raw.substring('/update/rock/'.length).trim();
+    } else if (raw.startsWith('/update/jira/')) {
+      payload = raw.substring('/update/jira/'.length).trim();
+    } else if (raw.startsWith('/rock ')) {
+      payload = raw.substring('/rock '.length).trim();
+    } else if (raw.startsWith('/update ')) {
+      payload = raw.substring('/update '.length).trim();
+    } else if (raw.startsWith('/jira ')) {
+      payload = raw.substring('/jira '.length).trim();
+    }
 
-      if (raw.startsWith('/update/jira/')) {
-        final rest = raw.substring('/update/jira/'.length).trim();
-        final spaceIdx = rest.indexOf(' ');
-        if (spaceIdx != -1) {
-          targetQuery = rest.substring(0, spaceIdx).trim();
-          summary = rest.substring(spaceIdx + 1).trim();
-        } else {
-          targetQuery = rest;
-        }
-      } else {
-        final rest = raw.substring('/jira '.length).trim();
-        final spaceIdx = rest.indexOf(' ');
-        if (spaceIdx != -1) {
-          targetQuery = rest.substring(0, spaceIdx).trim();
-          summary = rest.substring(spaceIdx + 1).trim();
-        } else {
-          targetQuery = rest;
+    if (payload.isEmpty) {
+      _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier);
+      return true;
+    }
+
+    // 1. Extract @mention if present
+    final mentionRegex = RegExp(r'@([a-zA-Z0-9_\-\.]+)');
+    final mentionMatch = mentionRegex.firstMatch(payload);
+    String? mentionedEmployee = mentionMatch?.group(1);
+    if (mentionMatch != null) {
+      payload = payload.replaceFirst(mentionMatch.group(0)!, '').trim();
+    }
+
+    // 2. Extract hours (e.g. 2h, 2.5h, 4 hrs, 3 hours)
+    final hoursRegex = RegExp(r'\b(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b', caseSensitive: false);
+    final hoursMatch = hoursRegex.firstMatch(payload);
+    double? parsedHours;
+    if (hoursMatch != null) {
+      parsedHours = double.tryParse(hoursMatch.group(1)!);
+      payload = payload.replaceFirst(hoursMatch.group(0)!, '').trim();
+    }
+
+    // 3. Extract progress % (e.g. 80%, 100%, 25%)
+    final progressRegex = RegExp(r'\b(\d{1,3})\s*%', caseSensitive: false);
+    final progressMatch = progressRegex.firstMatch(payload);
+    int? parsedProgress;
+    if (progressMatch != null) {
+      parsedProgress = int.tryParse(progressMatch.group(1)!)?.clamp(0, 100);
+      payload = payload.replaceFirst(progressMatch.group(0)!, '').trim();
+    }
+
+    // Clean up multiple spaces or leading colons/dashes
+    payload = payload.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (payload.startsWith(':') || payload.startsWith('-')) {
+      payload = payload.substring(1).trim();
+    }
+
+    final isCreateAction = payload.toLowerCase().startsWith('new ') ||
+        payload.toLowerCase().startsWith('create ') ||
+        payload.toLowerCase().startsWith('assign ') ||
+        (mentionedEmployee != null && parsedHours == null && parsedProgress == null);
+
+    // ─── ACTION 1: CREATE / ASSIGN NEW ROCK VIA MESSAGE ─────────────────────
+    if (isCreateAction) {
+      String title = payload;
+      for (final prefix in ['new ', 'create ', 'assign ']) {
+        if (title.toLowerCase().startsWith(prefix)) {
+          title = title.substring(prefix.length).trim();
+          break;
         }
       }
+      if (title.isEmpty) title = 'New Rock Deliverable';
 
-      final match = allTasks.cast<TodayTask?>().firstWhere(
-        (t) =>
-            t != null &&
-            (t.title.toLowerCase().contains(targetQuery.toLowerCase()) ||
-                t.id.toString() == targetQuery),
-        orElse: () => null,
+      final allEmployees = ref.read(employeesProvider);
+      dynamic assignedEmp;
+      if (mentionedEmployee != null) {
+        assignedEmp = allEmployees.cast<dynamic>().where((e) =>
+          e.name.toString().toLowerCase() == mentionedEmployee.toLowerCase() ||
+          e.employeeId.toString().toLowerCase() == mentionedEmployee.toLowerCase() ||
+          e.id.toString().toLowerCase() == mentionedEmployee.toLowerCase()
+        ).firstOrNull;
+      } else if (_isDm && _dmTargetEmployeeName != null) {
+        assignedEmp = allEmployees.cast<dynamic>().where((e) =>
+          e.name.toString().toLowerCase() == _dmTargetEmployeeName!.toLowerCase()
+        ).firstOrNull;
+      }
+
+      final now = DateTime.now();
+      final effectiveEmpName = assignedEmp != null
+          ? assignedEmp.name.toString()
+          : (mentionedEmployee ?? (_isDm && _dmTargetEmployeeName != null ? _dmTargetEmployeeName! : ''));
+      final effectiveEmpId = assignedEmp != null
+          ? (assignedEmp.employeeId ?? assignedEmp.id).toString()
+          : (mentionedEmployee ?? '');
+
+      final isPersonal = effectiveEmpName.isEmpty && !_isDm;
+      final newTask = TodayTask(
+        id: 0,
+        title: title,
+        taskType: isPersonal ? 'Personal' : 'Employee',
+        category: _activeProjectId != null ? 'Project' : 'General',
+        projectId: _activeProjectId,
+        assignedTo: effectiveEmpId.isNotEmpty ? effectiveEmpId : null,
+        assignedEmployeeName: effectiveEmpName,
+        createdAt: now,
+        updatedAt: now,
       );
 
-      if (match != null) {
-        // Open the interactive dialog with preselected task & prefilled summary
-        _openQuickTaskProgressDialog(
-          context,
-          preselectedTask: match,
-          initialSummary: summary.isNotEmpty ? summary : null,
-          chatNotifier: chatNotifier,
+      try {
+        await ref.read(todayTasksProvider.notifier).addTask(newTask);
+        ref.read(allWorkspaceTasksProvider.notifier).refresh();
+
+        final assigneeTag = effectiveEmpName.isNotEmpty ? '@$effectiveEmpName' : 'Personal Rock';
+        await chatNotifier.sendMessage(
+          text: '[ROCK] 🎯 *New Rock Created: "$title"*\n• Assigned to: $assigneeTag\n• Scope: ${_activeProjectId != null ? "Project Rock" : "Workspace"}\nType `/rock <hours>h <% progress> <update>` to log progress anytime!',
+          messageType: 'SYSTEM_UPDATE',
         );
-        return true;
-      } else {
+
         if (mounted) {
-          ToastService.warning(
+          ToastService.success(
             context,
-            'No Jira task found matching "$targetQuery". Available tasks: ${allTasks.take(3).map((t) => t.title).join(", ")}',
-            title: 'Task Not Found',
+            'Created Rock "$title" for $assigneeTag directly from message!',
+            title: 'Rock Created',
           );
+        }
+        return true;
+      } catch (e) {
+        if (mounted) {
+          ToastService.error(context, 'Failed to create Rock: $e', title: 'Creation Error');
         }
         return false;
       }
-    } else if (raw.startsWith('/update ')) {
-      final summary = raw.substring('/update '.length).trim();
-
-      final currentUser = ref.read(currentUserProvider).value;
-      final profile = ref.read(profileProvider);
-      final myEmpId = currentUser?.employeeId ?? profile.employeeId;
-
-      final myTask = allTasks.cast<TodayTask?>().firstWhere(
-        (t) =>
-            t != null &&
-            (t.assignedTo == myEmpId ||
-                t.assignedEmployeeName.toLowerCase() == (currentUser?.name ?? '').toLowerCase() ||
-                (_activeProjectId != null && t.projectId == _activeProjectId)),
-        orElse: () => allTasks.isNotEmpty ? allTasks.first : null,
-      );
-
-      _openQuickTaskProgressDialog(
-        context,
-        preselectedTask: myTask,
-        initialSummary: summary.isNotEmpty ? summary : null,
-        chatNotifier: chatNotifier,
-      );
-      return true;
     }
-    return false;
+
+    // ─── ACTION 2: LOG HOURS & PROGRESS DIRECTLY TO ROCK VIA MESSAGE ─────────
+    final currentUser = ref.read(currentUserProvider).value;
+    final profile = ref.read(profileProvider);
+    final myEmpId = currentUser?.employeeId ?? profile.employeeId;
+    final myName = currentUser?.name ?? profile.name;
+
+    // Find the best target Rock to update:
+    TodayTask? targetTask;
+
+    // A. Check if any word/token matches a task title in this channel
+    if (payload.isNotEmpty) {
+      for (final t in allTasks) {
+        final lowerTitle = t.title.toLowerCase();
+        final lowerPayload = payload.toLowerCase();
+        if (lowerPayload.contains(lowerTitle) ||
+            (lowerTitle.length >= 3 && lowerPayload.startsWith(lowerTitle)) ||
+            t.id.toString() == payload.split(' ').first) {
+          targetTask = t;
+          if (lowerPayload.startsWith(lowerTitle)) {
+            payload = payload.substring(lowerTitle.length).trim();
+          }
+          break;
+        }
+      }
+    }
+
+    // B. If employee was mentioned, search their tasks
+    if (targetTask == null && mentionedEmployee != null) {
+      targetTask = allTasks.cast<TodayTask?>().where((t) =>
+        t != null &&
+        (t.assignedEmployeeName.toLowerCase() == mentionedEmployee.toLowerCase() ||
+         t.assignedTo?.toLowerCase() == mentionedEmployee.toLowerCase())
+      ).firstOrNull;
+    }
+
+    // C. If in a DM channel, look for DM target tasks or user's tasks
+    if (targetTask == null && _isDm && _dmTargetEmployeeName != null) {
+      targetTask = allTasks.cast<TodayTask?>().where((t) =>
+        t != null &&
+        (t.assignedEmployeeName.toLowerCase() == _dmTargetEmployeeName!.toLowerCase() ||
+         t.assignedTo == _dmTargetEmployeeId)
+      ).firstOrNull;
+    }
+
+    // D. Search current user's task in active project or channel
+    targetTask ??= allTasks.cast<TodayTask?>().where((t) =>
+      t != null &&
+      (_activeProjectId == null || t.projectId == _activeProjectId) &&
+      (t.assignedTo == myEmpId ||
+       t.assignedEmployeeName.toLowerCase() == myName.toLowerCase() ||
+       t.isPersonal)
+    ).firstOrNull;
+
+    // E. Fallback: first available task in this project/workspace
+    targetTask ??= allTasks.cast<TodayTask?>().where((t) =>
+      t != null && (_activeProjectId == null || t.projectId == _activeProjectId)
+    ).firstOrNull ?? (allTasks.isNotEmpty ? allTasks.first : null);
+
+    if (targetTask == null) {
+      if (mounted) {
+        ToastService.warning(
+          context,
+          'No active Rock found in this workspace to log progress to. Use "/rock @employee <title>" to create one first.',
+          title: 'No Rock Available',
+        );
+      }
+      return false;
+    }
+
+    final double effectiveHours = parsedHours ?? 1.0;
+    final int effectiveProgress = parsedProgress ?? (targetTask.isCompleted ? 100 : 75);
+    final String statusAfter = effectiveProgress >= 100 ? 'Completed' : 'In Progress';
+    final String summary = payload.isNotEmpty
+        ? payload
+        : 'Logged ${effectiveHours.toStringAsFixed(1)}h & updated progress to $effectiveProgress%';
+
+    try {
+      await TaskService().postTaskDailyUpdate(
+        taskId: targetTask.id,
+        summary: summary,
+        hoursSpent: effectiveHours,
+        progressPercent: effectiveProgress,
+        statusAfter: statusAfter,
+      );
+
+      ref.read(allWorkspaceTasksProvider.notifier).refresh();
+      ref.read(todayTasksProvider.notifier).refresh();
+
+      await chatNotifier.sendMessage(
+        text: '[ROCK_UPDATE] 🚀 *Rock Update Logged for "${targetTask.title}"*\n'
+            '• Progress: $effectiveProgress%\n'
+            '• Time Logged: ${effectiveHours.toStringAsFixed(1)} hrs\n'
+            '• Status: $statusAfter\n'
+            '• Summary: $summary',
+        messageType: 'SYSTEM_UPDATE',
+      );
+
+      if (mounted) {
+        ToastService.success(
+          context,
+          'Logged $effectiveProgress% progress & ${effectiveHours.toStringAsFixed(1)}h to "${targetTask.title}" directly from chat!',
+          title: 'Rock Progress Logged',
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ToastService.error(context, 'Failed to log update: $e', title: 'Update Error');
+      }
+      return false;
+    }
   }
 
   Future<void> _sendMessage(ProjectChatNotifier chatNotifier) async {
@@ -917,7 +1103,7 @@ class _EnterpriseSlackWorkspaceScreenState
               ? '@$targetEmployeeName'
               : 'Team');
       await chatNotifier.sendMessage(
-        text: '[JIRA_TASK] New Jira task "${createdTask.title}" assigned to $assigneeStr. Check the Jira Tasks panel to view requirements and log updates.',
+        text: '[ROCK] New Rock "${createdTask.title}" assigned to $assigneeStr. Check the Project Rocks panel to view requirements and log updates.',
         messageType: 'SYSTEM_UPDATE',
       );
     }
@@ -986,7 +1172,7 @@ class _EnterpriseSlackWorkspaceScreenState
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Optionally link this channel to a project to sync team members and Jira tasks',
+                        'Optionally link this channel to a project to sync team members and Rocks',
                         style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.grey.shade600),
                       ),
                       const SizedBox(height: 6),
@@ -1340,11 +1526,33 @@ class _EnterpriseSlackWorkspaceScreenState
         userDesig.contains('hod');
 
     // Filter projects into channels and direct messages
-    final channelProjects = allProjects.where((p) => !p.isDirectMessage).toList();
-    final dmProjects = allProjects.where((p) => p.isDirectMessage).toList();
+    final channelProjects = allProjects.where((p) => p.isChannel).toList();
+    final dmProjects = allProjects.where((p) => p.isDirectMessage || p.projectType == 'DM' || p.projectName.startsWith('DM:')).toList();
 
-    // Auto-select initial channel if none selected
-    if (_activeProjectId == null && (channelProjects.isNotEmpty || dmProjects.isNotEmpty)) {
+    // Auto-select initial channel or sync title if project already active
+    if (_activeProjectId != null && (_activeTitle.isEmpty || _activeTitle == 'ApexDesk Workspace')) {
+      final activeProj = allProjects.where((p) => p.numericId == _activeProjectId).firstOrNull;
+      if (activeProj != null) {
+        _isDm = activeProj.isDirectMessage || activeProj.projectType == 'DM' || activeProj.projectName.startsWith('DM:');
+        if (_isDm) {
+          final parts = activeProj.projectName.replaceFirst(RegExp(r'^DM:\s*', caseSensitive: false), '').split('&');
+          String targetName = '';
+          if (parts.length >= 2) {
+            final p0 = parts[0].trim();
+            final p1 = parts[1].trim();
+            targetName = p0.toLowerCase() == currentUserName.toLowerCase() ? p1 : p0;
+          } else {
+            targetName = parts[0].trim();
+          }
+          _dmTargetEmployeeName = targetName;
+          _activeTitle = '@ $targetName';
+          _activeSubtitle = 'Direct Message';
+        } else {
+          _activeTitle = activeProj.projectName;
+          _activeSubtitle = activeProj.description.isNotEmpty ? activeProj.description : 'Team Channel';
+        }
+      }
+    } else if (_activeProjectId == null && (channelProjects.isNotEmpty || dmProjects.isNotEmpty)) {
       if (channelProjects.isNotEmpty) {
         final general = channelProjects.firstWhere(
           (p) => p.projectName.contains('general'),
@@ -1572,6 +1780,7 @@ class _EnterpriseSlackWorkspaceScreenState
                           isSelected: isSelected,
                           isDark: isDark,
                           onTap: () {
+                            ref.read(workspaceChatUnreadProvider.notifier).markProjectRead(project.numericId);
                             setState(() {
                               _activeProjectId = project.numericId;
                               _activeTitle = project.projectName;
@@ -1588,29 +1797,77 @@ class _EnterpriseSlackWorkspaceScreenState
 
                       const SizedBox(height: 16),
 
+                      // ── PERSONAL NOTES SECTION ────────────────────────────
+                      _buildSectionHeader(
+                        title: 'PERSONAL NOTES',
+                        count: 1,
+                        isDark: isDark,
+                      ),
+                      const SizedBox(height: 4),
+                      _buildPersonalNotesItem(
+                        currentUserName: currentUserName,
+                        currentEmpId: currentEmpId,
+                        dmProjects: dmProjects,
+                        isDark: isDark,
+                      ),
+
+                      const SizedBox(height: 16),
+
                       // ── DIRECT MESSAGES SECTION ────────────────────────────
                       _buildSectionHeader(
                         title: 'DIRECT MESSAGES',
-                        count: allEmployees.length,
+                        count: allEmployees.where((e) => e.name.trim().toLowerCase() != currentUserName.trim().toLowerCase()).length,
                         isDark: isDark,
                       ),
                       const SizedBox(height: 4),
 
-                      // List all employees for 1-on-1 DMs
+                      // List all colleagues for 1-on-1 DMs (excluding self)
                       ...allEmployees
-                          .where((emp) =>
-                              emp.name.toLowerCase().contains(_searchFilterText) ||
-                              emp.designation.toLowerCase().contains(_searchFilterText))
+                          .where((emp) {
+                            final isSelf = emp.name.trim().toLowerCase() == currentUserName.trim().toLowerCase() ||
+                                (currentEmpId.isNotEmpty && emp.employeeId.isNotEmpty && emp.employeeId == currentEmpId);
+                            if (isSelf) return false;
+                            if (_searchFilterText.isEmpty) return true;
+                            return emp.name.toLowerCase().contains(_searchFilterText) ||
+                                emp.designation.toLowerCase().contains(_searchFilterText);
+                          })
                           .map((emp) {
                         // Find or match DM project for this employee safely
-                        final dmProj = dmProjects.where(
-                          (p) => p.projectName.toLowerCase().contains(emp.name.toLowerCase()),
-                        ).firstOrNull;
+                        final curName = currentUserName.toLowerCase().trim();
+                        final curId = currentEmpId.toLowerCase().trim();
+                        final isCurrentAdmin = widget.isAdmin || userRole == 'ADMIN';
+
+                        final targetName = emp.name.toLowerCase().trim();
+                        final targetEmpId = emp.employeeId.toLowerCase().trim();
+
+                        bool matchesDm(ProjectModel p) {
+                          final isDm = p.isDirectMessage ||
+                              p.projectType.toUpperCase() == 'DM' ||
+                              p.projectName.toLowerCase().startsWith('dm:');
+                          if (!isDm) return false;
+
+                          final pName = p.projectName.toLowerCase();
+                          if (pName.contains('personal note')) return false;
+
+                          final matchesTarget = (targetName.isNotEmpty && pName.contains(targetName)) ||
+                              (targetEmpId.isNotEmpty && pName.contains(targetEmpId));
+                          if (!matchesTarget) return false;
+
+                          final matchesCurrent = (curName.isNotEmpty && pName.contains(curName)) ||
+                              (curId.isNotEmpty && pName.contains(curId)) ||
+                              (isCurrentAdmin && pName.contains('admin'));
+                          return matchesCurrent;
+                        }
+
+                        final dmProj = dmProjects.where(matchesDm).firstOrNull ??
+                            allProjects.where(matchesDm).firstOrNull;
+
                         final isSelected = _isDm && _dmTargetEmployeeName == emp.name;
 
                         return _buildDmItem(
                           projectId: dmProj?.numericId ?? 0,
                           name: emp.name,
+                          employeeId: emp.employeeId,
                           role: emp.designation.isNotEmpty ? emp.designation : emp.role,
                           isSelected: isSelected,
                           isDark: isDark,
@@ -1640,17 +1897,19 @@ class _EnterpriseSlackWorkspaceScreenState
                               ));
                               if (created != null) {
                                 targetDm = created;
-                                if (currentEmpId.isNotEmpty) {
-                                  await service.addProjectMember(created.id, currentEmpId, currentUserName, role: 'Member');
-                                }
-                                await service.addProjectMember(created.id, emp.employeeId.isNotEmpty ? emp.employeeId : emp.id, emp.name, role: 'Member');
                                 ref.read(projectsProvider.notifier).load();
                               }
                             }
 
-                            if (mounted && targetDm != null) {
+                            final activeDm = targetDm;
+                            if (mounted && activeDm != null) {
+                              ref.read(workspaceChatUnreadProvider.notifier).markProjectRead(
+                                activeDm.numericId,
+                                senderName: emp.name,
+                                senderId: emp.employeeId,
+                              );
                               setState(() {
-                                _activeProjectId = targetDm!.numericId;
+                                _activeProjectId = activeDm.numericId;
                                 _activeTitle = '@ ${emp.name}';
                                 _activeSubtitle = emp.designation.isNotEmpty
                                     ? '${emp.designation} • Direct Message'
@@ -1834,7 +2093,7 @@ class _EnterpriseSlackWorkspaceScreenState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _isDm ? 'Tasks: $_dmTargetEmployeeName' : 'Jira Project Tasks',
+                                _isDm ? 'Rocks: $_dmTargetEmployeeName' : 'Project Rocks',
                                 style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
@@ -1842,7 +2101,7 @@ class _EnterpriseSlackWorkspaceScreenState
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                '${activeContextTasks.length} active issues',
+                                '${activeContextTasks.length} active rocks',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: isDark ? Colors.white54 : const Color(0xFF64748B),
@@ -1854,7 +2113,7 @@ class _EnterpriseSlackWorkspaceScreenState
                         if (widget.isAdmin)
                           IconButton(
                             icon: const Icon(LucideIcons.plusCircle, size: 18, color: Color(0xFF2563EB)),
-                            tooltip: 'Assign New Task',
+                            tooltip: 'Assign New Rock',
                             onPressed: () => _openTaskCreationDialog(
                               context,
                               targetEmployeeName: _dmTargetEmployeeName,
@@ -1990,8 +2249,10 @@ class _EnterpriseSlackWorkspaceScreenState
   }) {
     return Consumer(
       builder: (context, ref, _) {
+        final summaryUnread = ref.watch(workspaceChatUnreadProvider).unreadFor(projectId);
         final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
-        final unread = isSelected ? 0 : (unreadAsync.value ?? 0);
+        final fallbackUnread = unreadAsync.value ?? 0;
+        final unread = isSelected ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 2),
@@ -2047,9 +2308,143 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  Widget _buildPersonalNotesItem({
+    required String currentUserName,
+    required String currentEmpId,
+    required List<ProjectModel> dmProjects,
+    required bool isDark,
+  }) {
+    final personalNotesProj = dmProjects.where((p) {
+      final nameLower = p.projectName.toLowerCase();
+      return nameLower.startsWith('personal notes') ||
+          nameLower == 'dm: ${currentUserName.toLowerCase()} & ${currentUserName.toLowerCase()}';
+    }).firstOrNull;
+
+    final isSelected = _isDm && _dmTargetEmployeeName == 'Personal Notes';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? const Color(0xFF10B981).withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ListTile(
+        dense: true,
+        visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        leading: Stack(
+          alignment: Alignment.bottomRight,
+          children: [
+            CircleAvatar(
+              radius: 13,
+              backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.2),
+              child: const Icon(LucideIcons.fileText, size: 14, color: Color(0xFF10B981)),
+            ),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  width: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Personal Notes',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                  color: isSelected
+                      ? const Color(0xFF10B981)
+                      : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'You',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF10B981),
+                ),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Text(
+          'Jot down personal stuff & drafts',
+          style: TextStyle(
+            fontSize: 10.5,
+            color: isDark ? Colors.white38 : Colors.grey.shade500,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () async {
+          ProjectModel? targetDm = personalNotesProj;
+          if (targetDm == null) {
+            final service = ProjectService();
+            final created = await service.createProject(ProjectModel(
+              id: '0',
+              projectName: 'Personal Notes - $currentUserName',
+              clientName: 'Personal',
+              companyName: 'ApexDesk Workspace',
+              manager: currentUserName,
+              budget: 0.0,
+              startDate: DateTime.now(),
+              deadline: DateTime.now().add(const Duration(days: 365)),
+              status: 'Running',
+              priority: 'Low',
+              description: 'Private personal notebook & scratchpad for $currentUserName',
+              progress: 0.0,
+              projectType: 'DM',
+              teamMembers: [currentUserName],
+              memberCount: 1,
+              totalTasks: 0,
+              completedTasks: 0,
+              createdAt: DateTime.now(),
+            ));
+            if (created != null) {
+              targetDm = created;
+              ref.read(projectsProvider.notifier).load();
+            }
+          }
+
+          if (mounted && targetDm != null) {
+            setState(() {
+              _activeProjectId = targetDm!.numericId;
+              _activeTitle = '📝 Personal Notes';
+              _activeSubtitle = 'Private to you • Scratchpad, drafts & thoughts';
+              _isDm = true;
+              _dmTargetEmployeeName = 'Personal Notes';
+              _dmTargetEmployeeId = currentEmpId;
+            });
+          }
+        },
+      ),
+    );
+  }
+
   Widget _buildDmItem({
     required int projectId,
     required String name,
+    String? employeeId,
     required String role,
     required bool isSelected,
     required bool isDark,
@@ -2057,8 +2452,14 @@ class _EnterpriseSlackWorkspaceScreenState
   }) {
     return Consumer(
       builder: (context, ref, _) {
+        final summaryUnread = ref.watch(workspaceChatUnreadProvider).unreadFor(
+          projectId,
+          senderName: name,
+          senderId: employeeId,
+        );
         final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
-        final unread = isSelected ? 0 : (unreadAsync.value ?? 0);
+        final fallbackUnread = unreadAsync.value ?? 0;
+        final unread = isSelected ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 2),
@@ -2113,10 +2514,13 @@ class _EnterpriseSlackWorkspaceScreenState
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              role,
+              unread > 0 ? '• Sent you $unread new message${unread > 1 ? "s" : ""}' : role,
               style: TextStyle(
                 fontSize: 10.5,
-                color: isDark ? Colors.white38 : Colors.grey.shade500,
+                fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+                color: unread > 0
+                    ? const Color(0xFFEF4444)
+                    : (isDark ? Colors.white38 : Colors.grey.shade500),
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -2144,6 +2548,157 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  Future<void> _openQuickPersonalNotepad(BuildContext context, bool isDark) async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = ref.read(currentUserProvider).asData?.value;
+    final noteKey = 'personal_notes_${user?.id ?? "default"}';
+    final savedNote = prefs.getString(noteKey) ?? '';
+    final noteCtrl = TextEditingController(text: savedNote);
+
+    if (!context.mounted) return;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return Dialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Container(
+              width: 520,
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(LucideIcons.fileText, color: Color(0xFF10B981), size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Personal Notepad & Scratchpad',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            Text(
+                              'Private to you • Auto-saved locally',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? Colors.white54 : Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(LucideIcons.x, size: 18),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 12,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Jot down personal reminders, thoughts, to-dos, code snippets, or notes...',
+                      hintStyle: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? Colors.white30 : Colors.black38,
+                      ),
+                      filled: true,
+                      fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: noteCtrl.text));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Notes copied to clipboard!'),
+                              backgroundColor: Color(0xFF10B981),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.copy, size: 14),
+                        label: const Text('Copy Notes'),
+                      ),
+                      Row(
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: const Text('Close'),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              await prefs.setString(noteKey, noteCtrl.text);
+                              if (context.mounted) {
+                                Navigator.of(ctx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Personal notes saved successfully!'),
+                                    backgroundColor: Color(0xFF10B981),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(LucideIcons.check, size: 15),
+                            label: const Text('Save Note'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildChatHeader(
     BuildContext context, {
     required bool isDark,
@@ -2153,6 +2708,7 @@ class _EnterpriseSlackWorkspaceScreenState
     required ProjectChatState? chatState,
     required bool isTeamLeadOrHOD,
   }) {
+    final isPersonalNotes = _dmTargetEmployeeName == 'Personal Notes';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
@@ -2166,9 +2722,13 @@ class _EnterpriseSlackWorkspaceScreenState
       child: Row(
         children: [
           Icon(
-            isDm ? LucideIcons.atSign : LucideIcons.hash,
+            isPersonalNotes
+                ? LucideIcons.fileText
+                : (isDm ? LucideIcons.atSign : LucideIcons.hash),
             size: 20,
-            color: const Color(0xFF6366F1),
+            color: isPersonalNotes
+                ? const Color(0xFF10B981)
+                : const Color(0xFF6366F1),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -2242,7 +2802,7 @@ class _EnterpriseSlackWorkspaceScreenState
               ),
               icon: const Icon(LucideIcons.plusCircle, size: 14, color: Colors.white),
               label: const Text(
-                'Assign Jira Task',
+                'Assign Rock',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
               ),
               style: FilledButton.styleFrom(
@@ -2257,12 +2817,18 @@ class _EnterpriseSlackWorkspaceScreenState
           ],
 
           IconButton(
+            icon: const Icon(LucideIcons.fileEdit, size: 18),
+            tooltip: 'Personal Notepad & Scratchpad',
+            onPressed: () => _openQuickPersonalNotepad(context, isDark),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
             icon: Icon(
               LucideIcons.kanbanSquare,
               size: 18,
               color: _isJiraPanelOpen ? const Color(0xFF38BDF8) : (isDark ? Colors.white70 : Colors.black87),
             ),
-            tooltip: 'Toggle Jira Tasks & Sprints',
+            tooltip: 'Toggle Project Rocks & Milestones',
             onPressed: () => setState(() => _isJiraPanelOpen = !_isJiraPanelOpen),
           ),
         ],
@@ -2856,29 +3422,37 @@ class _EnterpriseSlackWorkspaceScreenState
     bool isMe = false,
     required ProjectChatNotifier chatNotifier,
   }) {
-    final isJiraUpdate = msg.message.startsWith('[JIRA_UPDATE]');
+    final isRockUpdate = msg.message.startsWith('[ROCK_UPDATE]') ||
+        msg.message.startsWith('[JIRA_UPDATE]') ||
+        msg.message.contains('*Rock Update Logged') ||
+        msg.message.contains('*Jira Task Update Logged');
     final isWorkUpdate = msg.message.startsWith('[WORK_UPDATE]');
 
-    final cardTitle = isJiraUpdate
-        ? 'JIRA TASK PROGRESS UPDATE'
-        : (isWorkUpdate ? 'DAILY WORK LOG UPDATE' : 'JIRA TASK CARD');
+    final cardTitle = isRockUpdate
+        ? 'ROCK PROGRESS UPDATE'
+        : (isWorkUpdate ? 'DAILY WORK LOG UPDATE' : 'ROCK CARD');
 
-    final cardIcon = isJiraUpdate
+    final cardIcon = isRockUpdate
         ? LucideIcons.badgeCheck
         : (isWorkUpdate ? LucideIcons.calendarCheck2 : LucideIcons.kanbanSquare);
 
-    final cardColor = isJiraUpdate
+    final cardColor = isRockUpdate
         ? const Color(0xFF6366F1)
         : (isWorkUpdate ? const Color(0xFF10B981) : const Color(0xFF38BDF8));
 
-    final badgeLabel = isJiraUpdate
+    final badgeLabel = isRockUpdate
         ? 'PROGRESS LOGGED'
         : (isWorkUpdate ? 'TODAY\'S UPDATE' : 'HIGH PRIORITY');
 
     final cleanText = msg.message
+        .replaceFirst('[ROCK]', '')
+        .replaceFirst('[ROCK_UPDATE]', '')
         .replaceFirst('[JIRA_TASK]', '')
         .replaceFirst('[JIRA_UPDATE]', '')
         .replaceFirst('[WORK_UPDATE]', '')
+        .replaceAll('*Jira Task Update Logged', '*Rock Update Logged')
+        .replaceAll('Jira Task', 'Rock')
+        .replaceAll('Jira task', 'Rock')
         .trim();
 
     final allTasks = ref.read(allWorkspaceTasksProvider);
@@ -3034,19 +3608,19 @@ class _EnterpriseSlackWorkspaceScreenState
                     // Show a toast indicating which task was opened
                     ToastService.info(
                       context,
-                      'Showing "${matchedTask.title}" in Jira Task Board →',
-                      title: 'Task Board',
+                      'Showing "${matchedTask.title}" in Rock Board →',
+                      title: 'Rock Board',
                     );
                   } else {
                     ToastService.info(
                       context,
-                      'Jira Task Board opened in the right panel.',
-                      title: 'Task Board',
+                      'Rock Board opened in the right panel.',
+                      title: 'Rock Board',
                     );
                   }
                 },
                 icon: const Icon(LucideIcons.externalLink, size: 12, color: Colors.white),
-                label: const Text('View in Task Board', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+                label: const Text('View in Rock Board', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
                 style: FilledButton.styleFrom(
                   backgroundColor: cardColor,
                   foregroundColor: Colors.white,
@@ -3083,19 +3657,24 @@ class _EnterpriseSlackWorkspaceScreenState
   }) {
     final commands = <Map<String, String>>[
       {
-        'cmd': '/update <work summary>',
-        'desc': 'Log daily work update to Today\'s Tasks',
-        'template': '/update ',
+        'cmd': '/rock 2h 80% <work summary>',
+        'desc': 'Log hours & progress directly via message (no popups)',
+        'template': '/rock 2h 80% ',
       },
       {
-        'cmd': '/update/jira/<task_name> <work_summary>',
-        'desc': 'Log daily update & 75% progress directly to a Jira task',
-        'template': '/update/jira/',
+        'cmd': '/rock @employee <title>',
+        'desc': 'Assign a Rock directly via message',
+        'template': '/rock @',
       },
       {
-        'cmd': '/jira <task_name> <work_summary>',
-        'desc': 'Shortcut to log progress & note to a Jira task',
-        'template': '/jira ',
+        'cmd': '/update <hours>h <work summary>',
+        'desc': 'Quick daily update for active Rock',
+        'template': '/update 2h ',
+      },
+      {
+        'cmd': '/rock',
+        'desc': 'Open interactive visual Rock dialog',
+        'template': '/rock',
       },
     ];
 
@@ -3135,7 +3714,7 @@ class _EnterpriseSlackWorkspaceScreenState
                   const Icon(LucideIcons.terminal, size: 13, color: Color(0xFF2563EB)),
                   const SizedBox(width: 6),
                   Text(
-                    'SLASH COMMANDS (CHAT & JIRA INTEGRATION)',
+                    'SLASH COMMANDS (CHAT & ROCK INTEGRATION)',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.bold,
@@ -3174,7 +3753,7 @@ class _EnterpriseSlackWorkspaceScreenState
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: Text(
-                  'TAP JIRA TASK TO AUTOFILL /update/jira/...',
+                  'TAP ROCK TO AUTOFILL /rock <task> 2h 80%...',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
@@ -3199,19 +3778,13 @@ class _EnterpriseSlackWorkspaceScreenState
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Text(
-                      'Log Progress',
+                      'Select Rock',
                       style: TextStyle(fontSize: 10, color: Color(0xFF2563EB), fontWeight: FontWeight.bold),
                     ),
                   ),
                   onTap: () {
                     setState(() => _showSlashSuggestions = false);
-                    if (_activeProjectId != null) {
-                      _openQuickTaskProgressDialog(
-                        context,
-                        preselectedTask: t,
-                        chatNotifier: ref.read(projectChatProvider(_activeProjectId!).notifier),
-                      );
-                    }
+                    _insertSlashCommand('/rock ${t.title} 2h 80% ');
                   },
                 );
               }),
@@ -3384,47 +3957,105 @@ class _EnterpriseSlackWorkspaceScreenState
               ),
               IconButton(
                 icon: const Icon(LucideIcons.slash, size: 18, color: Color(0xFF2563EB)),
-                tooltip: 'Slash commands (/update, /jira)',
-                onPressed: () => _insertSlashCommand('/'),
+                tooltip: 'Slash commands (/rock, /update)',
+                onPressed: () => _insertSlashCommand('/rock '),
               ),
-              InkWell(
-                onTap: () => _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier),
-                borderRadius: BorderRadius.circular(6),
+              PopupMenuButton<String>(
+                tooltip: 'Rock Quick Actions (or type /rock in message)',
+                offset: const Offset(0, -145),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                onSelected: (val) {
+                  if (val == 'log') {
+                    _insertSlashCommand('/rock 2h 80% ');
+                  } else if (val == 'assign') {
+                    if (widget.isAdmin) {
+                      _openTaskCreationDialog(
+                        context,
+                        targetEmployeeName: _dmTargetEmployeeName,
+                        targetEmployeeId: _dmTargetEmployeeId,
+                      );
+                    } else {
+                      _insertSlashCommand('/rock @');
+                    }
+                  } else if (val == 'dialog') {
+                    _openQuickTaskProgressDialog(context, chatNotifier: chatNotifier);
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  PopupMenuItem(
+                    value: 'log',
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.clock, size: 15, color: Color(0xFF10B981)),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Log Time & Progress', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                            Text('Inserts /rock 2h 80% into message', style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white54 : Colors.black54)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'assign',
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.plusCircle, size: 15, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Assign New Rock', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                            Text(widget.isAdmin ? 'Create & assign a Rock deliverable' : 'Inserts /rock @ into message', style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white54 : Colors.black54)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'dialog',
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.slidersHorizontal, size: 15, color: Color(0xFF8B5CF6)),
+                        const SizedBox(width: 10),
+                        const Text('Open Interactive Dialog', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   margin: const EdgeInsets.only(left: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                    border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3)),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(LucideIcons.gauge, size: 13, color: Color(0xFF10B981)),
+                      Icon(LucideIcons.zap, size: 13, color: Color(0xFF6366F1)),
                       SizedBox(width: 4),
                       Text(
-                        'Log Progress & Hours',
+                        '⚡ Rock',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF10B981),
+                          color: Color(0xFF6366F1),
                         ),
                       ),
+                      SizedBox(width: 2),
+                      Icon(LucideIcons.chevronDown, size: 11, color: Color(0xFF6366F1)),
                     ],
                   ),
                 ),
               ),
-              if (widget.isAdmin)
-                IconButton(
-                  icon: const Icon(LucideIcons.listPlus, size: 18, color: Color(0xFF2563EB)),
-                  tooltip: 'Assign Jira Task directly from chat',
-                  onPressed: () => _openTaskCreationDialog(
-                    context,
-                    targetEmployeeName: _dmTargetEmployeeName,
-                    targetEmployeeId: _dmTargetEmployeeId,
-                  ),
-                ),
               const Spacer(),
             ],
           ),
@@ -3441,9 +4072,11 @@ class _EnterpriseSlackWorkspaceScreenState
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _sendMessage(chatNotifier),
                   decoration: InputDecoration(
-                    hintText: _isDm
-                        ? 'Message $_dmTargetEmployeeName... Type @ to tag, / for commands'
-                        : 'Message $_activeTitle... Type @ to tag, / for commands',
+                    hintText: _dmTargetEmployeeName == 'Personal Notes'
+                        ? 'Write a personal note, to-do, or draft to yourself...'
+                        : (_isDm
+                            ? 'Message $_dmTargetEmployeeName... (or type /rock 2h 80% work done)'
+                            : 'Message $_activeTitle... (or type /rock 2h 80% work done)'),
                     hintStyle: TextStyle(
                       fontSize: 13,
                       color: isDark ? Colors.white38 : Colors.grey.shade400,
@@ -3601,20 +4234,33 @@ class _EnterpriseSlackWorkspaceScreenState
   }
 
   Widget _buildEmptyConversationView(bool isDark) {
+    final isPersonalNotes = _dmTargetEmployeeName == 'Personal Notes';
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(LucideIcons.messagesSquare, size: 48, color: isDark ? Colors.white24 : Colors.grey.shade300),
+          Icon(
+            isPersonalNotes ? LucideIcons.fileText : LucideIcons.messagesSquare,
+            size: 48,
+            color: isPersonalNotes
+                ? const Color(0xFF10B981)
+                : (isDark ? Colors.white24 : Colors.grey.shade300),
+          ),
           const SizedBox(height: 12),
           Text(
-            'Welcome to $_activeTitle!',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            isPersonalNotes ? 'Your Personal Notebook & Scratchpad' : 'Welcome to $_activeTitle!',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'This is the start of the conversation. Assign tasks or send a message below.',
-            style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Text(
+              isPersonalNotes
+                  ? 'This space is just for you. Jot down personal thoughts, reminders, to-dos, code snippets, or upload files that only you can see.'
+                  : 'This is the start of the conversation. Assign tasks or send a message below.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.grey.shade600),
+            ),
           ),
         ],
       ),

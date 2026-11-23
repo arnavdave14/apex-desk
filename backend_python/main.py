@@ -542,12 +542,13 @@ async def favicon():
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 # ── Register modular routers immediately after app creation ──
-from routers import attendance, core_modules, documents as doc_router, ledger
+from routers import attendance, core_modules, documents as doc_router, ledger, notes
 from ws_manager import sync_ws_manager
 app.include_router(attendance.router)
 app.include_router(core_modules.router)
 app.include_router(doc_router.router, prefix="/api")
 app.include_router(ledger.router)
+app.include_router(notes.router)
 
 
 def _resolve_sync_domain(path: str) -> str:
@@ -1939,10 +1940,15 @@ def create_employee(
 
 @app.get("/employees", response_model=List[schemas.UserResponse])
 def get_employees(
+    include_admins: bool = False,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_admin)
+    current_user: models.User = Depends(get_current_user)
 ):
-    employees = db.query(models.User).filter(models.User.role != "ADMIN").all()
+    is_admin = (current_user.role or "").upper() == "ADMIN"
+    if is_admin and not include_admins:
+        employees = db.query(models.User).filter(models.User.role != "ADMIN").all()
+    else:
+        employees = db.query(models.User).filter(models.User.is_active == True).all()
 
     today = datetime.now().date()
     target_year = today.year
@@ -1955,6 +1961,14 @@ def get_employees(
     # 1. Office setting weekly offs
     office_setting = db.query(models.OfficeSetting).first()
     weekly_offs = [d.strip().lower() for d in (office_setting.weekly_off_days if office_setting and office_setting.weekly_off_days else "Sunday").split(",") if d.strip()]
+    dept_weekly_offs_map = {}
+    if office_setting and getattr(office_setting, 'department_weekly_offs', None):
+        try:
+            raw_map = json.loads(office_setting.department_weekly_offs)
+            if isinstance(raw_map, dict):
+                dept_weekly_offs_map = {str(k).strip().lower(): [d.strip().lower() for d in str(v).split(",") if d.strip()] for k, v in raw_map.items()}
+        except Exception:
+            dept_weekly_offs_map = {}
     full_day_names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
     # 2. Holidays for target month
@@ -2036,10 +2050,12 @@ def get_employees(
             start_day_num = max(1, joining_date_val.day)
 
         total_working_days = 0
+        emp_dept = (getattr(e, 'department', None) or "").strip().lower()
+        emp_weekly_offs = dept_weekly_offs_map.get(emp_dept, weekly_offs)
         for d in range(start_day_num, days_in_month + 1):
             curr_d = date(target_year, target_month, d)
             day_name = full_day_names[curr_d.weekday()]
-            if day_name in weekly_offs:
+            if day_name in emp_weekly_offs:
                 continue
             if curr_d in holiday_dates:
                 continue
@@ -2074,6 +2090,9 @@ def get_employees(
         user_resp.attendance_percentage = att_percentage
         user_resp.present_days = present_days
         user_resp.total_working_days = total_working_days
+
+        if not is_admin and e.id != current_user.id:
+            user_resp.salary = 0.0
 
         res.append(user_resp)
 
@@ -2698,11 +2717,22 @@ def _compute_employee_leave_balance_data(
         for d in (getattr(office_setting, "weekly_off_days", None) or "Sunday").split(",")
         if d.strip()
     ]
+    dept_weekly_offs_map = {}
+    if office_setting and getattr(office_setting, 'department_weekly_offs', None):
+        try:
+            raw_map = json.loads(office_setting.department_weekly_offs)
+            if isinstance(raw_map, dict):
+                dept_weekly_offs_map = {str(k).strip().lower(): [d.strip().lower() for d in str(v).split(",") if d.strip()] for k, v in raw_map.items()}
+        except Exception:
+            dept_weekly_offs_map = {}
+
     weekday_map = {
         "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
         "friday": 4, "saturday": 5, "sunday": 6,
     }
-    weekly_off_nums = {weekday_map[d] for d in weekly_offs_raw if d in weekday_map}
+    emp_dept = (getattr(emp_user, 'department', None) or "").strip().lower()
+    emp_weekly_offs_raw = dept_weekly_offs_map.get(emp_dept, weekly_offs_raw)
+    weekly_off_nums = {weekday_map[d] for d in emp_weekly_offs_raw if d in weekday_map}
     if not weekly_off_nums:
         weekly_off_nums = {6}  # Sunday default
 
@@ -3302,6 +3332,8 @@ def update_admin_office_timings(
         setting.half_day_minimum_hours = max(0.0, payload.half_day_minimum_hours)
     if payload.weekly_off_days is not None:
         setting.weekly_off_days = payload.weekly_off_days.strip()
+    if payload.department_weekly_offs is not None:
+        setting.department_weekly_offs = payload.department_weekly_offs.strip()
     if payload.overtime_enabled is not None:
         setting.overtime_enabled = payload.overtime_enabled
     if payload.weekoff_overtime_enabled is not None:

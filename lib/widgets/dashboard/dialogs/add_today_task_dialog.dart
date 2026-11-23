@@ -411,8 +411,8 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                           const SizedBox(height: 16),
                         ],
 
-                        // ── 2. Task Title ────────────────────────────────────
-                        _sectionLabel('TASK TITLE', isDark),
+                        // ── 2. Rock Title ────────────────────────────────────
+                        _sectionLabel('ROCK TITLE', isDark),
                         TextFormField(
                           controller: _titleCtrl,
                           autofocus: true,
@@ -422,11 +422,11 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                             color: isDark ? Colors.white : const Color(0xFF0F172A),
                           ),
                           decoration: _inputDecoration(
-                            hint: 'What needs to be done?',
+                            hint: 'What is the rock / deliverable to achieve?',
                             isDark: isDark,
                           ),
                           validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Task title is required'
+                              ? 'Rock title is required'
                               : null,
                         ),
                         const SizedBox(height: 16),
@@ -525,7 +525,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                                       ),
                                     )
                                   : Text(
-                                      _isEditing ? 'Update Task' : 'Create Task',
+                                      _isEditing ? 'Update Rock' : 'Create Rock',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         color: isDark
@@ -572,7 +572,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _isEditing ? 'Edit Task' : 'Add Task',
+                  _isEditing ? 'Edit Rock' : 'Add Rock',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -583,8 +583,8 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
                 const SizedBox(height: 2),
                 Text(
                   _isEditing
-                      ? 'Update task details and tracking'
-                      : 'Plan your work for this day',
+                      ? 'Update rock details and milestone tracking'
+                      : 'Plan company milestones, deliverables, or personal to-dos',
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white54 : const Color(0xFF64748B),
@@ -715,7 +715,7 @@ class _TaskFormDialogState extends ConsumerState<TaskFormDialog> {
             padding: EdgeInsets.zero,
             child: ApexMenuHoverTile(
               label: 'Myself',
-              subtitle: 'Personal task',
+              subtitle: 'Personal rock',
               isDark: isDark,
               isSelected: !isAssigned,
               leading: Container(

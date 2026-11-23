@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,11 +13,18 @@ import '../providers/notification_provider.dart';
 import '../providers/employee_ui_provider.dart';
 import '../providers/impersonation_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/notes_provider.dart';
+import '../providers/workspace_chat_unread_provider.dart';
+import '../models/personal_note_model.dart';
 import '../services/api_config.dart';
 import 'notifications/notification_drawer.dart';
+import 'notifications/incoming_chat_toast.dart';
+import 'notes/alarm_alert_dialog.dart';
+import 'notes/floating_sticky_note_widget.dart';
 import 'dashboard_shell.dart' show heroSearchFocusTriggerProvider;
 import 'package:project_office/utils/workspace_utils.dart';
 import 'sidebar/sidebar_container.dart';
+import 'app_glass_container.dart';
 
 class EmployeeShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -34,6 +42,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
   late Animation<double> _settingsPanelAnim;
   late AnimationController _notifPanelCtrl;
   late Animation<double> _notifPanelAnim;
+  StreamSubscription<PersonalNoteModel>? _alarmSub;
+  StreamSubscription? _chatSub;
 
   List<Map<String, dynamic>> get _menuItems => [
         {
@@ -55,7 +65,7 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           'badge': null,
         },
         {
-          'title': 'My Tasks',
+          'title': 'Rock',
           'icon': LucideIcons.listTodo,
           'route': '/employee/tasks',
           'badge': null,
@@ -64,6 +74,12 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
           'title': 'Messages',
           'icon': LucideIcons.messagesSquare,
           'route': '/employee/messages',
+          'badge': null,
+        },
+        {
+          'title': 'Notes & Alarms',
+          'icon': LucideIcons.notebookPen,
+          'route': '/employee/notes',
           'badge': null,
         },
         {
@@ -113,6 +129,33 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
       curve: Curves.easeOutCubic,
     );
 
+    // Listen for real-time due alarms to pop up alert modal
+    _alarmSub = ref.read(notesProvider.notifier).dueAlarmStream.listen((dueNote) {
+      if (mounted) {
+        AlarmAlertDialog.show(context, dueNote);
+      }
+    });
+
+    // Listen for incoming messages to show live toast notification
+    _chatSub = ref.read(workspaceChatUnreadProvider.notifier).newChatStream.listen((data) {
+      if (!mounted) return;
+      final sender = (data['sender_name'] ?? 'Colleague').toString();
+      final projName = (data['project_name'] ?? 'Chat').toString();
+      final text = (data['message'] ?? '').toString();
+      final pid = (data['project_id'] as num?)?.toInt() ?? 0;
+
+      IncomingChatMessageToast.show(
+        context,
+        senderName: sender,
+        message: text,
+        channelOrDmName: projName,
+        projectId: pid,
+        isAdmin: false,
+      );
+
+      ref.read(notificationProvider.notifier).loadLiveNotifications(force: true);
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Use silent:true so this startup fetch does NOT transition the provider
       // to AsyncValue.loading() and does NOT overwrite a mock employee user
@@ -124,6 +167,8 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
   @override
   void dispose() {
+    _alarmSub?.cancel();
+    _chatSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     _settingsPanelCtrl.dispose();
     _notifPanelCtrl.dispose();
@@ -213,9 +258,55 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
     return Scaffold(
       backgroundColor:
-          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+          isDark ? const Color(0xFF090D16) : const Color(0xFFF1F5F9),
       body: Stack(
         children: [
+          // Net Theme Ambient Glow Backdrop (Cyan/Indigo aura)
+          Positioned(
+            top: -120,
+            right: 180,
+            child: IgnorePointer(
+              child: Container(
+                width: 500,
+                height: 380,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      (isDark
+                              ? const Color(0xFF6366F1)
+                              : const Color(0xFF818CF8))
+                          .withValues(alpha: isDark ? 0.12 : 0.08),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -150,
+            left: 200,
+            child: IgnorePointer(
+              child: Container(
+                width: 550,
+                height: 420,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      (isDark
+                              ? const Color(0xFF06B6D4)
+                              : const Color(0xFF38BDF8))
+                          .withValues(alpha: isDark ? 0.08 : 0.05),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
           Row(
             children: [
               // ─── SIDEBAR ──────────────────────────────────────────
@@ -236,16 +327,21 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
 
                   final unreadNotifCount =
                       notifications.where((n) => !n.isRead).length;
+                  final unreadChatCount =
+                      ref.watch(workspaceChatUnreadProvider).totalUnread;
 
                   final items = _menuItems.map((item) {
                     final isNotif = item['route'] == '/employee/notifications';
+                    final isMessages = item['route'] == '/employee/messages';
                     return SidebarNavigationItem(
                       title: item['title'] as String,
                       icon: item['icon'] as IconData,
                       route: item['route'] as String,
                       badgeCount: isNotif
                           ? (unreadNotifCount > 0 ? unreadNotifCount : null)
-                          : (item['badge'] as int?),
+                          : (isMessages
+                              ? (unreadChatCount > 0 ? unreadChatCount : null)
+                              : (item['badge'] as int?)),
                     );
                   }).toList();
 
@@ -327,25 +423,17 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
                         child: AnimatedContainer(
                           duration: _animDuration(uiPrefs.animStyle),
                           margin: isDesktop
-                              ? const EdgeInsets.only(bottom: 12, right: 12)
+                              ? const EdgeInsets.only(bottom: 12, right: 12, left: 12)
                               : EdgeInsets.zero,
                           decoration: isDesktop
                               ? BoxDecoration(
-                                  color: isDark
-                                      ? AppColors.surfaceDark
-                                      : AppColors.backgroundLight,
-                                  borderRadius: const BorderRadius.only(
-                                    bottomLeft: Radius.circular(20),
-                                    bottomRight: Radius.circular(20),
-                                  ),
+                                  color: Colors.transparent,
+                                  borderRadius: BorderRadius.circular(22),
                                 )
                               : null,
                           child: ClipRRect(
                             borderRadius: isDesktop
-                                ? const BorderRadius.only(
-                                    bottomLeft: Radius.circular(20),
-                                    bottomRight: Radius.circular(20),
-                                  )
+                                ? BorderRadius.circular(22)
                                 : BorderRadius.zero,
                             child: widget.child,
                           ),
@@ -397,6 +485,13 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
               );
             },
             child: _buildSettingsPanel(context, isDark, uiPrefs),
+          ),
+
+          // ─── FLOATING STICKY NOTE WIDGET ────────────────────────────
+          const Positioned(
+            right: 24,
+            bottom: 24,
+            child: FloatingStickyNoteWidget(isAdmin: false),
           ),
         ],
       ),
@@ -528,246 +623,280 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     ImpersonationState impersonation,
   ) {
     final currentUser = ref.watch(currentUserProvider).asData?.value;
-    return Container(
-      margin: EdgeInsets.zero,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 1,
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-        ],
+    return AppGlassContainer(
+      isGlass: true,
+      margin: EdgeInsets.fromLTRB(
+        isDesktop ? 16 : 8,
+        isDesktop ? 12 : 6,
+        isDesktop ? 16 : 8,
+        6,
       ),
-      child: Row(
-        children: [
-          if (isDesktop) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: (isDark ? Colors.white : Colors.black)
-                    .withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: 0.06),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    LucideIcons.user,
-                    size: 14,
-                    color: AppColors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    ref.watch(companySettingsProvider).companyShortName.isNotEmpty
-                        ? '${ref.watch(companySettingsProvider).companyShortName} Portal'
-                        : 'Employee Portal',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color:
-                          isDark ? Colors.white70 : AppColors.textPrimaryLight,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-          ],
-          const Spacer(),
-          if (impersonation.isImpersonating) ...[
-            _buildCompactImpersonationCapsule(
-              context,
-              impersonation,
-              isDark,
-            ),
-            const SizedBox(width: 12),
-          ],
-          _topBarIconBtn(
-            isDark ? LucideIcons.sun : LucideIcons.moon,
-            isDark ? Colors.amber : AppColors.primary,
-            isDark,
-            () {
-              final cur = ref.read(themeModeProvider);
-              ref.read(themeModeProvider.notifier).setThemeMode(
-                    cur == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
-                  );
-            },
-            tooltip: isDark ? 'Light Mode' : 'Dark Mode',
-          ),
-          const SizedBox(width: 8),
-          Builder(
-            builder: (context) {
-              final unreadNotifCount =
-                  notifications.where((n) => !n.isRead).length;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  _topBarIconBtn(
-                    LucideIcons.bell,
-                    isDark ? Colors.white70 : AppColors.textPrimaryLight,
-                    isDark,
-                    _toggleNotificationPanel,
-                    tooltip: 'Notifications',
-                  ),
-                  if (unreadNotifCount > 0)
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444),
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(
-                                0xFFEF4444,
-                              ).withValues(alpha: 0.5),
-                              blurRadius: 6,
-                              spreadRadius: 1,
-                            ),
-                          ],
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
-                        child: Center(
-                          child: Text(
-                            unreadNotifCount > 99 ? '99+' : '$unreadNotifCount',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              height: 1.0,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-
-          const SizedBox(width: 8),
-
-          // Settings panel toggle
-          HoverScaleWrapper(
-            scaleOffset: 0.1,
-            child: GestureDetector(
-              onTap: _toggleSettingsPanel,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.all(9),
+      borderRadius: BorderRadius.circular(20),
+      hasShadow: true,
+      child: Container(
+        height: isDesktop ? 62 : 54,
+        padding: EdgeInsets.symmetric(horizontal: isDesktop ? 20 : 12),
+        child: Row(
+          children: [
+            if (isDesktop) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: _settingsPanelOpen
-                      ? AppColors.primary
-                      : (isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.grey.withValues(alpha: 0.08)),
-                  borderRadius: BorderRadius.circular(10),
+                  gradient: LinearGradient(
+                    colors: isDark
+                        ? [
+                            const Color(0xFF6366F1).withValues(alpha: 0.18),
+                            const Color(0xFF4F46E5).withValues(alpha: 0.08),
+                          ]
+                        : [
+                            const Color(0xFFEEF2FF),
+                            const Color(0xFFE0E7FF),
+                          ],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.25),
+                  ),
                 ),
-                child: Icon(
-                  LucideIcons.settings2,
-                  size: 16,
-                  color: _settingsPanelOpen
-                      ? Colors.white
-                      : (isDark ? Colors.white70 : AppColors.textPrimaryLight),
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(width: 12),
-
-          // Avatar + Profile Button
-          InkWell(
-            onTap: () => context.push('/employee/profile'),
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 4.0,
-                vertical: 2.0,
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        width: 2,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        LucideIcons.user,
+                        size: 13,
+                        color: Color(0xFF6366F1),
                       ),
                     ),
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: AppColors.primary,
-                      backgroundImage: currentUser?.profileImageUrl != null &&
-                              currentUser!.profileImageUrl!.isNotEmpty
-                          ? NetworkImage(
-                              currentUser.profileImageUrl!.startsWith('http')
-                                  ? currentUser.profileImageUrl!
-                                  : '${ApiConfig.baseUrl}${currentUser.profileImageUrl!}',
-                            )
-                          : profile.imageBytes != null
-                              ? MemoryImage(profile.imageBytes!)
-                              : profile.imagePath != null
-                                  ? FileImage(File(profile.imagePath!))
-                                      as ImageProvider
-                                  : null,
-                      child: (currentUser?.profileImageUrl == null ||
-                                  currentUser!.profileImageUrl!.isEmpty) &&
-                              profile.imageBytes == null &&
-                              profile.imagePath == null
-                          ? Text(
-                              initials,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                              ),
-                            )
-                          : null,
-                    ),
-                  ),
-                  if (isDesktop) ...[
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Text(
-                      "Profile",
+                      ref.watch(companySettingsProvider).companyShortName.isNotEmpty
+                          ? '${ref.watch(companySettingsProvider).companyShortName} Portal'
+                          : 'Employee Portal',
                       style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
                         color:
-                            isDark ? Colors.white : AppColors.textPrimaryLight,
+                            isDark ? Colors.white : const Color(0xFF1E293B),
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ],
-                ],
+                ),
+              ),
+              const SizedBox(width: 16),
+            ],
+            const Spacer(),
+            if (impersonation.isImpersonating) ...[
+              _buildCompactImpersonationCapsule(
+                context,
+                impersonation,
+                isDark,
+              ),
+              const SizedBox(width: 12),
+            ],
+            _topBarIconBtn(
+              isDark ? LucideIcons.sun : LucideIcons.moon,
+              isDark ? Colors.amber : const Color(0xFF6366F1),
+              isDark,
+              () {
+                final cur = ref.read(themeModeProvider);
+                ref.read(themeModeProvider.notifier).setThemeMode(
+                      cur == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+                    );
+              },
+              tooltip: isDark ? 'Light Mode' : 'Dark Mode',
+            ),
+            const SizedBox(width: 8),
+            Builder(
+              builder: (context) {
+                final unreadNotifCount =
+                    notifications.where((n) => !n.isRead).length;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _topBarIconBtn(
+                      LucideIcons.bell,
+                      isDark ? Colors.white70 : const Color(0xFF334155),
+                      isDark,
+                      _toggleNotificationPanel,
+                      tooltip: 'Notifications',
+                    ),
+                    if (unreadNotifCount > 0)
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark
+                                  ? const Color(0xFF0F172A)
+                                  : Colors.white,
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(
+                                  0xFFEF4444,
+                                ).withValues(alpha: 0.5),
+                                blurRadius: 6,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          child: Center(
+                            child: Text(
+                              unreadNotifCount > 99 ? '99+' : '$unreadNotifCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                height: 1.0,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+
+            const SizedBox(width: 8),
+
+            // Settings panel toggle
+            HoverScaleWrapper(
+              scaleOffset: 0.05,
+              child: GestureDetector(
+                onTap: _toggleSettingsPanel,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _settingsPanelOpen
+                        ? const Color(0xFF6366F1)
+                        : (isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.04)),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.black.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Icon(
+                    LucideIcons.settings2,
+                    size: 17,
+                    color: _settingsPanelOpen
+                        ? Colors.white
+                        : (isDark ? Colors.white70 : const Color(0xFF334155)),
+                  ),
+                ),
               ),
             ),
-          ),
-        ],
+
+            const SizedBox(width: 12),
+
+            // Avatar + Profile Button
+            InkWell(
+              onTap: () => context.push('/employee/profile'),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8.0,
+                  vertical: 4.0,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : Colors.black.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.5),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 14,
+                        backgroundColor: const Color(0xFF6366F1),
+                        backgroundImage: currentUser?.profileImageUrl != null &&
+                                currentUser!.profileImageUrl!.isNotEmpty
+                            ? NetworkImage(
+                                currentUser.profileImageUrl!.startsWith('http')
+                                    ? currentUser.profileImageUrl!
+                                    : '${ApiConfig.baseUrl}${currentUser.profileImageUrl!}',
+                              )
+                            : profile.imageBytes != null
+                                ? MemoryImage(profile.imageBytes!)
+                                : profile.imagePath != null
+                                    ? FileImage(File(profile.imagePath!))
+                                        as ImageProvider
+                                    : null,
+                        child: (currentUser?.profileImageUrl == null ||
+                                    currentUser!.profileImageUrl!.isEmpty) &&
+                                profile.imageBytes == null &&
+                                profile.imagePath == null
+                            ? Text(
+                                initials,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                    if (isDesktop) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        displayName.isNotEmpty ? displayName : "Profile",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color:
+                              isDark ? Colors.white : const Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1395,20 +1524,25 @@ class _EmployeeShellState extends ConsumerState<EmployeeShell>
     String? tooltip,
   }) {
     return HoverScaleWrapper(
-      scaleOffset: 0.1,
+      scaleOffset: 0.05,
       child: Tooltip(
         message: tooltip ?? '',
         child: GestureDetector(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(9),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.grey.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.08),
+              ),
             ),
-            child: Icon(icon, size: 16, color: color),
+            child: Icon(icon, size: 17, color: color),
           ),
         ),
       ),

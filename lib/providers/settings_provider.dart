@@ -63,6 +63,7 @@ class CompanySettings {
   final String officeWorkingHoursEnd;
   final int gracePeriodMins;
   final List<String> weeklyOff;
+  final Map<String, List<String>> departmentWeeklyOff;
   final double halfDayThresholdHours;
   final double defaultPaidLeaves;
   final bool carryForwardLeaves;
@@ -100,6 +101,7 @@ class CompanySettings {
     required this.officeWorkingHoursEnd,
     required this.gracePeriodMins,
     required this.weeklyOff,
+    this.departmentWeeklyOff = const {},
     required this.halfDayThresholdHours,
     required this.defaultPaidLeaves,
     required this.carryForwardLeaves,
@@ -138,6 +140,7 @@ class CompanySettings {
     String? officeWorkingHoursEnd,
     int? gracePeriodMins,
     List<String>? weeklyOff,
+    Map<String, List<String>>? departmentWeeklyOff,
     double? halfDayThresholdHours,
     double? defaultPaidLeaves,
     bool? carryForwardLeaves,
@@ -177,6 +180,7 @@ class CompanySettings {
           officeWorkingHoursEnd ?? this.officeWorkingHoursEnd,
       gracePeriodMins: gracePeriodMins ?? this.gracePeriodMins,
       weeklyOff: weeklyOff ?? this.weeklyOff,
+      departmentWeeklyOff: departmentWeeklyOff ?? this.departmentWeeklyOff,
       halfDayThresholdHours:
           halfDayThresholdHours ?? this.halfDayThresholdHours,
       defaultPaidLeaves: defaultPaidLeaves ?? this.defaultPaidLeaves,
@@ -250,6 +254,7 @@ class CompanySettings {
       'officeWorkingHoursEnd': officeWorkingHoursEnd,
       'gracePeriodMins': gracePeriodMins,
       'weeklyOff': weeklyOff,
+      'departmentWeeklyOff': departmentWeeklyOff,
       'halfDayThresholdHours': halfDayThresholdHours,
       'defaultPaidLeaves': defaultPaidLeaves,
       'carryForwardLeaves': carryForwardLeaves,
@@ -311,6 +316,21 @@ class CompanySettings {
       return fallback;
     }
 
+    Map<String, List<String>> parseDeptOffs(dynamic value) {
+      if (value is Map) {
+        return value.map<String, List<String>>((k, v) {
+          if (v is List) {
+            return MapEntry(k.toString(), v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList());
+          }
+          if (v is String) {
+            return MapEntry(k.toString(), v.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList());
+          }
+          return MapEntry(k.toString(), ['Sunday']);
+        });
+      }
+      return const {};
+    }
+
     return CompanySettings(
       companyName: map['companyName']?.toString() ?? "Office Management System",
       companyShortName: map['companyShortName']?.toString() ?? "ApexDesk",
@@ -332,6 +352,7 @@ class CompanySettings {
           map['officeWorkingHoursEnd']?.toString() ?? map['work_day_end']?.toString() ?? "18:00",
       gracePeriodMins: parseInt(map['gracePeriodMins'] ?? map['late_grace_minutes'], 15),
       weeklyOff: parseList(map['weeklyOff'] ?? map['weekly_off_days'], ["Sunday"]),
+      departmentWeeklyOff: parseDeptOffs(map['departmentWeeklyOff'] ?? map['department_weekly_offs']),
       halfDayThresholdHours: parseDouble(map['halfDayThresholdHours'] ?? map['half_day_minimum_hours'], 4.0),
       defaultPaidLeaves: parseDouble(map['defaultPaidLeaves'], 2.0).roundToDouble(),
       carryForwardLeaves: parseBool(map['carryForwardLeaves'] ?? map['carry_forward_leaves'], true),

@@ -290,14 +290,14 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
       mainAxisAlignment: MainAxisAlignment.start,
       children: [
         TodayTaskTabButton(
-          label: 'Personal Tasks',
+          label: 'Personal Rocks',
           isSelected: selectedTab == TodayTaskTab.personal,
           isDark: isDark,
           onTap: () => onTabChanged(TodayTaskTab.personal),
         ),
         const SizedBox(width: 24),
         TodayTaskTabButton(
-          label: 'Assigned Tasks',
+          label: 'Assigned Rocks',
           isSelected: selectedTab == TodayTaskTab.assigned,
           isDark: isDark,
           onTap: () => onTabChanged(TodayTaskTab.assigned),
@@ -354,8 +354,8 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
     // ── C. Empty State ─────────────────────────────────────────────────────
     if (tasks.isEmpty) {
       final emptyMessage = selectedTab == TodayTaskTab.personal
-          ? 'No personal tasks scheduled for this date.'
-          : 'No assigned tasks scheduled for this date.';
+          ? 'No personal rocks scheduled for this date.'
+          : 'No assigned rocks scheduled for this date.';
 
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),

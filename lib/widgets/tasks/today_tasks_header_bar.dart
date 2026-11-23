@@ -39,7 +39,7 @@ class TodayTasksHeaderBar extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                "Today's Tasks",
+                "Today's Rocks",
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -90,7 +90,7 @@ class TodayTasksHeaderBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 5),
                       Text(
-                        'Add Task',
+                        'Add Rock',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,

@@ -18,7 +18,8 @@ import '../../widgets/common/apex_action_menu.dart';
 
 enum _Filter {
   all,
-  personal,
+  project,
+  todo,
   assigned,
   incomplete,
   completed;
@@ -26,11 +27,13 @@ enum _Filter {
   String get label {
     switch (this) {
       case _Filter.all:
-        return 'All';
-      case _Filter.personal:
-        return '👤 Personal';
+        return 'All Rocks';
+      case _Filter.project:
+        return '🎯 Project Rocks';
+      case _Filter.todo:
+        return '📝 To-Do List';
       case _Filter.assigned:
-        return '👥 Assigned';
+        return '👥 Assigned Rocks';
       case _Filter.incomplete:
         return 'Incomplete';
       case _Filter.completed:
@@ -104,11 +107,14 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
   List<TodayTask> _applyFilter(List<TodayTask> all) {
     List<TodayTask> result;
     switch (_filter) {
-      case _Filter.personal:
-        result = all.where((t) => t.isPersonal).toList();
+      case _Filter.project:
+        result = all.where((t) => t.projectId != null || t.taskType.toLowerCase() == 'project').toList();
+        break;
+      case _Filter.todo:
+        result = all.where((t) => t.isPersonal || t.taskType.toLowerCase() == 'personal').toList();
         break;
       case _Filter.assigned:
-        result = all.where((t) => t.isEmployee).toList();
+        result = all.where((t) => t.isEmployee || (t.assignedTo != null && t.assignedTo!.isNotEmpty)).toList();
         break;
       case _Filter.incomplete:
         result = all.where((t) => !t.isCompleted).toList();
@@ -145,10 +151,12 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
     switch (f) {
       case _Filter.all:
         return all.length;
-      case _Filter.personal:
-        return all.where((t) => t.isPersonal).length;
+      case _Filter.project:
+        return all.where((t) => t.projectId != null || t.taskType.toLowerCase() == 'project').length;
+      case _Filter.todo:
+        return all.where((t) => t.isPersonal || t.taskType.toLowerCase() == 'personal').length;
       case _Filter.assigned:
-        return all.where((t) => t.isEmployee).length;
+        return all.where((t) => t.isEmployee || (t.assignedTo != null && t.assignedTo!.isNotEmpty)).length;
       case _Filter.incomplete:
         return all.where((t) => !t.isCompleted).length;
       case _Filter.completed:
@@ -194,7 +202,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                   onPressed: () => showAddTodayTaskDialog(context),
                   icon: const Icon(LucideIcons.plus, size: 15, color: Colors.white),
                   label: const Text(
-                    'Add Task',
+                    'Add Rock',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
                   ),
                   style: FilledButton.styleFrom(
@@ -257,7 +265,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Task & Jira Management',
+              'Rock Command Center',
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
@@ -289,7 +297,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
             children: [
               _buildTabButton(
                 icon: LucideIcons.listTodo,
-                label: 'Tasks & Jira Board',
+                label: 'Rock Board',
                 count: totalTasks,
                 isSelected: _currentTab == 0,
                 isDark: isDark,
@@ -298,7 +306,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
               const SizedBox(width: 4),
               _buildTabButton(
                 icon: LucideIcons.calendarCheck2,
-                label: "Employee Today's Updates",
+                label: "Daily Rock Updates",
                 count: _dailyUpdates.length,
                 isSelected: _currentTab == 1,
                 isDark: isDark,
@@ -395,7 +403,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
   Widget _buildStatsRow(bool isDark, TaskStats stats) {
     final pills = [
       ('Total', stats.totalCount, const Color(0xFF6366F1)),
-      ('👤 Personal', stats.personalPending, const Color(0xFF6366F1)),
+      ('📝 To-Dos', stats.personalPending, const Color(0xFF6366F1)),
       ('👥 Assigned', stats.assignedPending, const Color(0xFF8B5CF6)),
       ('Incomplete', stats.totalCount - stats.completedCount, const Color(0xFF64748B)),
       ('Completed', stats.completedCount, const Color(0xFF10B981)),
@@ -453,7 +461,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
         Row(
           children: [
             Text(
-              'Employee Task Overview',
+              'Employee Rock Overview',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -547,7 +555,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${w.total} Tasks · ${w.completed} Completed · ${w.incomplete} Incomplete',
+                          '${w.total} Rocks · ${w.completed} Completed · ${w.incomplete} Incomplete',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
@@ -651,7 +659,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
     return Row(
       children: [
         Text(
-          '${filtered.length} task${filtered.length == 1 ? '' : 's'}',
+          '${filtered.length} rock${filtered.length == 1 ? '' : 's'}',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -737,7 +745,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            isFiltered ? 'No tasks match your filter' : 'No tasks yet',
+            isFiltered ? 'No rocks match your filter' : 'No rocks yet',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -748,7 +756,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
           Text(
             isFiltered
                 ? 'Try a different filter or search term'
-                : 'Add your first task to get started',
+                : 'Add your first rock to get started',
             style: TextStyle(
               fontSize: 13,
               color: isDark ? Colors.white38 : Colors.black38,
@@ -759,7 +767,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
             FilledButton.icon(
               onPressed: () => showAddTodayTaskDialog(context),
               icon: const Icon(LucideIcons.plus, size: 15),
-              label: const Text('Add First Task'),
+              label: const Text('Add First Rock'),
             ),
           ],
         ],
@@ -1013,7 +1021,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Daily progress logs submitted by employees on Jira tasks will appear here.',
+                            'Daily progress logs submitted by employees on Rocks will appear here.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: isDark ? Colors.white38 : Colors.black38,
@@ -1134,13 +1142,13 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                   ],
                 ),
               ),
-              // Jira Task Tag (Clickable to open dialog)
+              // Rock Tag (Clickable to open dialog)
               InkWell(
                 onTap: () {
                   TaskDailyUpdateDialog.show(
                     context,
                     taskId: update.taskId,
-                    taskTitle: update.taskTitle ?? 'Task #${update.taskId}',
+                    taskTitle: update.taskTitle ?? 'Rock #${update.taskId}',
                     initialStatus: update.statusAfter ?? 'Pending',
                     initialProgress: update.progressPercent,
                     onUpdated: _loadDailyUpdates,
@@ -1162,7 +1170,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 180),
                         child: Text(
-                          update.taskTitle ?? 'Task #${update.taskId}',
+                          update.taskTitle ?? 'Rock #${update.taskId}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -1246,7 +1254,7 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Task Progress',
+                          'Rock Progress',
                           style: TextStyle(
                             fontSize: 10.5,
                             color: isDark ? Colors.white54 : Colors.grey.shade600,
@@ -1454,14 +1462,18 @@ class _WorkspaceRowState extends ConsumerState<_WorkspaceRow> {
             ),
             const SizedBox(width: 10),
 
-            // Assignment
+            // Assignment / Rock Type
             _Chip(
-              text: task.isPersonal
-                  ? '👤 Personal'
-                  : '👥 ${task.assignedEmployeeName.isNotEmpty ? task.assignedEmployeeName : task.assignedTo ?? 'Assigned'}',
-              color: task.isPersonal
-                  ? const Color(0xFF6366F1)
-                  : const Color(0xFF8B5CF6),
+              text: task.projectId != null || task.taskType.toLowerCase() == 'project'
+                  ? '🎯 Project Rock'
+                  : (task.isPersonal || task.taskType.toLowerCase() == 'personal'
+                      ? '📝 To-Do'
+                      : '👥 ${task.assignedEmployeeName.isNotEmpty ? task.assignedEmployeeName : task.assignedTo ?? 'Assigned'}'),
+              color: task.projectId != null || task.taskType.toLowerCase() == 'project'
+                  ? const Color(0xFFF59E0B)
+                  : (task.isPersonal || task.taskType.toLowerCase() == 'personal'
+                      ? const Color(0xFF6366F1)
+                      : const Color(0xFF8B5CF6)),
             ),
             const SizedBox(width: 6),
 
@@ -1578,13 +1590,13 @@ class _WorkspaceMenu extends ConsumerWidget {
       ApexMenuItem(
         value: 'updates',
         icon: LucideIcons.messageSquareText,
-        label: 'Daily Updates / Jira History',
+        label: 'Daily Updates / Rock History',
         iconColor: const Color(0xFF38BDF8),
       ),
       ApexMenuItem(
         value: 'edit',
         icon: LucideIcons.edit2,
-        label: 'Edit Task',
+        label: 'Edit Rock',
         iconColor: isDark ? Colors.white70 : Colors.black87,
       ),
       if (task.isCompleted)

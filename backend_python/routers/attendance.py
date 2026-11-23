@@ -432,6 +432,90 @@ def punch_out(
     )
 
 
+@router.post("/undo-clock-out", response_model=schemas.AttendancePunchResponse)
+def undo_clock_out(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_employee)
+):
+    """
+    Reverts an accidental clock-out within the same day.
+    Restores the open active work session by removing the premature punch-out log
+    and resetting record.punch_out to None.
+    """
+    if not current_user.employee_id:
+        raise HTTPException(status_code=400, detail="User does not have an assigned Employee ID.")
+
+    settings = get_active_office_settings(db)
+    now_local = _get_local_now(settings)
+    today_date = now_local.date()
+
+    record = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.employee_id == current_user.employee_id,
+        models.AttendanceLog.attendance_date == today_date
+    ).first()
+
+    if not record or not record.punch_out:
+        raise HTTPException(status_code=400, detail="No clock-out found to undo for today.")
+
+    start_of_day = datetime(today_date.year, today_date.month, today_date.day, 0, 0, 0)
+    latest_punch = db.query(models.AttendancePunchLog).filter(
+        models.AttendancePunchLog.employee_id == current_user.employee_id,
+        models.AttendancePunchLog.punch_time >= start_of_day
+    ).order_by(models.AttendancePunchLog.punch_time.desc()).first()
+
+    if not latest_punch or latest_punch.punch_type != "CLOCK_OUT":
+        raise HTTPException(status_code=400, detail="Latest punch is not a clock-out.")
+
+    # Remove the accidental clock out punch log
+    db.delete(latest_punch)
+
+    # Reopen record
+    record.punch_out = None
+
+    # Restore appropriate active status
+    start_h, start_m = _parse_hh_mm(settings.work_day_start)
+    start_time_mins = start_h * 60 + start_m
+    grace_cutoff_mins = start_time_mins + settings.late_grace_minutes
+    p_in = record.punch_in
+    if p_in:
+        p_in_mins = p_in.hour * 60 + p_in.minute
+        if p_in_mins > grace_cutoff_mins:
+            record.status = "LATE"
+        else:
+            record.status = "PRESENT"
+    else:
+        record.status = "PRESENT"
+
+    db.commit()
+    db.refresh(record)
+
+    net_sec, break_sec, is_clocked_in, open_break = _compute_multi_session_working_seconds(
+        db, record.id, current_user.employee_id, today_date, now_local
+    )
+
+    target_h = float(record.target_hours or 8.0)
+    remaining_mins = max(0, int(target_h * 60) - (net_sec // 60))
+
+    return schemas.AttendancePunchResponse(
+        success=True,
+        employee_id=record.employee_id,
+        attendance_date=str(record.attendance_date.date()) if hasattr(record.attendance_date, 'date') else str(record.attendance_date),
+        punch_in=str(record.punch_in),
+        punch_out=None,
+        working_hours=record.working_hours,
+        working_minutes=net_sec // 60,
+        late_minutes=record.late_minutes or 0,
+        overtime_minutes=record.overtime_minutes or 0,
+        status=record.status,
+        work_mode=record.work_mode or "OFFICE",
+        work_summary=record.work_summary,
+        wfh_status=record.wfh_status or "APPROVED",
+        target_hours=target_h,
+        remaining_minutes=remaining_mins,
+        message="Accidental clock-out undone successfully. Work session resumed."
+    )
+
+
 @router.post("/break-start", response_model=schemas.AttendanceBreakResponse)
 def break_start(
     payload: Optional[schemas.AttendanceBreakStartRequest] = None,
@@ -1005,8 +1089,8 @@ def get_attendance_dashboard(
             estimated_finish_time = "Completed"
 
     shift_completed = (not is_clocked_in and is_clocked_out and net_sec >= target_seconds)
-    session_limit_reached = (not is_clocked_in and sessions_count >= 2)
-    can_resume_day = (not is_clocked_in and is_clocked_out and not shift_completed and not session_limit_reached)
+    session_limit_reached = (not is_clocked_in and sessions_count >= 10)
+    can_resume_day = (not is_clocked_in and is_clocked_out and not session_limit_reached)
 
     if shift_completed:
         today_status = "COMPLETED"

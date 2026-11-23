@@ -6,6 +6,7 @@ import '../dialogs/admin_logout_dialog.dart';
 import 'sidebar_header.dart';
 import 'sidebar_menu_item.dart';
 import '../../providers/notification_provider.dart';
+import '../../providers/workspace_chat_unread_provider.dart';
 
 class SidebarNavigationItem {
   final String title;
@@ -56,6 +57,7 @@ class SidebarContainer extends ConsumerWidget {
     final isLightModeSidebar = !isDark;
     
     final unreadCount = ref.watch(notificationProvider).where((n) => !n.isRead).length;
+    final unreadChatCount = ref.watch(workspaceChatUnreadProvider).totalUnread;
 
     final sidebarTextColor = isLightModeSidebar ? const Color(0xFF0F172A) : Colors.white;
     final sidebarSubtleColor = isLightModeSidebar ? const Color(0xFF64748B) : Colors.white70;
@@ -68,13 +70,25 @@ class SidebarContainer extends ConsumerWidget {
       height: double.infinity,
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
-        color: isLightModeSidebar ? Colors.white : const Color(0xFF0B0F19),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isLightModeSidebar
+              ? [
+                  Colors.white.withValues(alpha: 0.92),
+                  const Color(0xFFF8FAFC).withValues(alpha: 0.96),
+                ]
+              : [
+                  const Color(0xFF0F172A).withValues(alpha: 0.90),
+                  const Color(0xFF070B14).withValues(alpha: 0.96),
+                ],
+        ),
         border: Border(
           right: BorderSide(
             color: isLightModeSidebar
                 ? const Color(0xFFE2E8F0)
-                : Colors.white.withValues(alpha: 0.05),
-            width: 1,
+                : Colors.white.withValues(alpha: 0.08),
+            width: 1.2,
           ),
         ),
       ),
@@ -95,10 +109,16 @@ class SidebarContainer extends ConsumerWidget {
             final adminNavItems = [
               SidebarNavigationItem(title: 'Dashboard', route: '/admin', icon: LucideIcons.layoutDashboard),
               SidebarNavigationItem(title: 'Employees', route: '/admin/employees', icon: LucideIcons.users),
-              SidebarNavigationItem(title: 'Messages', route: '/admin/messages', icon: LucideIcons.messagesSquare),
+              SidebarNavigationItem(
+                title: 'Messages',
+                route: '/admin/messages',
+                icon: LucideIcons.messagesSquare,
+                badgeCount: unreadChatCount > 0 ? unreadChatCount : null,
+              ),
+              SidebarNavigationItem(title: 'Notes & Alarms', route: '/admin/notes', icon: LucideIcons.notebookPen),
               SidebarNavigationItem(title: 'Leads', route: '/admin/leads', icon: LucideIcons.userPlus),
               SidebarNavigationItem(title: 'Projects', route: '/admin/projects', icon: LucideIcons.folder),
-              SidebarNavigationItem(title: 'Tasks', route: '/admin/tasks', icon: LucideIcons.listTodo),
+              SidebarNavigationItem(title: 'Rock', route: '/admin/tasks', icon: LucideIcons.listTodo),
               SidebarNavigationItem(title: 'Attendance', route: '/admin/attendance', icon: LucideIcons.clock),
               SidebarNavigationItem(title: 'Leave Requests', route: '/admin/leave-requests', icon: LucideIcons.calendarDays),
               // Payment section removed (not connected to ERP, payments handled manually via banking)
@@ -141,12 +161,24 @@ class SidebarContainer extends ConsumerWidget {
                         height: 38,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: _kAccent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: _kAccent.withValues(alpha: 0.35),
-                              width: 1,
+                            gradient: LinearGradient(
+                              colors: [
+                                _kAccent.withValues(alpha: 0.22),
+                                _kAccent.withValues(alpha: 0.10),
+                              ],
                             ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _kAccent.withValues(alpha: 0.45),
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _kAccent.withValues(alpha: 0.20),
+                                blurRadius: 10,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                           ),
                         ),
                       ),

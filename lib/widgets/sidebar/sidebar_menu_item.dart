@@ -139,13 +139,13 @@ class _SidebarMenuItemState extends State<SidebarMenuItem>
               height: 38,
               decoration: BoxDecoration(
                 color: bgColor,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: borderColor, width: 1),
                 boxShadow: null,
               ),
               child: Material(
                 color: Colors.transparent,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(14),
                 clipBehavior: Clip.hardEdge,
                 child: InkWell(
                   onTap: widget.onTap,

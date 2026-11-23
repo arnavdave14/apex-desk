@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -124,157 +125,291 @@ class _CompanyAnalyticsMonitoringSectionState
           u.blockers!.trim().toLowerCase() != 'none';
     }).length;
 
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFE2E8F0),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF10172A).withValues(alpha: 0.78)
+                : Colors.white.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : Colors.white.withValues(alpha: 0.90),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.05),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Google Aurora 5-Color Gradient Top Accent Ribbon
+              Container(
+                height: 3.5,
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF3B82F6),
+                      Color(0xFF6366F1),
+                      Color(0xFF8B5CF6),
+                      Color(0xFFEC4899),
+                      Color(0xFF10B981),
+                    ],
+                  ),
+                ),
+              ),
           // ── Top Header Strip with Mode Tabs & Refresh ─────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF6366F1).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    LucideIcons.barChart3,
-                    color: Color(0xFF6366F1),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Executive Command Center & Performance Analytics',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
-                          ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 1000;
+
+                Widget buildTabSwitcher() {
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
                         ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildHeaderTabPill(
+                            icon: LucideIcons.trendingUp,
+                            label: 'Lead & Business Charts',
+                            isSelected: _activeView == 0,
+                            isDark: isDark,
+                            onTap: () => setState(() => _activeView = 0),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                          const SizedBox(width: 4),
+                          _buildHeaderTabPill(
+                            icon: LucideIcons.activity,
+                            label: 'Workforce & Live Pulse',
+                            isSelected: _activeView == 1,
+                            isDark: isDark,
+                            onTap: () => setState(() => _activeView = 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                Widget buildRefreshBtn() {
+                  return IconButton(
+                    icon: _isLoadingUpdates
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(LucideIcons.refreshCw, size: 16),
+                    tooltip: 'Refresh Analytics & Live Pulse',
+                    style: IconButton.styleFrom(
+                      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        side: BorderSide(
+                          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                    ),
+                    onPressed: _fetchEmployeeLiveUpdates,
+                  );
+                }
+
+                if (isCompact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              LucideIcons.barChart3,
+                              color: Color(0xFF6366F1),
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Executive Command Center & Performance Analytics',
+                                      style: TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: const BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: Color(0xFF10B981),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'LIVE • ${DateFormat('MMMM yyyy').format(now)}',
+                                            style: const TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF10B981),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Interactive charts for monthly lead pipelines, business revenue & workforce productivity',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          buildRefreshBtn(),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      buildTabSwitcher(),
+                    ],
+                  );
+                }
+
+                // Wide desktop view
+                return Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        LucideIcons.barChart3,
+                        color: Color(0xFF6366F1),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Color(0xFF10B981),
+                              Flexible(
+                                child: Text(
+                                  'Executive Command Center & Performance Analytics',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'LIVE • ${DateFormat('MMMM yyyy').format(now)}',
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF10B981),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'LIVE • ${DateFormat('MMMM yyyy').format(now)}',
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Interactive charts for monthly lead pipelines, business revenue & workforce productivity',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Interactive charts for monthly lead pipelines, business revenue & workforce productivity',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 16),
+                    buildTabSwitcher(),
+                    const SizedBox(width: 8),
+                    buildRefreshBtn(),
                   ],
-                ),
-                const Spacer(),
-
-                // Mode Switcher Tabs
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildHeaderTabPill(
-                        icon: LucideIcons.trendingUp,
-                        label: 'Lead & Business Charts',
-                        isSelected: _activeView == 0,
-                        isDark: isDark,
-                        onTap: () => setState(() => _activeView = 0),
-                      ),
-                      const SizedBox(width: 4),
-                      _buildHeaderTabPill(
-                        icon: LucideIcons.activity,
-                        label: 'Workforce & Live Pulse',
-                        isSelected: _activeView == 1,
-                        isDark: isDark,
-                        onTap: () => setState(() => _activeView = 1),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // Refresh Button
-                IconButton(
-                  icon: _isLoadingUpdates
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(LucideIcons.refreshCw, size: 16),
-                  tooltip: 'Refresh Analytics & Live Pulse',
-                  style: IconButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                      side: BorderSide(
-                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                  ),
-                  onPressed: _fetchEmployeeLiveUpdates,
-                ),
-              ],
+                );
+              },
             ),
           ),
 
@@ -318,7 +453,9 @@ class _CompanyAnalyticsMonitoringSectionState
           ),
         ],
       ),
-    );
+    ),
+  ),
+);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -343,70 +480,96 @@ class _CompanyAnalyticsMonitoringSectionState
     required int stageLost,
     required List<InquiryModel> baseLeads,
   }) {
-    final currencyFmt = NumberFormat.currency(symbol: '\$', decimalDigits: 0);
+    final currencyFmt = NumberFormat.currency(
+      locale: 'en_IN',
+      symbol: '₹',
+      decimalDigits: 0,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ── 4 Headline Business KPI Cards ────────────────────────────────────
-        Row(
-          children: [
-            Expanded(
-              child: _buildMetricCard(
-                title: "Month's Inbound Leads",
-                value: '$baseLeadsCount',
-                badgeText: '🔥 $hotLeads Hot',
-                badgeColor: const Color(0xFFEF4444),
-                subtitle: '$followUpDue follow-ups due soon',
-                icon: LucideIcons.userPlus,
-                accentColor: const Color(0xFF2563EB),
-                isDark: isDark,
-                onTap: () => context.go('/admin/leads'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Conversion Win Rate',
-                value: '$conversionRate%',
-                badgeText: '$convertedLeadsCount Won',
-                badgeColor: const Color(0xFF10B981),
-                subtitle: '$convertedLeadsCount deals converted this month',
-                icon: LucideIcons.trophy,
-                accentColor: const Color(0xFF10B981),
-                isDark: isDark,
-                onTap: () => context.go('/admin/leads'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Active Deal Pipeline',
-                value: currencyFmt.format(totalBudgetPipeline),
-                badgeText: 'Estimated',
-                badgeColor: const Color(0xFF8B5CF6),
-                subtitle: 'Total budget value of ongoing leads',
-                icon: LucideIcons.layers,
-                accentColor: const Color(0xFF8B5CF6),
-                isDark: isDark,
-                onTap: () => context.go('/admin/leads'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Revenue Closed / Won',
-                value: currencyFmt.format(wonRevenue),
-                badgeText: 'Closed',
-                badgeColor: const Color(0xFF0284C7),
-                subtitle: 'Contract value signed this period',
-                icon: LucideIcons.badgeCheck,
-                accentColor: const Color(0xFF0284C7),
-                isDark: isDark,
-                onTap: () => context.go('/admin/projects'),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final card1 = _buildMetricCard(
+              title: "Month's Inbound Leads",
+              value: '$baseLeadsCount',
+              badgeText: '🔥 $hotLeads Hot',
+              badgeColor: const Color(0xFFEF4444),
+              subtitle: '$followUpDue follow-ups due soon',
+              icon: LucideIcons.userPlus,
+              accentColor: const Color(0xFF2563EB),
+              isDark: isDark,
+              onTap: () => context.go('/admin/leads'),
+            );
+            final card2 = _buildMetricCard(
+              title: 'Conversion Win Rate',
+              value: '$conversionRate%',
+              badgeText: '$convertedLeadsCount Won',
+              badgeColor: const Color(0xFF10B981),
+              subtitle: '$convertedLeadsCount deals converted this month',
+              icon: LucideIcons.trophy,
+              accentColor: const Color(0xFF10B981),
+              isDark: isDark,
+              onTap: () => context.go('/admin/leads'),
+            );
+            final card3 = _buildMetricCard(
+              title: 'Active Deal Pipeline',
+              value: currencyFmt.format(totalBudgetPipeline),
+              badgeText: 'Estimated',
+              badgeColor: const Color(0xFF8B5CF6),
+              subtitle: 'Total budget value of ongoing leads',
+              icon: LucideIcons.layers,
+              accentColor: const Color(0xFF8B5CF6),
+              isDark: isDark,
+              onTap: () => context.go('/admin/leads'),
+            );
+            final card4 = _buildMetricCard(
+              title: 'Revenue Closed / Won',
+              value: currencyFmt.format(wonRevenue),
+              badgeText: 'Closed',
+              badgeColor: const Color(0xFF0284C7),
+              subtitle: 'Contract value signed this period',
+              icon: LucideIcons.badgeCheck,
+              accentColor: const Color(0xFF0284C7),
+              isDark: isDark,
+              onTap: () => context.go('/admin/projects'),
+            );
+
+            if (constraints.maxWidth < 900) {
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: card1),
+                      const SizedBox(width: 14),
+                      Expanded(child: card2),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(child: card3),
+                      const SizedBox(width: 14),
+                      Expanded(child: card4),
+                    ],
+                  ),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: card1),
+                const SizedBox(width: 14),
+                Expanded(child: card2),
+                const SizedBox(width: 14),
+                Expanded(child: card3),
+                const SizedBox(width: 14),
+                Expanded(child: card4),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 20),
 
@@ -715,66 +878,88 @@ class _CompanyAnalyticsMonitoringSectionState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ── Workforce Presence & Company SLA Strip ───────────────────────────
-        Row(
-          children: [
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Workforce Presence',
-                value: '$presentToday / $totalStaff',
-                badgeText: '80% Present',
-                badgeColor: const Color(0xFF10B981),
-                subtitle: '$activeStaff active employees onboard',
-                icon: LucideIcons.users,
-                accentColor: const Color(0xFF10B981),
-                isDark: isDark,
-                onTap: () => context.go('/admin/attendance'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Project SLA Health',
-                value: '$projectHealthPct%',
-                badgeText: '$runningProjects Projects',
-                badgeColor: const Color(0xFF6366F1),
-                subtitle: 'Delivery milestones on schedule',
-                icon: LucideIcons.checkCircle2,
-                accentColor: const Color(0xFF6366F1),
-                isDark: isDark,
-                onTap: () => context.go('/admin/projects'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Task Resolution Rate',
-                value: '$taskHealthPct%',
-                badgeText: 'Healthy',
-                badgeColor: const Color(0xFF0284C7),
-                subtitle: 'Daily sprint & personal task velocity',
-                icon: LucideIcons.listTodo,
-                accentColor: const Color(0xFF0284C7),
-                isDark: isDark,
-                onTap: () => context.go('/admin/tasks'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildMetricCard(
-                title: 'Active Blockers',
-                value: '$activeBlockersCount',
-                badgeText: activeBlockersCount > 0 ? 'Requires Action' : 'All Clear',
-                badgeColor: activeBlockersCount > 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                subtitle: activeBlockersCount > 0
-                    ? '$activeBlockersCount employees flagged blockers'
-                    : 'No blockers reported by team',
-                icon: LucideIcons.alertTriangle,
-                accentColor: activeBlockersCount > 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                isDark: isDark,
-                onTap: () => context.go('/admin/tasks'),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final card1 = _buildMetricCard(
+              title: 'Workforce Presence',
+              value: '$presentToday / $totalStaff',
+              badgeText: '80% Present',
+              badgeColor: const Color(0xFF10B981),
+              subtitle: '$activeStaff active employees onboard',
+              icon: LucideIcons.users,
+              accentColor: const Color(0xFF10B981),
+              isDark: isDark,
+              onTap: () => context.go('/admin/attendance'),
+            );
+            final card2 = _buildMetricCard(
+              title: 'Project SLA Health',
+              value: '$projectHealthPct%',
+              badgeText: '$runningProjects Projects',
+              badgeColor: const Color(0xFF6366F1),
+              subtitle: 'Delivery milestones on schedule',
+              icon: LucideIcons.checkCircle2,
+              accentColor: const Color(0xFF6366F1),
+              isDark: isDark,
+              onTap: () => context.go('/admin/projects'),
+            );
+            final card3 = _buildMetricCard(
+              title: 'Task Resolution Rate',
+              value: '$taskHealthPct%',
+              badgeText: 'Healthy',
+              badgeColor: const Color(0xFF0284C7),
+              subtitle: 'Daily sprint & personal task velocity',
+              icon: LucideIcons.listTodo,
+              accentColor: const Color(0xFF0284C7),
+              isDark: isDark,
+              onTap: () => context.go('/admin/tasks'),
+            );
+            final card4 = _buildMetricCard(
+              title: 'Active Blockers',
+              value: '$activeBlockersCount',
+              badgeText: activeBlockersCount > 0 ? 'Requires Action' : 'All Clear',
+              badgeColor: activeBlockersCount > 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+              subtitle: activeBlockersCount > 0
+                  ? '$activeBlockersCount employees flagged blockers'
+                  : 'No blockers reported by team',
+              icon: LucideIcons.alertTriangle,
+              accentColor: activeBlockersCount > 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+              isDark: isDark,
+              onTap: () => context.go('/admin/tasks'),
+            );
+
+            if (constraints.maxWidth < 900) {
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: card1),
+                      const SizedBox(width: 14),
+                      Expanded(child: card2),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(child: card3),
+                      const SizedBox(width: 14),
+                      Expanded(child: card4),
+                    ],
+                  ),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: card1),
+                const SizedBox(width: 14),
+                Expanded(child: card2),
+                const SizedBox(width: 14),
+                Expanded(child: card3),
+                const SizedBox(width: 14),
+                Expanded(child: card4),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 20),
 

@@ -12,7 +12,13 @@ import '../screens/admin/admin_dashboard.dart' show OpenSearchNotification;
 import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/notification_provider.dart';
+import '../providers/notes_provider.dart';
+import '../providers/workspace_chat_unread_provider.dart';
+import '../models/personal_note_model.dart';
 import 'notifications/notification_drawer.dart';
+import 'notifications/incoming_chat_toast.dart';
+import 'notes/alarm_alert_dialog.dart';
+import 'notes/floating_sticky_note_widget.dart';
 import 'employee_security_dialog.dart';
 import '../services/api_config.dart';
 
@@ -72,6 +78,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
   late final Animation<double> _notifDrawerFade;
 
   Timer? _clockTimer;
+  StreamSubscription<PersonalNoteModel>? _alarmSub;
+  StreamSubscription? _chatSub;
   DateTime _currentTime = DateTime.now();
 
   static const _kAccent = Color(0xFF6366F1);
@@ -99,6 +107,33 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
       }
     });
 
+    // Listen for real-time due alarms to pop up alert modal
+    _alarmSub = ref.read(notesProvider.notifier).dueAlarmStream.listen((dueNote) {
+      if (mounted) {
+        AlarmAlertDialog.show(context, dueNote);
+      }
+    });
+
+    // Listen for incoming messages to show live toast notification
+    _chatSub = ref.read(workspaceChatUnreadProvider.notifier).newChatStream.listen((data) {
+      if (!mounted) return;
+      final sender = (data['sender_name'] ?? 'Colleague').toString();
+      final projName = (data['project_name'] ?? 'Chat').toString();
+      final text = (data['message'] ?? '').toString();
+      final pid = (data['project_id'] as num?)?.toInt() ?? 0;
+
+      IncomingChatMessageToast.show(
+        context,
+        senderName: sender,
+        message: text,
+        channelOrDmName: projName,
+        projectId: pid,
+        isAdmin: true,
+      );
+
+      ref.read(notificationProvider.notifier).loadLiveNotifications(force: true);
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(currentUserProvider.notifier).fetchCurrentUser();
     });
@@ -107,6 +142,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
   @override
   void dispose() {
     _clockTimer?.cancel();
+    _alarmSub?.cancel();
+    _chatSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     _notifDrawerCtrl.dispose();
     super.dispose();
@@ -416,10 +453,56 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
       },
       child: Scaffold(
         backgroundColor: isDark
-            ? const Color(0xFF0F172A)
-            : const Color(0xFFF4F5F9),
+            ? const Color(0xFF090D16)
+            : const Color(0xFFF1F5F9),
         body: Stack(
           children: [
+            // Net Theme Ambient Glow Backdrop (Cyan/Indigo/Violet aura)
+            Positioned(
+              top: -120,
+              right: 180,
+              child: IgnorePointer(
+                child: Container(
+                  width: 500,
+                  height: 380,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        (isDark
+                                ? const Color(0xFF6366F1)
+                                : const Color(0xFF818CF8))
+                            .withValues(alpha: isDark ? 0.12 : 0.08),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -150,
+              left: 200,
+              child: IgnorePointer(
+                child: Container(
+                  width: 550,
+                  height: 420,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        (isDark
+                                ? const Color(0xFF06B6D4)
+                                : const Color(0xFF38BDF8))
+                            .withValues(alpha: isDark ? 0.08 : 0.05),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
             Row(
               children: [
                 // Left Navigation Sidebar
@@ -445,23 +528,22 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                     },
                     child: Column(
                       children: [
-                        // Top Bar
+                        // Floating Glassmorphic Command Ribbon
                         AppGlassContainer(
-                          isGlass: false,
-                          solidColor: null,
-                          borderRadius: BorderRadius.zero,
-                          hasShadow: false,
-                          customBorder: Border(
-                            bottom: BorderSide(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.12)
-                                  : Colors.black.withValues(alpha: 0.08),
-                              width: 1,
-                            ),
+                          isGlass: true,
+                          margin: EdgeInsets.fromLTRB(
+                            isDesktop ? 16 : 8,
+                            isDesktop ? 12 : 6,
+                            isDesktop ? 16 : 8,
+                            6,
                           ),
+                          borderRadius: BorderRadius.circular(20),
+                          hasShadow: true,
                           child: Container(
-                            height: isDesktop ? 64 : 56,
-                            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 24 : 12),
+                            height: isDesktop ? 62 : 54,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isDesktop ? 20 : 12,
+                            ),
                             child: Row(
                               children: [
                                 // ── Feature 1: Page Header (Title + Date) ──
@@ -806,6 +888,13 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                 onClose: _closeNotificationDrawer,
                 isEmployee: false,
               ),
+            ),
+
+            // ─── FLOATING STICKY NOTE WIDGET ────────────────────────────
+            const Positioned(
+              right: 24,
+              bottom: 24,
+              child: FloatingStickyNoteWidget(isAdmin: true),
             ),
           ],
         ),

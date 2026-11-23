@@ -373,6 +373,34 @@ class AttendanceNotifier extends Notifier<AttendanceState> {
     }
   }
 
+  Future<String?> undoClockOut() async {
+    if (state.isLoading) return null;
+    state = state.copyWith(isLoading: true);
+    try {
+      final error = await ref.read(attendanceServiceProvider).undoClockOut();
+      if (error == null) {
+        await _loadRealData();
+        try {
+          final userName = ref.read(currentUserProvider).value?.name ?? 'Employee';
+          ref.read(activityLogProvider.notifier).addLog(
+                module: 'Attendance',
+                description:
+                    '$userName reverted accidental clock-out at ${DateFormat('hh:mm a').format(DateTime.now())}',
+                performedBy: userName,
+              );
+        } catch (_) {}
+        return null;
+      } else {
+        return error;
+      }
+    } catch (e) {
+      debugPrint("Error undoing clock out: $e");
+      return e.toString();
+    } finally {
+      state = state.copyWith(isLoading: false);
+    }
+  }
+
   Future<String?> startBreak([String breakType = 'GENERAL']) async {
     if (state.isLoading) return null;
     final isClockedIn = state.dashboardData?.todayState.isClockedIn ?? false;

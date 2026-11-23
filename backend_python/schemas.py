@@ -343,6 +343,7 @@ class OfficeSettingResponse(BaseModel):
     late_grace_minutes: int = 15
     half_day_minimum_hours: float = 4.0
     weekly_off_days: str = "Sunday"
+    department_weekly_offs: Optional[str] = "{}"
     overtime_enabled: bool = True
     weekoff_overtime_enabled: bool = True
     timezone: str = "Asia/Kolkata"
@@ -389,6 +390,7 @@ class OfficeSettingUpdateRequest(BaseModel):
     late_grace_minutes: Optional[int] = None
     half_day_minimum_hours: Optional[float] = None
     weekly_off_days: Optional[str] = None
+    department_weekly_offs: Optional[str] = None
     overtime_enabled: Optional[bool] = None
     weekoff_overtime_enabled: Optional[bool] = None
     timezone: Optional[str] = None
@@ -1426,6 +1428,12 @@ class ProjectUnreadCountResponse(BaseModel):
     project_id: int
     unread_count: int
 
+class WorkspaceUnreadSummaryResponse(BaseModel):
+    total_unread: int
+    by_project: dict[int, int]
+    by_sender: Optional[dict[str, int]] = {}
+    latest: Optional[dict] = None
+
 class ProjectFileUploadResponse(BaseModel):
     url: str
     filename: str
@@ -1535,4 +1543,58 @@ class FinanceSummaryResponse(BaseModel):
     received_this_month: float = 0.0
     outstanding: float = 0.0
     total_transactions: int = 0
+
+
+# =========================================================
+# PERSONAL NOTES & ALARMS SCHEMAS
+# =========================================================
+class NoteCreateRequest(BaseModel):
+    title: str = "Untitled Note"
+    content: str = ""
+    category: Optional[str] = "General"
+    tags: Optional[str] = ""
+    color_hex: Optional[str] = "#6366F1"
+    is_pinned: Optional[bool] = False
+    is_code: Optional[bool] = False
+    code_language: Optional[str] = "dart"
+    has_reminder: Optional[bool] = False
+    reminder_time: Optional[datetime] = None
+    reminder_title: Optional[str] = None
+    reminder_priority: Optional[str] = "Normal"
+
+class NoteUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+    category: Optional[str] = None
+    tags: Optional[str] = None
+    color_hex: Optional[str] = None
+    is_pinned: Optional[bool] = None
+    is_code: Optional[bool] = None
+    code_language: Optional[str] = None
+    has_reminder: Optional[bool] = None
+    reminder_time: Optional[datetime] = None
+    reminder_title: Optional[str] = None
+    reminder_priority: Optional[str] = None
+    is_reminder_dismissed: Optional[bool] = None
+
+class NoteResponse(BaseModel):
+    id: int
+    user_id: int
+    employee_id: Optional[str] = None
+    title: str
+    content: str
+    category: str
+    tags: Optional[str] = ""
+    color_hex: str
+    is_pinned: bool
+    is_code: bool
+    code_language: str
+    has_reminder: bool
+    reminder_time: Optional[datetime] = None
+    reminder_title: Optional[str] = None
+    reminder_priority: str
+    is_reminder_dismissed: bool
+    created_at: datetime
+    updated_at: datetime
+    model_config = {"from_attributes": True}
 

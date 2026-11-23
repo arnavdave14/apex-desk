@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../providers/employees_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common/custom_overlay_dropdown.dart';
 import '../../widgets/dialogs/delete_confirmation_dialog.dart';
@@ -66,6 +67,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   final _gracePeriodController = TextEditingController();
   final _halfDayThresholdController = TextEditingController();
   List<String> _selectedWeeklyOff = ["Sunday"];
+  Map<String, List<String>> _departmentWeeklyOff = {};
+  String _selectedScheduleScope = "ALL"; // "ALL" = Company Default, or department name
   bool _overtimeEnabled = true;
   bool _weekoffOvertimeEnabled = true;
 
@@ -193,6 +196,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     _workingHoursStart = settings.officeWorkingHoursStart;
     _workingHoursEnd = settings.officeWorkingHoursEnd;
     _selectedWeeklyOff = List<String>.from(settings.weeklyOff);
+    _departmentWeeklyOff = Map<String, List<String>>.from(
+      settings.departmentWeeklyOff.map((k, v) => MapEntry(k, List<String>.from(v))),
+    );
     _overtimeEnabled = settings.overtimeEnabled;
     _weekoffOvertimeEnabled = settings.weekoffOvertimeEnabled;
     _carryForwardLeaves = settings.carryForwardLeaves;
@@ -357,11 +363,30 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
 
   void _toggleWeeklyOff(String day) {
     setState(() {
-      if (_selectedWeeklyOff.contains(day)) {
-        _selectedWeeklyOff.remove(day);
+      if (_selectedScheduleScope == "ALL") {
+        if (_selectedWeeklyOff.contains(day)) {
+          _selectedWeeklyOff.remove(day);
+        } else {
+          _selectedWeeklyOff.add(day);
+        }
       } else {
-        _selectedWeeklyOff.add(day);
+        final current = _departmentWeeklyOff[_selectedScheduleScope] != null
+            ? List<String>.from(_departmentWeeklyOff[_selectedScheduleScope]!)
+            : List<String>.from(_selectedWeeklyOff);
+        if (current.contains(day)) {
+          current.remove(day);
+        } else {
+          current.add(day);
+        }
+        _departmentWeeklyOff[_selectedScheduleScope] = current;
       }
+      _hasChanges = true;
+    });
+  }
+
+  void _resetDepartmentWeeklyOff(String dept) {
+    setState(() {
+      _departmentWeeklyOff.remove(dept);
       _hasChanges = true;
     });
   }
@@ -392,6 +417,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
         officeWorkingHoursEnd: _workingHoursEnd,
         gracePeriodMins: int.tryParse(_gracePeriodController.text) ?? 15,
         weeklyOff: _selectedWeeklyOff,
+        departmentWeeklyOff: _departmentWeeklyOff,
         halfDayThresholdHours:
             double.tryParse(_halfDayThresholdController.text) ?? 4.0,
         defaultPaidLeaves:
@@ -1897,6 +1923,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
       'Sunday',
     ];
 
+    final employees = ref.watch(employeesProvider);
+    final Set<String> deptSet = {
+      'Software Development',
+      'Engineering',
+      'IoT Team',
+      'Quality Assurance',
+      'Design',
+      'Administration',
+      'HR',
+      'Sales',
+      'Operations',
+    };
+    for (final emp in employees) {
+      if (emp.department.trim().isNotEmpty) {
+        deptSet.add(emp.department.trim());
+      }
+    }
+    deptSet.addAll(_departmentWeeklyOff.keys);
+    final availableDepts = deptSet.toList()..sort();
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
       child: Column(
@@ -1970,7 +2016,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                 ),
               ),
               const SizedBox(width: 24),
-              // Right: Weekly Off Days Selector
+              // Right: Weekly Off Days Selector with Department Overrides
               Expanded(
                 child: Card(
                   elevation: 0,
@@ -1985,48 +2031,285 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          "Weekly Off Days",
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
+                        Row(
+                          children: [
+                            Text(
+                              "Weekly Off Days",
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _selectedScheduleScope == "ALL"
+                                    ? const Color(0xFF2563EB).withValues(alpha: 0.1)
+                                    : const Color(0xFF10B981).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: _selectedScheduleScope == "ALL"
+                                      ? const Color(0xFF2563EB).withValues(alpha: 0.3)
+                                      : const Color(0xFF10B981).withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _selectedScheduleScope == "ALL" ? LucideIcons.building : LucideIcons.layers,
+                                    size: 13,
+                                    color: _selectedScheduleScope == "ALL" ? const Color(0xFF2563EB) : const Color(0xFF10B981),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _selectedScheduleScope == "ALL"
+                                        ? "Company Default"
+                                        : "$_selectedScheduleScope Policy",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: _selectedScheduleScope == "ALL" ? const Color(0xFF2563EB) : const Color(0xFF10B981),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const Divider(height: 24),
-                        Text(
-                          "Select days that are considered weekly holidays (non-working days):",
-                          style: TextStyle(
-                            fontSize: 13,
-                            color:
-                                isDark ? Colors.white70 : Colors.grey.shade600,
+                        const Divider(height: 20),
+
+                        // Scope Selector Dropdown
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(LucideIcons.users, size: 16, color: Color(0xFF6366F1)),
+                              const SizedBox(width: 8),
+                              const Text(
+                                "Configure Policy For:",
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    isExpanded: true,
+                                    value: _selectedScheduleScope,
+                                    dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                                    items: [
+                                      const DropdownMenuItem(
+                                        value: "ALL",
+                                        child: Text(
+                                          "🏢 Company Default (All Departments)",
+                                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                      ...availableDepts.map((d) {
+                                        final isCustom = _departmentWeeklyOff.containsKey(d);
+                                        return DropdownMenuItem(
+                                          value: d,
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  d,
+                                                  style: const TextStyle(fontSize: 12.5),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: (isCustom ? const Color(0xFF10B981) : const Color(0xFF64748B)).withValues(alpha: 0.12),
+                                                  borderRadius: BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  isCustom ? "Custom (${_departmentWeeklyOff[d]!.join(', ')})" : "Default (${_selectedWeeklyOff.join(', ')})",
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: isCustom ? const Color(0xFF10B981) : const Color(0xFF64748B),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) setState(() => _selectedScheduleScope = val);
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
+
+                        // Informational banner about current selection
+                        if (_selectedScheduleScope != "ALL") ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: (_departmentWeeklyOff.containsKey(_selectedScheduleScope)
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFF3B82F6))
+                                  .withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: (_departmentWeeklyOff.containsKey(_selectedScheduleScope)
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFF3B82F6))
+                                    .withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _departmentWeeklyOff.containsKey(_selectedScheduleScope)
+                                      ? LucideIcons.checkCheck
+                                      : LucideIcons.info,
+                                  size: 14,
+                                  color: _departmentWeeklyOff.containsKey(_selectedScheduleScope)
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFF3B82F6),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _departmentWeeklyOff.containsKey(_selectedScheduleScope)
+                                        ? "Custom weekly off active for $_selectedScheduleScope. Toggle days below to edit."
+                                        : "$_selectedScheduleScope currently follows Company Default (${_selectedWeeklyOff.join(', ')}). Checking any day creates a custom override.",
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: isDark ? Colors.white70 : const Color(0xFF334155),
+                                    ),
+                                  ),
+                                ),
+                                if (_departmentWeeklyOff.containsKey(_selectedScheduleScope)) ...[
+                                  const SizedBox(width: 6),
+                                  TextButton(
+                                    onPressed: () => _resetDepartmentWeeklyOff(_selectedScheduleScope),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    ),
+                                    child: const Text("Reset to Default", style: TextStyle(fontSize: 11, color: Color(0xFFEF4444))),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ] else ...[
+                          Text(
+                            "Select days that are considered weekly holidays (non-working days):",
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark ? Colors.white70 : Colors.grey.shade600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+
+                        // Days Checkbox list
                         ListView.builder(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: daysOfWeek.length,
                           itemBuilder: (context, index) {
                             final day = daysOfWeek[index];
-                            final isChecked = _selectedWeeklyOff.contains(day);
+                            final effectiveList = _selectedScheduleScope == "ALL"
+                                ? _selectedWeeklyOff
+                                : (_departmentWeeklyOff[_selectedScheduleScope] ?? _selectedWeeklyOff);
+                            final isChecked = effectiveList.contains(day);
 
                             return CheckboxListTile(
-                              title: Text(day),
+                              title: Row(
+                                children: [
+                                  Text(day, style: const TextStyle(fontSize: 13.5)),
+                                  const Spacer(),
+                                  if (day == "Saturday" || day == "Sunday")
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: isChecked
+                                            ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                                            : Colors.grey.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        isChecked ? "Weekly Off (Holiday)" : "Working Day",
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: isChecked ? const Color(0xFF10B981) : Colors.grey,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                               value: isChecked,
                               onChanged: (_) => _toggleWeeklyOff(day),
                               controlAffinity: ListTileControlAffinity.leading,
-                              fillColor: WidgetStateProperty.resolveWith((
-                                states,
-                              ) {
+                              fillColor: WidgetStateProperty.resolveWith((states) {
                                 if (states.contains(WidgetState.selected)) {
                                   return Theme.of(context).colorScheme.primary;
                                 }
                                 return null;
                               }),
                               contentPadding: EdgeInsets.zero,
+                              dense: true,
                             );
                           },
                         ),
+
+                        // Department summary strip at the bottom
+                        if (_departmentWeeklyOff.isNotEmpty) ...[
+                          const Divider(height: 24),
+                          const Text(
+                            "ACTIVE DEPARTMENT SCHEDULES:",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                              color: Colors.grey,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              Chip(
+                                label: Text("🏢 Default: ${_selectedWeeklyOff.join(', ')}", style: const TextStyle(fontSize: 11)),
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+                              ),
+                              ..._departmentWeeklyOff.entries.map((e) {
+                                return Chip(
+                                  avatar: const Icon(LucideIcons.check, size: 13, color: Color(0xFF10B981)),
+                                  label: Text("${e.key}: ${e.value.join(', ')}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  visualDensity: VisualDensity.compact,
+                                  backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                  onDeleted: () => _resetDepartmentWeeklyOff(e.key),
+                                  deleteIconColor: const Color(0xFFEF4444),
+                                );
+                              }),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),

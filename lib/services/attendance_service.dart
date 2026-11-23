@@ -322,6 +322,42 @@ class AttendanceService {
     }
   }
 
+  Future<String?> undoClockOut() async {
+    final token = await _getToken();
+    if (token == null) {
+      debugPrint("UndoClockOut aborted: No JWT token found in storage");
+      return "No active session found. Please login again.";
+    }
+
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/attendance/undo-clock-out'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        debugPrint("Undo Clock Out Success: ${response.body}");
+        return null;
+      } else {
+        String msg = "Failed to undo clock-out.";
+        try {
+          final data = jsonDecode(response.body);
+          if (data['detail'] != null) {
+            msg = data['detail'].toString();
+          }
+        } catch (_) {}
+        debugPrint("Undo Clock Out Failed (${response.statusCode}): $msg");
+        return msg;
+      }
+    } catch (e) {
+      debugPrint("Undo Clock Out Exception: $e");
+      return e.toString();
+    }
+  }
+
   Future<String?> startBreak([String breakType = 'GENERAL', dynamic unusedDuration]) async {
     final token = await _getToken();
     if (token == null) return "No active session found.";

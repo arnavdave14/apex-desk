@@ -42,6 +42,7 @@ import '../screens/admin/admin_leaves_screen.dart';
 import '../screens/shared/project_documents_screen.dart';
 import '../screens/admin/admin_notifications_screen.dart';
 import '../screens/admin/admin_documents_screen.dart';
+import '../screens/shared/notes_and_reminders_screen.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
@@ -200,7 +201,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               iconColor: Colors.blueGrey.shade400,
             ),
             NavigationItem(
-              title: 'Tasks',
+              title: 'Rock',
               icon: Icons.task_alt_rounded,
               route: '/admin/tasks',
               group: 'Core',
@@ -399,6 +400,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           ),
           GoRoute(
+            path: '/admin/notes',
+            name: 'adminNotes',
+            builder: (context, state) => const NotesAndRemindersScreen(isAdmin: true),
+          ),
+          GoRoute(
             path: '/admin/documents',
             name: 'adminDocuments',
             builder: (context, state) => const AdminDocumentsScreen(),
@@ -452,6 +458,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 initialProjectId: targetId != null ? int.tryParse(targetId) : null,
               );
             },
+          ),
+          GoRoute(
+            path: '/employee/notes',
+            name: 'employeeNotes',
+            builder: (context, state) => const NotesAndRemindersScreen(isAdmin: false),
           ),
           GoRoute(
             path: '/employee/projects',

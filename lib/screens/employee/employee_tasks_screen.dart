@@ -131,7 +131,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'My Tasks & Daily Standup',
+                      'My Rocks & Daily Deliverables',
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: isDark ? Colors.white : AppColors.textPrimaryLight,
@@ -139,7 +139,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Jira-style task board + Slack-style daily updates so Admin & Team stay synced.',
+                      'Unified Rock board + team daily updates so Admin & Team stay synced.',
                       style: TextStyle(
                         fontSize: 13,
                         color: isDark
@@ -155,7 +155,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                     FilledButton.icon(
                       onPressed: () => _showCreateTaskDialog(context, isDark),
                       icon: const Icon(LucideIcons.plus, size: 15),
-                      label: const Text('New Task', style: TextStyle(fontSize: 12.5)),
+                      label: const Text('New Rock', style: TextStyle(fontSize: 12.5)),
                     ),
                     const SizedBox(width: 8),
                     IconButton(
@@ -198,7 +198,7 @@ class _EmployeeTasksScreenState extends ConsumerState<EmployeeTasksScreen> {
                       segments: const [
                         ButtonSegment(
                           value: false,
-                          label: Text('Jira Board'),
+                          label: Text('Rock Board'),
                           icon: Icon(LucideIcons.kanban, size: 14),
                         ),
                         ButtonSegment(
