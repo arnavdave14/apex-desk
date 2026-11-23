@@ -212,20 +212,26 @@ class _HeroSectionState extends ConsumerState<HeroSection>
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: isDark
-                        ? const Color(0xFF10172A).withValues(alpha: 0.78)
+                        ? const Color(0xFF10172A).withValues(alpha: 0.80)
                         : Colors.white.withValues(alpha: 0.88),
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
                       color: isDark
-                          ? Colors.white.withValues(alpha: 0.10)
-                          : Colors.white.withValues(alpha: 0.90),
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : const Color(0xFFCBD5E1).withValues(alpha: 0.65),
                       width: 1.2,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.05),
-                        blurRadius: 24,
-                        offset: const Offset(0, 8),
+                        color: (isDark ? Colors.black : const Color(0xFF64748B))
+                            .withValues(alpha: isDark ? 0.35 : 0.08),
+                        blurRadius: 28,
+                        offset: const Offset(0, 10),
+                      ),
+                      BoxShadow(
+                        color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.08 : 0.04),
+                        blurRadius: 40,
+                        offset: const Offset(0, 16),
                       ),
                     ],
                   ),
@@ -674,7 +680,6 @@ class _HeroActionChipState extends State<_HeroActionChip> {
 
   @override
   Widget build(BuildContext context) {
-    // Subtle hover scale (approx 1.01x) and subtle press scale (0.98x)
     final scale = _isPressed ? 0.98 : (_isHovered ? 1.01 : 1.0);
 
     return MouseRegion(
@@ -701,56 +706,76 @@ class _HeroActionChipState extends State<_HeroActionChip> {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                color: _isHovered
-                    ? widget.color.withValues(alpha: 0.12)
-                    : (widget.isDark
-                        ? Colors.white.withValues(alpha: 0.04)
-                        : Colors.black.withValues(alpha: 0.03)),
-                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  colors: _isHovered
+                      ? (widget.isDark
+                          ? [const Color(0xFF24334A), const Color(0xFF1E293B)]
+                          : [const Color(0xFFF8FAFC), Colors.white])
+                      : (widget.isDark
+                          ? [const Color(0xFF1E293B), const Color(0xFF162032)]
+                          : [Colors.white, const Color(0xFFFAFAFE)]),
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: _isHovered
-                      ? widget.color.withValues(alpha: 0.35)
+                      ? widget.color.withValues(alpha: widget.isDark ? 0.60 : 0.45)
                       : (widget.isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.black.withValues(alpha: 0.06)),
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : const Color(0xFFE2E8F0)),
+                  width: _isHovered ? 1.4 : 1.1,
                 ),
-                boxShadow: _isHovered
-                    ? [
-                        BoxShadow(
-                          color: widget.color.withValues(alpha: 0.12),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : [],
+                boxShadow: [
+                  if (_isHovered)
+                    BoxShadow(
+                      color: widget.color.withValues(alpha: widget.isDark ? 0.25 : 0.14),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    )
+                  else
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: widget.isDark ? 0.12 : 0.03),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                ],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.max,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    widget.icon,
-                    size: 15,
-                    color: _isHovered
-                        ? widget.color
-                        : (widget.isDark ? Colors.white70 : Colors.black87),
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: widget.color.withValues(alpha: widget.isDark ? 0.22 : 0.12),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Icon(
+                      widget.icon,
+                      size: 14,
+                      color: widget.color,
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Flexible(
                     child: Text(
                       widget.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                         color: _isHovered
                             ? widget.color
-                            : (widget.isDark ? Colors.white70 : Colors.black87),
+                            : (widget.isDark ? Colors.white : const Color(0xFF1E293B)),
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ),

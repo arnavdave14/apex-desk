@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -126,69 +127,77 @@ class _TodayTasksSectionState extends ConsumerState<TodayTasksSection> {
     final totalCount = validTasks.length;
     final progressPct = totalCount > 0 ? (completedCount / totalCount) : 0.0;
 
-    return Container(
-      width: double.infinity,
-      constraints: const BoxConstraints(maxHeight: 380),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.05),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 380),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF10172A).withValues(alpha: 0.78)
+                : Colors.white.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : Colors.white.withValues(alpha: 0.90),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.05),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ── 1. Header Tier ─────────────────────────────────────────────────
-          _buildHeader(
-            context: context,
-            isDark: isDark,
-            totalCount: totalCount,
-            completedCount: completedCount,
-            progressPct: progressPct,
-            selectedTab: _selectedTab,
-            onTabChanged: (tab) {
-              if (_selectedTab != tab) {
-                setState(() => _selectedTab = tab);
-              }
-            },
-          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── 1. Header Tier ─────────────────────────────────────────────────
+              _buildHeader(
+                context: context,
+                isDark: isDark,
+                totalCount: totalCount,
+                completedCount: completedCount,
+                progressPct: progressPct,
+                selectedTab: _selectedTab,
+                onTabChanged: (tab) {
+                  if (_selectedTab != tab) {
+                    setState(() => _selectedTab = tab);
+                  }
+                },
+              ),
 
-          const SizedBox(height: 10),
+              const SizedBox(height: 10),
 
-          // ── 2. Scrollable Tasks List Viewport ─────────────────────────────
-          Flexible(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              child: KeyedSubtree(
-                key: ValueKey('admin_tasks_${_selectedTab.name}_${selectedDate.year}_${selectedDate.month}_${selectedDate.day}'),
-                child: _buildBody(
-                  context: context,
-                  tasks: validTasks,
-                  selectedDate: selectedDate,
-                  isLoading: isLoading,
-                  error: error,
-                  isDark: isDark,
-                  selectedTab: _selectedTab,
+              // ── 2. Scrollable Tasks List Viewport ─────────────────────────────
+              Flexible(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: KeyedSubtree(
+                    key: ValueKey('admin_tasks_${_selectedTab.name}_${selectedDate.year}_${selectedDate.month}_${selectedDate.day}'),
+                    child: _buildBody(
+                      context: context,
+                      tasks: validTasks,
+                      selectedDate: selectedDate,
+                      isLoading: isLoading,
+                      error: error,
+                      isDark: isDark,
+                      selectedTab: _selectedTab,
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

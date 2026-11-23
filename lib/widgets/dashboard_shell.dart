@@ -457,14 +457,14 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
             : const Color(0xFFF1F5F9),
         body: Stack(
           children: [
-            // Net Theme Ambient Glow Backdrop (Cyan/Indigo/Violet aura)
+            // Net Theme Ambient Glow Backdrop (Cyan/Indigo/Rose aura for true glassmorphism)
             Positioned(
-              top: -120,
-              right: 180,
+              top: -100,
+              right: 120,
               child: IgnorePointer(
                 child: Container(
-                  width: 500,
-                  height: 380,
+                  width: 650,
+                  height: 480,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
@@ -472,7 +472,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                         (isDark
                                 ? const Color(0xFF6366F1)
                                 : const Color(0xFF818CF8))
-                            .withValues(alpha: isDark ? 0.12 : 0.08),
+                            .withValues(alpha: isDark ? 0.18 : 0.16),
                         Colors.transparent,
                       ],
                     ),
@@ -481,12 +481,34 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
               ),
             ),
             Positioned(
-              bottom: -150,
-              left: 200,
+              top: 250,
+              left: 280,
               child: IgnorePointer(
                 child: Container(
-                  width: 550,
-                  height: 420,
+                  width: 500,
+                  height: 400,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        (isDark
+                                ? const Color(0xFFEC4899)
+                                : const Color(0xFFF472B6))
+                            .withValues(alpha: isDark ? 0.08 : 0.07),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -120,
+              left: 180,
+              child: IgnorePointer(
+                child: Container(
+                  width: 650,
+                  height: 500,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
@@ -494,7 +516,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
                         (isDark
                                 ? const Color(0xFF06B6D4)
                                 : const Color(0xFF38BDF8))
-                            .withValues(alpha: isDark ? 0.08 : 0.05),
+                            .withValues(alpha: isDark ? 0.14 : 0.13),
                         Colors.transparent,
                       ],
                     ),

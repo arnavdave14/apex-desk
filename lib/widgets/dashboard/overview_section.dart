@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -164,62 +165,55 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth > 900;
 
-        return Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: isDark
-                  ? [
-                      const Color(0xFF1E293B),
-                      const Color(0xFF161F30),
-                    ]
-                  : [
-                      Colors.white,
-                      const Color(0xFFF8FAFC),
-                    ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : const Color(0xFFE2E8F0),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: (isDark ? Colors.black : const Color(0xFF6366F1))
-                    .withValues(alpha: isDark ? 0.35 : 0.06),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF10172A).withValues(alpha: 0.80)
+                    : Colors.white.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : Colors.white.withValues(alpha: 0.90),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (isDark ? Colors.black : const Color(0xFF6366F1))
+                        .withValues(alpha: isDark ? 0.35 : 0.07),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 3.5,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Color(0xFF6366F1),
-                          Color(0xFF8B5CF6),
-                          Color(0xFFEC4899),
-                          Color(0xFF38BDF8),
-                          Color(0xFF10B981),
-                        ],
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      height: 3.5,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Color(0xFF3B82F6),
+                            Color(0xFF6366F1),
+                            Color(0xFF8B5CF6),
+                            Color(0xFFEC4899),
+                            Color(0xFF10B981),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: EdgeInsets.all(isDesktop ? 26.0 : 18.0),
+                  Padding(
+                    padding: EdgeInsets.all(isDesktop ? 26.0 : 18.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -312,6 +306,7 @@ class _OverviewSectionState extends ConsumerState<OverviewSection> {
       ],
     ),
   ),
+),
 );
       },
     );
@@ -2166,11 +2161,11 @@ class _OverviewCardState extends State<_OverviewCard> {
     final endColor = widget.gradientEnd ?? widget.iconColor.withValues(alpha: 0.7);
 
     final cardBg = widget.isDark
-        ? const Color(0xFF1E293B)
-        : Colors.white;
+        ? const Color(0xFF131D31).withValues(alpha: 0.75)
+        : Colors.white.withValues(alpha: 0.82);
     final cardHoverBg = widget.isDark
-        ? const Color(0xFF24334A)
-        : const Color(0xFFFAFAFE);
+        ? const Color(0xFF1E2A42).withValues(alpha: 0.90)
+        : Colors.white.withValues(alpha: 0.96);
 
     final targetScale = _isPressed ? AppMotion.buttonPressScale : 1.0;
 
@@ -2200,198 +2195,273 @@ class _OverviewCardState extends State<_OverviewCard> {
           duration: _isPressed ? AppMotion.press : const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           child: Transform.translate(
-            offset: Offset(0, _isHovered ? -4.0 : 0.0),
+            offset: Offset(0, _isHovered ? -5.0 : 0.0),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _handleTap(context),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: _isHovered ? cardHoverBg : cardBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _isHovered
-                        ? widget.iconColor.withValues(alpha: widget.isDark ? 0.6 : 0.45)
-                        : (widget.isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : const Color(0xFFE2E8F0)),
-                    width: _isHovered ? 1.5 : 1.0,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _isHovered
-                          ? widget.iconColor.withValues(alpha: widget.isDark ? 0.25 : 0.14)
-                          : (widget.isDark
-                              ? Colors.black.withValues(alpha: 0.22)
-                              : const Color(0xFF64748B).withValues(alpha: 0.06)),
-                      blurRadius: _isHovered ? 22 : 10,
-                      offset: _isHovered ? const Offset(0, 8) : const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Top Row: Glowing squircle icon + badge + arrow
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                startColor.withValues(alpha: widget.isDark ? 0.28 : 0.15),
-                                endColor.withValues(alpha: widget.isDark ? 0.15 : 0.08),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(13),
-                            border: Border.all(
-                              color: widget.iconColor.withValues(alpha: widget.isDark ? 0.4 : 0.25),
-                              width: 1.2,
-                            ),
-                          ),
-                          child: Icon(
-                            widget.icon,
-                            color: widget.iconColor,
-                            size: 22,
-                          ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: _isHovered ? cardHoverBg : cardBg,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: _isHovered
+                            ? widget.iconColor.withValues(alpha: widget.isDark ? 0.7 : 0.5)
+                            : (widget.isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : const Color(0xFFE2E8F0).withValues(alpha: 0.9)),
+                        width: _isHovered ? 1.5 : 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: _isHovered
+                              ? widget.iconColor.withValues(alpha: widget.isDark ? 0.32 : 0.16)
+                              : (widget.isDark
+                                  ? Colors.black.withValues(alpha: 0.30)
+                                  : const Color(0xFF64748B).withValues(alpha: 0.07)),
+                          blurRadius: _isHovered ? 26 : 14,
+                          offset: _isHovered ? const Offset(0, 10) : const Offset(0, 4),
                         ),
-                        if (widget.badgeText != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        if (_isHovered)
+                          BoxShadow(
+                            color: widget.iconColor.withValues(alpha: 0.10),
+                            blurRadius: 10,
+                            spreadRadius: 1,
+                          ),
+                      ],
+                    ),
+                    child: Stack(
+                      children: [
+                        // Subtle ambient color glow in top-right
+                        Positioned(
+                          top: -20,
+                          right: -20,
+                          child: Container(
+                            width: 90,
+                            height: 90,
                             decoration: BoxDecoration(
-                              color: widget.iconColor.withValues(alpha: widget.isDark ? 0.18 : 0.10),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: widget.iconColor.withValues(alpha: widget.isDark ? 0.35 : 0.2),
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  widget.iconColor.withValues(alpha: _isHovered ? (widget.isDark ? 0.20 : 0.12) : (widget.isDark ? 0.10 : 0.05)),
+                                  widget.iconColor.withValues(alpha: 0.0),
+                                ],
                               ),
                             ),
-                            child: Text(
-                              widget.badgeText!,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: widget.iconColor,
-                              ),
-                            ),
-                          )
-                        else
-                          AnimatedSlide(
-                            offset: Offset(_isHovered ? 0.25 : 0.0, 0),
-                            duration: AppMotion.hover,
-                            curve: AppMotion.easeOut,
-                            child: Icon(
-                              LucideIcons.arrowUpRight,
-                              size: 18,
-                              color: _isHovered ? widget.iconColor : secondaryText,
-                            ),
-                          ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Metric Counter + Title
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AnimatedCountText(
-                          targetValue: widget.value,
-                          padLeft: 2,
-                          style: TextStyle(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
-                            height: 1.05,
-                            color: primaryText,
-                            letterSpacing: -1.0,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: secondaryText,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Bottom: Subtitle Breakdown + Progress Bar
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (widget.subtitleText != null) ...[
-                          Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: widget.iconColor,
-                                  shape: BoxShape.circle,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            // Top Row: Glowing squircle icon + live status badge + arrow
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 46,
+                                  height: 46,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        startColor.withValues(alpha: widget.isDark ? 0.35 : 0.18),
+                                        endColor.withValues(alpha: widget.isDark ? 0.18 : 0.08),
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(15),
+                                    border: Border.all(
+                                      color: widget.iconColor.withValues(alpha: widget.isDark ? 0.45 : 0.30),
+                                      width: 1.3,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: widget.iconColor.withValues(alpha: widget.isDark ? 0.25 : 0.12),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    widget.icon,
+                                    color: widget.iconColor,
+                                    size: 22,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  widget.subtitleText!,
+                                if (widget.badgeText != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                                    decoration: BoxDecoration(
+                                      color: widget.iconColor.withValues(alpha: widget.isDark ? 0.20 : 0.10),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: widget.iconColor.withValues(alpha: widget.isDark ? 0.40 : 0.25),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: widget.iconColor,
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: widget.iconColor.withValues(alpha: 0.8),
+                                                blurRadius: 4,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          widget.badgeText!,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: widget.iconColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  AnimatedSlide(
+                                    offset: Offset(_isHovered ? 0.25 : 0.0, 0),
+                                    duration: AppMotion.hover,
+                                    curve: AppMotion.easeOut,
+                                    child: Icon(
+                                      LucideIcons.arrowUpRight,
+                                      size: 18,
+                                      color: _isHovered ? widget.iconColor : secondaryText,
+                                    ),
+                                  ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 18),
+
+                            // Metric Counter + Title
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                AnimatedCountText(
+                                  targetValue: widget.value,
+                                  padLeft: 2,
+                                  style: TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1.05,
+                                    color: primaryText,
+                                    letterSpacing: -1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  widget.label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
                                     color: secondaryText,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        // Modern progress bar
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: Stack(
-                            children: [
-                              Container(
-                                height: 5,
-                                width: double.infinity,
-                                color: widget.isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : const Color(0xFFE2E8F0),
-                              ),
-                              FractionallySizedBox(
-                                widthFactor: (widget.progressPercent ?? 0.5).clamp(0.05, 1.0),
-                                child: Container(
-                                  height: 5,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [startColor, endColor],
-                                    ),
-                                    borderRadius: BorderRadius.circular(4),
+                              ],
+                            ),
+
+                            const SizedBox(height: 18),
+
+                            // Bottom: Subtitle Breakdown + Modern Progress Capsule
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (widget.subtitleText != null) ...[
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: widget.iconColor,
+                                          shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: widget.iconColor.withValues(alpha: 0.6),
+                                              blurRadius: 4,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          widget.subtitleText!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: secondaryText,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 9),
+                                ],
+                                // High-end sleek progress track with glowing gradient
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Stack(
+                                    children: [
+                                      Container(
+                                        height: 6,
+                                        width: double.infinity,
+                                        color: widget.isDark
+                                            ? Colors.white.withValues(alpha: 0.08)
+                                            : const Color(0xFFE2E8F0).withValues(alpha: 0.8),
+                                      ),
+                                      FractionallySizedBox(
+                                        widthFactor: (widget.progressPercent ?? 0.5).clamp(0.05, 1.0),
+                                        child: Container(
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [startColor, endColor],
+                                            ),
+                                            borderRadius: BorderRadius.circular(6),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: endColor.withValues(alpha: 0.4),
+                                                blurRadius: 4,
+                                                offset: const Offset(0, 1),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

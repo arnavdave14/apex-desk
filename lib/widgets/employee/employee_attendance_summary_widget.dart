@@ -259,17 +259,35 @@ class _EmployeeAttendanceSummaryWidgetState
                   // ── 2. Live Digital Timer & Shift Progress Track ──────────────
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
+                        horizontal: 18, vertical: 14),
                     decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.03)
-                          : const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(
+                        colors: isDark
+                            ? [
+                                const Color(0xFF1E293B).withValues(alpha: 0.6),
+                                const Color(0xFF064E3B).withValues(alpha: 0.15),
+                              ]
+                            : [
+                                const Color(0xFFF8FAFC),
+                                const Color(0xFFECFDF5).withValues(alpha: 0.8),
+                              ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: isDark
-                            ? Colors.white.withValues(alpha: 0.05)
-                            : Colors.black.withValues(alpha: 0.04),
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFF10B981).withValues(alpha: 0.25),
+                        width: 1.2,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.08 : 0.04),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -278,25 +296,57 @@ class _EmployeeAttendanceSummaryWidgetState
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Flexible(
-                              child: _LiveDurationTimer(
-                                clockInTime: clockInTime,
-                                clockOutTime: clockOutTime,
-                                totalBreakDuration:
-                                    attendance.totalBreakDuration,
-                                isClockedIn: isClockedIn,
-                                isClockedOut: isClockedOut,
-                                isDark: isDark,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (isClockedIn && !isClockedOut && !isOnBreak)
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      margin: const EdgeInsets.only(right: 8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981),
+                                        shape: BoxShape.circle,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: const Color(0xFF10B981).withValues(alpha: 0.8),
+                                            blurRadius: 6,
+                                            spreadRadius: 1,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  Flexible(
+                                    child: _LiveDurationTimer(
+                                      clockInTime: clockInTime,
+                                      clockOutTime: clockOutTime,
+                                      totalBreakDuration:
+                                          attendance.totalBreakDuration,
+                                      isClockedIn: isClockedIn,
+                                      isClockedOut: isClockedOut,
+                                      isDark: isDark,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Flexible(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+                                ),
+                              ),
                               child: Text(
-                                'Schedule: $shiftTimeStr',
+                                'Shift: $shiftTimeStr',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color:
-                                      isDark ? Colors.white54 : Colors.black54,
+                                      isDark ? Colors.white70 : const Color(0xFF334155),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -304,9 +354,9 @@ class _EmployeeAttendanceSummaryWidgetState
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
 
-                        // Dynamic Shift Progress Indicator
+                        // Dynamic Shift Progress Indicator with Gradient Fill
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
                           child: TweenAnimationBuilder<double>(
@@ -314,18 +364,39 @@ class _EmployeeAttendanceSummaryWidgetState
                             duration: const Duration(milliseconds: 800),
                             curve: Curves.easeOutCubic,
                             builder: (context, value, _) {
-                              return LinearProgressIndicator(
-                                value: value,
-                                minHeight: 6,
-                                backgroundColor: isDark
-                                    ? Colors.white.withValues(alpha: 0.1)
-                                    : Colors.black.withValues(alpha: 0.08),
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  isClockedOut
-                                      ? const Color(0xFF6366F1)
-                                      : (isOnBreak
-                                          ? const Color(0xFFF59E0B)
-                                          : const Color(0xFF10B981)),
+                              return Container(
+                                height: 7,
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : const Color(0xFFE2E8F0),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: value.clamp(0.02, 1.0),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: isClockedOut
+                                            ? const [Color(0xFF6366F1), Color(0xFF818CF8)]
+                                            : (isOnBreak
+                                                ? const [Color(0xFFF59E0B), Color(0xFFFBBF24)]
+                                                : const [Color(0xFF10B981), Color(0xFF34D399)]),
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: (isClockedOut
+                                                  ? const Color(0xFF6366F1)
+                                                  : const Color(0xFF10B981))
+                                              .withValues(alpha: 0.4),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               );
                             },

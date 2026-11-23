@@ -580,139 +580,157 @@ class _CompanyAnalyticsMonitoringSectionState
             // Chart 1: 6-Month Inbound Leads vs Converted Bar Chart
             Expanded(
               flex: 3,
-              child: Container(
-                height: 280,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(LucideIcons.barChart2, size: 16, color: Color(0xFF2563EB)),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Monthly Lead Inflow & Conversion Trend',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Legend
-                        Row(
-                          children: [
-                            _chartLegendDot(const Color(0xFF3B82F6), 'Inbound Leads', isDark),
-                            const SizedBox(width: 12),
-                            _chartLegendDot(const Color(0xFF10B981), 'Deals Converted', isDark),
-                          ],
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    height: 290,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF131D31).withValues(alpha: 0.70)
+                          : Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFFE2E8F0).withValues(alpha: 0.9),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Expanded(
-                      child: BarChart(
-                        BarChartData(
-                          alignment: BarChartAlignment.spaceAround,
-                          maxY: 20,
-                          barTouchData: BarTouchData(
-                            enabled: true,
-                            touchTooltipData: BarTouchTooltipData(
-                              getTooltipColor: (_) => isDark ? const Color(0xFF1E293B) : Colors.white,
-                              tooltipPadding: const EdgeInsets.all(8),
-                              getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                                final isWon = rodIndex == 1;
-                                return BarTooltipItem(
-                                  '${isWon ? "Won Deals" : "Inbound"}: ${rod.toY.toInt()}',
-                                  TextStyle(
-                                    color: isWon ? const Color(0xFF10B981) : const Color(0xFF3B82F6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(LucideIcons.barChart2, size: 16, color: Color(0xFF2563EB)),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Monthly Lead Inflow & Conversion Trend',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 12,
+                                    color: isDark ? Colors.white : const Color(0xFF0F172A),
                                   ),
-                                );
-                              },
+                                ),
+                              ],
                             ),
-                          ),
-                          titlesData: FlTitlesData(
-                            show: true,
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                getTitlesWidget: (val, meta) {
-                                  const months = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
-                                  final idx = val.toInt();
-                                  if (idx >= 0 && idx < months.length) {
-                                    return SideTitleWidget(
-                                      meta: meta,
-                                      child: Text(
-                                        months[idx],
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: idx == 5 ? FontWeight.bold : FontWeight.normal,
-                                          color: idx == 5
-                                              ? const Color(0xFF6366F1)
-                                              : (isDark ? Colors.white54 : Colors.grey.shade600),
-                                        ),
+                            // Legend
+                            Row(
+                              children: [
+                                _chartLegendDot(const Color(0xFF3B82F6), 'Inbound Leads', isDark),
+                                const SizedBox(width: 12),
+                                _chartLegendDot(const Color(0xFF10B981), 'Deals Converted', isDark),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Expanded(
+                          child: BarChart(
+                            BarChartData(
+                              alignment: BarChartAlignment.spaceAround,
+                              maxY: 20,
+                              barTouchData: BarTouchData(
+                                enabled: true,
+                                touchTooltipData: BarTouchTooltipData(
+                                  getTooltipColor: (_) => isDark ? const Color(0xFF1E293B) : Colors.white,
+                                  tooltipPadding: const EdgeInsets.all(8),
+                                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                                    final isWon = rodIndex == 1;
+                                    return BarTooltipItem(
+                                      '${isWon ? "Won Deals" : "Inbound"}: ${rod.toY.toInt()}',
+                                      TextStyle(
+                                        color: isWon ? const Color(0xFF10B981) : const Color(0xFF3B82F6),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
                                       ),
                                     );
-                                  }
-                                  return const SizedBox.shrink();
-                                },
+                                  },
+                                ),
                               ),
-                            ),
-                            leftTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                interval: 5,
-                                reservedSize: 24,
-                                getTitlesWidget: (val, meta) => SideTitleWidget(
-                                  meta: meta,
-                                  child: Text(
-                                    val.toInt().toString(),
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: isDark ? Colors.white38 : Colors.grey.shade500,
+                              titlesData: FlTitlesData(
+                                show: true,
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    getTitlesWidget: (val, meta) {
+                                      const months = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
+                                      final idx = val.toInt();
+                                      if (idx >= 0 && idx < months.length) {
+                                        return SideTitleWidget(
+                                          meta: meta,
+                                          child: Text(
+                                            months[idx],
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: idx == 5 ? FontWeight.bold : FontWeight.normal,
+                                              color: idx == 5
+                                                  ? const Color(0xFF6366F1)
+                                                  : (isDark ? Colors.white54 : Colors.grey.shade600),
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  ),
+                                ),
+                                leftTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    interval: 5,
+                                    reservedSize: 24,
+                                    getTitlesWidget: (val, meta) => SideTitleWidget(
+                                      meta: meta,
+                                      child: Text(
+                                        val.toInt().toString(),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: isDark ? Colors.white38 : Colors.grey.shade500,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
+                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               ),
+                              gridData: FlGridData(
+                                show: true,
+                                drawVerticalLine: false,
+                                horizontalInterval: 5,
+                                getDrawingHorizontalLine: (_) => FlLine(
+                                  color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+                                  strokeWidth: 1,
+                                ),
+                              ),
+                              borderData: FlBorderData(show: false),
+                              barGroups: [
+                                _makeBarGroup(0, 6, 2),
+                                _makeBarGroup(1, 9, 3),
+                                _makeBarGroup(2, 7, 3),
+                                _makeBarGroup(3, 11, 4),
+                                _makeBarGroup(4, 13, 5),
+                                _makeBarGroup(5, baseLeadsCount > 0 ? baseLeadsCount.toDouble() : 8, convertedLeadsCount > 0 ? convertedLeadsCount.toDouble() : 2),
+                              ],
                             ),
-                            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                           ),
-                          gridData: FlGridData(
-                            show: true,
-                            drawVerticalLine: false,
-                            horizontalInterval: 5,
-                            getDrawingHorizontalLine: (_) => FlLine(
-                              color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                              strokeWidth: 1,
-                            ),
-                          ),
-                          borderData: FlBorderData(show: false),
-                          barGroups: [
-                            _makeBarGroup(0, 6, 2),
-                            _makeBarGroup(1, 9, 3),
-                            _makeBarGroup(2, 7, 3),
-                            _makeBarGroup(3, 11, 4),
-                            _makeBarGroup(4, 13, 5),
-                            _makeBarGroup(5, baseLeadsCount > 0 ? baseLeadsCount.toDouble() : 8, convertedLeadsCount > 0 ? convertedLeadsCount.toDouble() : 2),
-                          ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -721,133 +739,151 @@ class _CompanyAnalyticsMonitoringSectionState
             // Chart 2: Interactive Donut Chart of Lead Pipeline Stages
             Expanded(
               flex: 2,
-              child: Container(
-                height: 280,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    height: 290,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF131D31).withValues(alpha: 0.70)
+                          : Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFFE2E8F0).withValues(alpha: 0.9),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(LucideIcons.pieChart, size: 16, color: Color(0xFF8B5CF6)),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Lead Pipeline Stage Distribution',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        Row(
+                          children: [
+                            const Icon(LucideIcons.pieChart, size: 16, color: Color(0xFF8B5CF6)),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Lead Pipeline Stage Distribution',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    PieChart(
+                                      PieChartData(
+                                        pieTouchData: PieTouchData(
+                                          touchCallback: (event, pieTouchResponse) {
+                                            setState(() {
+                                              if (!event.isInterestedForInteractions ||
+                                                  pieTouchResponse == null ||
+                                                  pieTouchResponse.touchedSection == null) {
+                                                _touchedLeadPieIndex = -1;
+                                                return;
+                                              }
+                                              _touchedLeadPieIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                                            });
+                                          },
+                                        ),
+                                        startDegreeOffset: -90,
+                                        borderData: FlBorderData(show: false),
+                                        sectionsSpace: 3,
+                                        centerSpaceRadius: 42,
+                                        sections: [
+                                          _pieSection(
+                                            val: stageNew > 0 ? stageNew.toDouble() : 1,
+                                            color: const Color(0xFF3B82F6),
+                                            isTouched: _touchedLeadPieIndex == 0,
+                                          ),
+                                          _pieSection(
+                                            val: stageContacted > 0 ? stageContacted.toDouble() : 1,
+                                            color: const Color(0xFFF59E0B),
+                                            isTouched: _touchedLeadPieIndex == 1,
+                                          ),
+                                          _pieSection(
+                                            val: stageFollowup > 0 ? stageFollowup.toDouble() : 1,
+                                            color: const Color(0xFF8B5CF6),
+                                            isTouched: _touchedLeadPieIndex == 2,
+                                          ),
+                                          _pieSection(
+                                            val: stageConverted > 0 ? stageConverted.toDouble() : 1,
+                                            color: const Color(0xFF10B981),
+                                            isTouched: _touchedLeadPieIndex == 3,
+                                          ),
+                                          _pieSection(
+                                            val: stageLost > 0 ? stageLost.toDouble() : 1,
+                                            color: const Color(0xFFEF4444),
+                                            isTouched: _touchedLeadPieIndex == 4,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '$baseLeadsCount',
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
+                                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        Text(
+                                          'Leads',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              // Compact Legend List
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _legendRow(const Color(0xFF3B82F6), 'New ($stageNew)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFFF59E0B), 'In Discussion ($stageContacted)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFF8B5CF6), 'Follow-up ($stageFollowup)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFF10B981), 'Won ($stageConverted)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFFEF4444), 'Lost ($stageLost)', isDark),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                PieChart(
-                                  PieChartData(
-                                    pieTouchData: PieTouchData(
-                                      touchCallback: (event, pieTouchResponse) {
-                                        setState(() {
-                                          if (!event.isInterestedForInteractions ||
-                                              pieTouchResponse == null ||
-                                              pieTouchResponse.touchedSection == null) {
-                                            _touchedLeadPieIndex = -1;
-                                            return;
-                                          }
-                                          _touchedLeadPieIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                                        });
-                                      },
-                                    ),
-                                    startDegreeOffset: -90,
-                                    borderData: FlBorderData(show: false),
-                                    sectionsSpace: 3,
-                                    centerSpaceRadius: 42,
-                                    sections: [
-                                      _pieSection(
-                                        val: stageNew > 0 ? stageNew.toDouble() : 1,
-                                        color: const Color(0xFF3B82F6),
-                                        isTouched: _touchedLeadPieIndex == 0,
-                                      ),
-                                      _pieSection(
-                                        val: stageContacted > 0 ? stageContacted.toDouble() : 1,
-                                        color: const Color(0xFFF59E0B),
-                                        isTouched: _touchedLeadPieIndex == 1,
-                                      ),
-                                      _pieSection(
-                                        val: stageFollowup > 0 ? stageFollowup.toDouble() : 1,
-                                        color: const Color(0xFF8B5CF6),
-                                        isTouched: _touchedLeadPieIndex == 2,
-                                      ),
-                                      _pieSection(
-                                        val: stageConverted > 0 ? stageConverted.toDouble() : 1,
-                                        color: const Color(0xFF10B981),
-                                        isTouched: _touchedLeadPieIndex == 3,
-                                      ),
-                                      _pieSection(
-                                        val: stageLost > 0 ? stageLost.toDouble() : 1,
-                                        color: const Color(0xFFEF4444),
-                                        isTouched: _touchedLeadPieIndex == 4,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '$baseLeadsCount',
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.white : const Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                    Text(
-                                      'Leads',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: isDark ? Colors.white54 : Colors.grey.shade600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          // Compact Legend List
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _legendRow(const Color(0xFF3B82F6), 'New ($stageNew)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFFF59E0B), 'In Discussion ($stageContacted)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFF8B5CF6), 'Follow-up ($stageFollowup)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFF10B981), 'Won ($stageConverted)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFFEF4444), 'Lost ($stageLost)', isDark),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -970,123 +1006,141 @@ class _CompanyAnalyticsMonitoringSectionState
             // Chart 3: Employee Task Output (Assigned vs Completed)
             Expanded(
               flex: 3,
-              child: Container(
-                height: 280,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(LucideIcons.barChart, size: 16, color: Color(0xFF10B981)),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Team Task Productivity & Completion by Employee',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            _chartLegendDot(const Color(0xFF6366F1), 'Total Assigned', isDark),
-                            const SizedBox(width: 12),
-                            _chartLegendDot(const Color(0xFF10B981), 'Completed', isDark),
-                          ],
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    height: 290,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF131D31).withValues(alpha: 0.70)
+                          : Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFFE2E8F0).withValues(alpha: 0.9),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Expanded(
-                      child: BarChart(
-                        BarChartData(
-                          alignment: BarChartAlignment.spaceAround,
-                          maxY: 12,
-                          barTouchData: BarTouchData(
-                            enabled: true,
-                            touchTooltipData: BarTouchTooltipData(
-                              getTooltipColor: (_) => isDark ? const Color(0xFF1E293B) : Colors.white,
-                              tooltipPadding: const EdgeInsets.all(8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(LucideIcons.barChart, size: 16, color: Color(0xFF10B981)),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Team Task Productivity & Completion by Employee',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          titlesData: FlTitlesData(
-                            show: true,
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                getTitlesWidget: (val, meta) {
-                                  final names = ['aavra', 'Rohit V.', 'Priya N.', 'Emp 1'];
-                                  final idx = val.toInt();
-                                  if (idx >= 0 && idx < names.length) {
-                                    return SideTitleWidget(
+                            Row(
+                              children: [
+                                _chartLegendDot(const Color(0xFF6366F1), 'Total Assigned', isDark),
+                                const SizedBox(width: 12),
+                                _chartLegendDot(const Color(0xFF10B981), 'Completed', isDark),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Expanded(
+                          child: BarChart(
+                            BarChartData(
+                              alignment: BarChartAlignment.spaceAround,
+                              maxY: 12,
+                              barTouchData: BarTouchData(
+                                enabled: true,
+                                touchTooltipData: BarTouchTooltipData(
+                                  getTooltipColor: (_) => isDark ? const Color(0xFF1E293B) : Colors.white,
+                                  tooltipPadding: const EdgeInsets.all(8),
+                                ),
+                              ),
+                              titlesData: FlTitlesData(
+                                show: true,
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    getTitlesWidget: (val, meta) {
+                                      final names = ['aavra', 'Rohit V.', 'Priya N.', 'Emp 1'];
+                                      final idx = val.toInt();
+                                      if (idx >= 0 && idx < names.length) {
+                                        return SideTitleWidget(
+                                          meta: meta,
+                                          child: Text(
+                                            names[idx],
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: isDark ? Colors.white70 : Colors.black87,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  ),
+                                ),
+                                leftTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    interval: 3,
+                                    reservedSize: 22,
+                                    getTitlesWidget: (val, meta) => SideTitleWidget(
                                       meta: meta,
                                       child: Text(
-                                        names[idx],
+                                        val.toInt().toString(),
                                         style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: isDark ? Colors.white70 : Colors.black87,
+                                          fontSize: 10,
+                                          color: isDark ? Colors.white38 : Colors.grey.shade500,
                                         ),
                                       ),
-                                    );
-                                  }
-                                  return const SizedBox.shrink();
-                                },
-                              ),
-                            ),
-                            leftTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                interval: 3,
-                                reservedSize: 22,
-                                getTitlesWidget: (val, meta) => SideTitleWidget(
-                                  meta: meta,
-                                  child: Text(
-                                    val.toInt().toString(),
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: isDark ? Colors.white38 : Colors.grey.shade500,
                                     ),
                                   ),
                                 ),
+                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               ),
+                              gridData: FlGridData(
+                                show: true,
+                                drawVerticalLine: false,
+                                horizontalInterval: 3,
+                                getDrawingHorizontalLine: (_) => FlLine(
+                                  color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+                                  strokeWidth: 1,
+                                ),
+                              ),
+                              borderData: FlBorderData(show: false),
+                              barGroups: [
+                                _makeBarGroup(0, 6, 4),
+                                _makeBarGroup(1, 5, 5),
+                                _makeBarGroup(2, 7, 5),
+                                _makeBarGroup(3, 4, 2),
+                              ],
                             ),
-                            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                           ),
-                          gridData: FlGridData(
-                            show: true,
-                            drawVerticalLine: false,
-                            horizontalInterval: 3,
-                            getDrawingHorizontalLine: (_) => FlLine(
-                              color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
-                              strokeWidth: 1,
-                            ),
-                          ),
-                          borderData: FlBorderData(show: false),
-                          barGroups: [
-                            _makeBarGroup(0, 6, 4),
-                            _makeBarGroup(1, 5, 5),
-                            _makeBarGroup(2, 7, 5),
-                            _makeBarGroup(3, 4, 2),
-                          ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1095,125 +1149,143 @@ class _CompanyAnalyticsMonitoringSectionState
             // Chart 4: Department Distribution Donut Chart
             Expanded(
               flex: 2,
-              child: Container(
-                height: 280,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    height: 290,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF131D31).withValues(alpha: 0.70)
+                          : Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFFE2E8F0).withValues(alpha: 0.9),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(LucideIcons.pieChart, size: 16, color: Color(0xFF0284C7)),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Department Staffing Allocation',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        Row(
+                          children: [
+                            const Icon(LucideIcons.pieChart, size: 16, color: Color(0xFF0284C7)),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Department Staffing Allocation',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    PieChart(
+                                      PieChartData(
+                                        pieTouchData: PieTouchData(
+                                          touchCallback: (event, pieTouchResponse) {
+                                            setState(() {
+                                              if (!event.isInterestedForInteractions ||
+                                                  pieTouchResponse == null ||
+                                                  pieTouchResponse.touchedSection == null) {
+                                                _touchedDeptPieIndex = -1;
+                                                return;
+                                              }
+                                              _touchedDeptPieIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                                            });
+                                          },
+                                        ),
+                                        startDegreeOffset: -90,
+                                        borderData: FlBorderData(show: false),
+                                        sectionsSpace: 3,
+                                        centerSpaceRadius: 42,
+                                        sections: [
+                                          _pieSection(
+                                            val: 40,
+                                            color: const Color(0xFF6366F1),
+                                            isTouched: _touchedDeptPieIndex == 0,
+                                          ),
+                                          _pieSection(
+                                            val: 20,
+                                            color: const Color(0xFF38BDF8),
+                                            isTouched: _touchedDeptPieIndex == 1,
+                                          ),
+                                          _pieSection(
+                                            val: 20,
+                                            color: const Color(0xFF10B981),
+                                            isTouched: _touchedDeptPieIndex == 2,
+                                          ),
+                                          _pieSection(
+                                            val: 20,
+                                            color: const Color(0xFFF59E0B),
+                                            isTouched: _touchedDeptPieIndex == 3,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '$totalStaff',
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold,
+                                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        Text(
+                                          'Staff',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _legendRow(const Color(0xFF6366F1), 'Engineering (40%)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFF38BDF8), 'UI / Design (20%)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFF10B981), 'QA Testing (20%)', isDark),
+                                  const SizedBox(height: 6),
+                                  _legendRow(const Color(0xFFF59E0B), 'Operations (20%)', isDark),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                PieChart(
-                                  PieChartData(
-                                    pieTouchData: PieTouchData(
-                                      touchCallback: (event, pieTouchResponse) {
-                                        setState(() {
-                                          if (!event.isInterestedForInteractions ||
-                                              pieTouchResponse == null ||
-                                              pieTouchResponse.touchedSection == null) {
-                                            _touchedDeptPieIndex = -1;
-                                            return;
-                                          }
-                                          _touchedDeptPieIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                                        });
-                                      },
-                                    ),
-                                    startDegreeOffset: -90,
-                                    borderData: FlBorderData(show: false),
-                                    sectionsSpace: 3,
-                                    centerSpaceRadius: 42,
-                                    sections: [
-                                      _pieSection(
-                                        val: 40,
-                                        color: const Color(0xFF6366F1),
-                                        isTouched: _touchedDeptPieIndex == 0,
-                                      ),
-                                      _pieSection(
-                                        val: 20,
-                                        color: const Color(0xFF38BDF8),
-                                        isTouched: _touchedDeptPieIndex == 1,
-                                      ),
-                                      _pieSection(
-                                        val: 20,
-                                        color: const Color(0xFF10B981),
-                                        isTouched: _touchedDeptPieIndex == 2,
-                                      ),
-                                      _pieSection(
-                                        val: 20,
-                                        color: const Color(0xFFF59E0B),
-                                        isTouched: _touchedDeptPieIndex == 3,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '$totalStaff',
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: isDark ? Colors.white : const Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                    Text(
-                                      'Staff',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: isDark ? Colors.white54 : Colors.grey.shade600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _legendRow(const Color(0xFF6366F1), 'Engineering (40%)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFF38BDF8), 'UI / Design (20%)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFF10B981), 'QA Testing (20%)', isDark),
-                              const SizedBox(height: 6),
-                              _legendRow(const Color(0xFFF59E0B), 'Operations (20%)', isDark),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1222,87 +1294,105 @@ class _CompanyAnalyticsMonitoringSectionState
         const SizedBox(height: 20),
 
         // ── Real-Time Employee Work Pulse ────────────────────────────────────
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF131D31).withValues(alpha: 0.70)
+                    : Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : const Color(0xFFE2E8F0).withValues(alpha: 0.9),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Icon(LucideIcons.radio, size: 16, color: Color(0xFF10B981)),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Live Employee Work Pulse & Task Stream',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
-                        ),
+                      Row(
+                        children: [
+                          const Icon(LucideIcons.radio, size: 16, color: Color(0xFF10B981)),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Live Employee Work Pulse & Task Stream',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '· Real-time daily progress submitted on Jira & company tasks',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.white38 : Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '· Real-time daily progress submitted on Jira & company tasks',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: isDark ? Colors.white38 : Colors.grey.shade500,
+                      TextButton.icon(
+                        onPressed: () => context.go('/admin/tasks'),
+                        icon: const Icon(LucideIcons.arrowUpRight, size: 14),
+                        label: const Text('Open Tasks Board', style: TextStyle(fontSize: 12)),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         ),
                       ),
                     ],
                   ),
-                  TextButton.icon(
-                    onPressed: () => context.go('/admin/tasks'),
-                    icon: const Icon(LucideIcons.arrowUpRight, size: 14),
-                    label: const Text('Open Tasks Board', style: TextStyle(fontSize: 12)),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  const SizedBox(height: 14),
+
+                  if (_isLoadingUpdates)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (_employeeUpdates.isEmpty)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'No live employee updates submitted yet today. Updates will appear in real time.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _employeeUpdates.take(4).length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) {
+                        final u = _employeeUpdates[i];
+                        return _buildEmployeePulseRow(u, isDark);
+                      },
                     ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 14),
-
-              if (_isLoadingUpdates)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: CircularProgressIndicator(),
-                  ),
-                )
-              else if (_employeeUpdates.isEmpty)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'No live employee updates submitted yet today. Updates will appear in real time.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: isDark ? Colors.white54 : Colors.grey.shade600,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _employeeUpdates.take(4).length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final u = _employeeUpdates[i];
-                    return _buildEmployeePulseRow(u, isDark);
-                  },
-                ),
-            ],
+            ),
           ),
         ),
       ],
@@ -1317,15 +1407,23 @@ class _CompanyAnalyticsMonitoringSectionState
       barRods: [
         BarChartRodData(
           toY: y1,
-          color: const Color(0xFF3B82F6),
-          width: 9,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+          gradient: const LinearGradient(
+            colors: [Color(0xFF2563EB), Color(0xFF60A5FA)],
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+          ),
+          width: 11,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
         ),
         BarChartRodData(
           toY: y2,
-          color: const Color(0xFF10B981),
-          width: 9,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+          gradient: const LinearGradient(
+            colors: [Color(0xFF059669), Color(0xFF34D399)],
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+          ),
+          width: 11,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
         ),
       ],
     );
@@ -1599,80 +1697,16 @@ class _CompanyAnalyticsMonitoringSectionState
     required bool isDark,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return _AnalyticsBentoMetricCard(
+      title: title,
+      value: value,
+      badgeText: badgeText,
+      badgeColor: badgeColor,
+      subtitle: subtitle,
+      icon: icon,
+      accentColor: accentColor,
+      isDark: isDark,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 18, color: accentColor),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
-                      color: badgeColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white70 : const Color(0xFF475569),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 10.5,
-                color: isDark ? Colors.white38 : Colors.grey.shade500,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1726,6 +1760,258 @@ class _CompanyAnalyticsMonitoringSectionState
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  _AnalyticsBentoMetricCard — $100,000 SaaS Bento Metric Tile with Micro-glow
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AnalyticsBentoMetricCard extends StatefulWidget {
+  final String title;
+  final String value;
+  final String badgeText;
+  final Color badgeColor;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  const _AnalyticsBentoMetricCard({
+    required this.title,
+    required this.value,
+    required this.badgeText,
+    required this.badgeColor,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  @override
+  State<_AnalyticsBentoMetricCard> createState() =>
+      _AnalyticsBentoMetricCardState();
+}
+
+class _AnalyticsBentoMetricCardState extends State<_AnalyticsBentoMetricCard> {
+  bool _isHovered = false;
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardBg = widget.isDark
+        ? const Color(0xFF131D31).withValues(alpha: 0.75)
+        : Colors.white.withValues(alpha: 0.82);
+    final cardHoverBg = widget.isDark
+        ? const Color(0xFF1E2A42).withValues(alpha: 0.90)
+        : Colors.white.withValues(alpha: 0.96);
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_isHovered && mounted) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (_isHovered && mounted) setState(() => _isHovered = false);
+      },
+      cursor: SystemMouseCursors.click,
+      child: Listener(
+        onPointerDown: (_) {
+          if (mounted) setState(() => _isPressed = true);
+        },
+        onPointerUp: (_) {
+          if (mounted) setState(() => _isPressed = false);
+        },
+        child: AnimatedScale(
+          scale: _isPressed ? 0.98 : 1.0,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutCubic,
+          child: Transform.translate(
+            offset: Offset(0, _isHovered ? -4.0 : 0.0),
+            child: GestureDetector(
+              onTap: widget.onTap,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: _isHovered ? cardHoverBg : cardBg,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _isHovered
+                            ? widget.accentColor.withValues(alpha: widget.isDark ? 0.7 : 0.5)
+                            : (widget.isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : const Color(0xFFE2E8F0).withValues(alpha: 0.9)),
+                        width: _isHovered ? 1.5 : 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: _isHovered
+                              ? widget.accentColor.withValues(alpha: widget.isDark ? 0.30 : 0.16)
+                              : (widget.isDark
+                                  ? Colors.black.withValues(alpha: 0.28)
+                                  : const Color(0xFF64748B).withValues(alpha: 0.07)),
+                          blurRadius: _isHovered ? 24 : 14,
+                          offset: _isHovered ? const Offset(0, 10) : const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          top: -15,
+                          right: -15,
+                          child: Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  widget.accentColor.withValues(alpha: _isHovered ? (widget.isDark ? 0.20 : 0.12) : (widget.isDark ? 0.10 : 0.05)),
+                                  widget.accentColor.withValues(alpha: 0.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        widget.accentColor.withValues(alpha: widget.isDark ? 0.35 : 0.18),
+                                        widget.accentColor.withValues(alpha: widget.isDark ? 0.16 : 0.08),
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: widget.accentColor.withValues(alpha: widget.isDark ? 0.45 : 0.30),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: widget.accentColor.withValues(alpha: widget.isDark ? 0.25 : 0.12),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(widget.icon, size: 20, color: widget.accentColor),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: widget.badgeColor.withValues(alpha: widget.isDark ? 0.20 : 0.10),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: widget.badgeColor.withValues(alpha: widget.isDark ? 0.40 : 0.25),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 5,
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: widget.badgeColor,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: widget.badgeColor.withValues(alpha: 0.8),
+                                              blurRadius: 4,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        widget.badgeText,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: widget.badgeColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              widget.value,
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: widget.isDark ? Colors.white : const Color(0xFF0F172A),
+                                letterSpacing: -0.8,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.title,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: widget.isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: widget.accentColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    widget.subtitle,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: widget.isDark ? Colors.white38 : Colors.grey.shade600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

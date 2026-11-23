@@ -129,6 +129,8 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     // ── Data Sources ────────────────────────────────────────────────────────
     final inquiriesAsync = ref.watch(adminInquiriesProvider);
     final projects = ref.watch(dynamicProjectsProvider);
@@ -238,53 +240,13 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
                   ),
                   const SizedBox(height: 28),
 
-                  // Section Header: Business Intelligence & Team Radar
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12.0),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Business Intelligence & Live Team Radar',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(LucideIcons.barChart2, size: 12, color: Color(0xFF6366F1)),
-                              SizedBox(width: 5),
-                              Text(
-                                'Executive Intelligence',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF6366F1),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  // Section Header 1: Business Intelligence & Team Radar
+                  _buildSectionHeader(
+                    title: 'Business Intelligence & Live Team Radar',
+                    badgeText: 'Executive Intelligence',
+                    badgeIcon: LucideIcons.barChart2,
+                    accentColor: const Color(0xFF6366F1),
+                    isDark: isDark,
                   ),
 
                   // ── 2. Executive Command Center: Monthly Analytics & Workforce Monitoring
@@ -294,53 +256,13 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
                   ),
                   const SizedBox(height: 28),
 
-                  // Section Header: Daily Operations & Task Execution
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12.0),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Daily Execution & Team Rocks',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(LucideIcons.zap, size: 12, color: Color(0xFF10B981)),
-                              SizedBox(width: 5),
-                              Text(
-                                'Active Operations',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  // Section Header 2: Daily Operations & Task Execution
+                  _buildSectionHeader(
+                    title: 'Daily Execution & Team Rocks',
+                    badgeText: 'Active Operations',
+                    badgeIcon: LucideIcons.zap,
+                    accentColor: const Color(0xFF10B981),
+                    isDark: isDark,
                   ),
 
                   // ── 3 & 4. Today's Tasks & Action Center ──────────────────
@@ -355,53 +277,13 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
                   ),
                   const SizedBox(height: 28),
 
-                  // Section Header: Live Audit Stream & Ongoing Projects
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12.0),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF8B5CF6),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Live Activity & Client Projects',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(LucideIcons.gitCommit, size: 12, color: Color(0xFF8B5CF6)),
-                              SizedBox(width: 5),
-                              Text(
-                                'Live Audit Stream',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF8B5CF6),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  // Section Header 3: Live Audit Stream & Ongoing Projects
+                  _buildSectionHeader(
+                    title: 'Live Activity & Client Projects',
+                    badgeText: 'Live Audit Stream',
+                    badgeIcon: LucideIcons.gitCommit,
+                    accentColor: const Color(0xFF8B5CF6),
+                    isDark: isDark,
                   ),
 
                   // ── 5 & 6. Recent Activity & Running Projects ─────────────
@@ -448,6 +330,89 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [child1, const SizedBox(height: 24), child2],
+    );
+  }
+
+  Widget _buildSectionHeader({
+    required String title,
+    required String badgeText,
+    required IconData badgeIcon,
+    required Color accentColor,
+    required bool isDark,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14.0),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: accentColor,
+              boxShadow: [
+                BoxShadow(
+                  color: accentColor.withValues(alpha: 0.8),
+                  blurRadius: 6,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+              letterSpacing: -0.4,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Container(
+              height: 1,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    accentColor.withValues(alpha: isDark ? 0.35 : 0.20),
+                    isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : const Color(0xFFE2E8F0).withValues(alpha: 0.4),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4.5),
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: isDark ? 0.16 : 0.08),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: accentColor.withValues(alpha: isDark ? 0.35 : 0.20),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(badgeIcon, size: 12, color: accentColor),
+                const SizedBox(width: 5),
+                Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: accentColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
