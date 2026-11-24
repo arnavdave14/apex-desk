@@ -61,6 +61,9 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
   Color get _kCard => Theme.of(context).brightness == Brightness.dark
       ? const Color(0xFF1E293B)
       : AppColors.cardLight;
+  Color get _kBg => Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFF0F172A)
+      : AppColors.backgroundLight;
   Color get _kCardBorder => Theme.of(context).brightness == Brightness.dark
       ? const Color(0xFF334155)
       : Colors.grey.shade300;
@@ -1502,6 +1505,8 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     CalendarDayDataModel day,
   ) {
     final reasonController = TextEditingController();
+    final isMissingCheckout = day.checkOut == '--' || day.checkOut.trim().isEmpty;
+    TimeOfDay selectedPunchOut = const TimeOfDay(hour: 18, minute: 30);
     bool isSubmitting = false;
 
     showDialog(
@@ -1538,7 +1543,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "Request Regularization",
+                              isMissingCheckout ? "Missing Punch-Out Regularization" : "Request Regularization",
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -1575,7 +1580,9 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            "This request will be sent to Admin for approval to waive the late mark for ${day.date}.",
+                            isMissingCheckout
+                                ? "You did not punch out on this date. Select your actual leaving time so Admin can review and regularize your hours."
+                                : "This request will be sent to Admin for approval to regularize attendance on ${day.date}.",
                             style: TextStyle(fontSize: 12, color: _kTextPrimary),
                           ),
                         ),
@@ -1584,7 +1591,48 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    "Reason for Delay *",
+                    "Requested Punch-Out (Leaving Time) *",
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _kTextPrimary),
+                  ),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: selectedPunchOut,
+                      );
+                      if (picked != null) {
+                        setDialogState(() => selectedPunchOut = picked);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: _kCardBorder),
+                        borderRadius: BorderRadius.circular(10),
+                        color: _kBg.withValues(alpha: 0.5),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(LucideIcons.clock, size: 16, color: Color(0xFF3B82F6)),
+                          const SizedBox(width: 10),
+                          Text(
+                            selectedPunchOut.format(context),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _kTextPrimary),
+                          ),
+                          const Spacer(),
+                          const Text(
+                            "Change Time",
+                            style: TextStyle(fontSize: 12, color: Color(0xFF3B82F6), fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    "Reason for Regularization *",
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _kTextPrimary),
                   ),
                   const SizedBox(height: 6),
@@ -1592,7 +1640,9 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                     controller: reasonController,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      hintText: "e.g. Metro delay, heavy rain / traffic, or early morning client visit...",
+                      hintText: isMissingCheckout
+                          ? "e.g. Forgot to punch out before leaving the office..."
+                          : "e.g. Metro delay, heavy rain / traffic, or client visit...",
                       hintStyle: TextStyle(fontSize: 12, color: Colors.grey.withValues(alpha: 0.7)),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       contentPadding: const EdgeInsets.all(12),
@@ -1629,8 +1679,16 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                 }
                                 setDialogState(() => isSubmitting = true);
                                 final dateParsed = DateTime.tryParse(day.date) ?? DateTime.now();
+                                final reqPunchOut = DateTime(
+                                  dateParsed.year,
+                                  dateParsed.month,
+                                  dateParsed.day,
+                                  selectedPunchOut.hour,
+                                  selectedPunchOut.minute,
+                                );
                                 final err = await AttendanceService().submitRegularizationRequest(
                                   attendanceDate: dateParsed,
+                                  requestedPunchOut: reqPunchOut,
                                   reason: reason,
                                 );
                                 if (context.mounted) {
@@ -1638,7 +1696,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                   if (err == null) {
                                     ToastService.success(
                                       context,
-                                      "Regularization request submitted successfully.",
+                                      "Regularization request submitted successfully to Admin.",
                                       title: 'Submitted',
                                       source: 'Attendance',
                                     );
@@ -1647,7 +1705,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                     ToastService.error(
                                       context,
                                       err,
-                                      title: 'Request Failed',
+                                      title: 'Submission Failed',
                                       source: 'Attendance',
                                     );
                                   }
@@ -1659,8 +1717,8 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                                 height: 14,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
-                            : const Icon(LucideIcons.send, size: 15),
-                        label: Text(isSubmitting ? "Submitting..." : "Submit Request"),
+                            : const Icon(LucideIcons.send, size: 14),
+                        label: Text(isSubmitting ? "Submitting..." : "Submit to Admin"),
                       ),
                     ],
                   ),

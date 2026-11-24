@@ -1,0 +1,53 @@
+services:
+  # ── 1. PostgreSQL 16 Enterprise Database ─────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: apexdesk_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: apexdesk
+      POSTGRES_USER: apexdesk_user
+      POSTGRES_PASSWORD: YourStrongPassword123!
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apexdesk_user -d apexdesk"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - apexdesk_network
+
+  # ── 2. ApexDesk FastAPI Backend ──────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend_python
+      dockerfile: Dockerfile
+    container_name: apexdesk_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://apexdesk_user:YourStrongPassword123!@postgres:5432/apexdesk
+      JWT_SECRET_KEY: kmuN6ZOBqdR5Jw27d9hiVnDyNF4Yju-Zi5g9UDZZyjLHgVAaMF5SsHMtTQv2YiOW
+      JWT_ALGORITHM: HS256
+      ADMIN_EMAIL: admin@apexdesk.com
+      ADMIN_PASSWORD: Admin@123
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend_python/uploads:/app/uploads
+      - ./backend_python/sample_documents:/app/sample_documents
+    networks:
+      - apexdesk_network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  apexdesk_network:
+    driver: bridge

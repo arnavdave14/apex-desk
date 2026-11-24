@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../providers/attendance_provider.dart';
+import '../../providers/projects_provider.dart';
+import '../../providers/today_tasks_provider.dart';
 import '../../theme/app_motion.dart';
 import '../../widgets/dashboard_shell.dart' show heroSearchFocusTriggerProvider;
+import '../../widgets/dashboard/executive_bento_metric_card.dart';
 import '../../widgets/dashboard/hero_section.dart';
 import '../../widgets/employee/employee_today_tasks_widget.dart';
 import '../../widgets/employee/employee_attendance_summary_widget.dart';
@@ -145,7 +150,153 @@ class _EmployeeDashboardScreenState
                   ),
                   const SizedBox(height: 24),
 
-                  // ── 2. Dashboard Content Grid (Overview Cards Removed) ───────
+                  // ── 2. Top Executive Bento Metric Strip ───────────────────
+                  Builder(
+                    builder: (context) {
+                      final attendance = ref.watch(attendanceProvider);
+                      final taskStats = ref.watch(taskStatsProvider);
+                      final employeeProjects = ref.watch(employeeProjectsProvider);
+
+                      // 1. Shift / Work Session Card
+                      final isClockedIn = attendance.clockInTime != null;
+                      final isClockedOut = attendance.clockOutTime != null;
+                      final isWorking = isClockedIn && !isClockedOut;
+                      final isOnBreak = attendance.isOnBreak;
+                      final workVal = isOnBreak
+                          ? 'On Break'
+                          : (isWorking ? 'Working Live' : (isClockedOut ? 'Shift Done' : 'Off-Duty'));
+                      final workBadge = isOnBreak
+                          ? 'Break'
+                          : (isWorking ? 'Active' : (isClockedOut ? 'Completed' : 'Standby'));
+                      final workBadgeColor = isOnBreak
+                          ? const Color(0xFFF59E0B)
+                          : (isWorking ? const Color(0xFF10B981) : const Color(0xFF64748B));
+                      final workSubtitle = isWorking
+                          ? 'Target: ${attendance.targetHours.toInt()}h daily • Office mode'
+                          : (isClockedOut ? 'Session completed' : 'Ready to start session');
+
+                      // 2. Today's Rocks Card
+                      final rocksTotal = taskStats.totalCount;
+                      final rocksDone = taskStats.completedCount;
+                      final rocksPct = rocksTotal > 0 ? ((rocksDone / rocksTotal) * 100).toInt() : 0;
+                      final rocksVal = rocksTotal > 0 ? '$rocksDone / $rocksTotal Done' : '0 Rocks Today';
+                      final rocksBadge = rocksTotal == 0
+                          ? 'Standby'
+                          : (rocksDone == rocksTotal ? 'Crushed' : '$rocksPct% Done');
+                      final rocksBadgeColor = rocksTotal == 0
+                          ? const Color(0xFF64748B)
+                          : (rocksDone == rocksTotal ? const Color(0xFF10B981) : const Color(0xFF6366F1));
+
+                      // 3. Assigned Projects Card
+                      final projectCount = employeeProjects.length;
+                      final activeProjects = employeeProjects.where((p) => p.status.toLowerCase() != 'completed').length;
+                      final projVal = '$activeProjects Active';
+                      final projBadge = projectCount > 0 ? '$projectCount Total' : 'None';
+
+                      // 4. Attendance SLA / Streak
+                      final historyCount = attendance.history.length;
+                      final presentCount = attendance.history.where((r) => r.status.toLowerCase() == 'present').length;
+                      final slaPct = historyCount > 0 ? ((presentCount / historyCount) * 100).toInt() : 100;
+                      final slaVal = '$slaPct% SLA';
+
+                      final card1 = ExecutiveBentoMetricCard(
+                        title: "Today's Work Session",
+                        value: workVal,
+                        badgeText: workBadge,
+                        badgeColor: workBadgeColor,
+                        subtitle: workSubtitle,
+                        icon: LucideIcons.clock,
+                        accentColor: const Color(0xFF10B981),
+                        onTap: () => context.go('/employee/attendance'),
+                      );
+
+                      final card2 = ExecutiveBentoMetricCard(
+                        title: "Today's Priority Rocks",
+                        value: rocksVal,
+                        badgeText: rocksBadge,
+                        badgeColor: rocksBadgeColor,
+                        subtitle: 'High-impact deliverables for today',
+                        icon: LucideIcons.target,
+                        accentColor: const Color(0xFF6366F1),
+                        onTap: () => context.go('/employee/tasks'),
+                      );
+
+                      final card3 = ExecutiveBentoMetricCard(
+                        title: 'Assigned Projects',
+                        value: projVal,
+                        badgeText: projBadge,
+                        badgeColor: const Color(0xFF3B82F6),
+                        subtitle: 'Milestones & sprint tasks tracking',
+                        icon: LucideIcons.briefcase,
+                        accentColor: const Color(0xFF3B82F6),
+                        onTap: () => context.go('/employee/projects'),
+                      );
+
+                      final card4 = ExecutiveBentoMetricCard(
+                        title: 'Attendance SLA',
+                        value: slaVal,
+                        badgeText: 'On-Time Streak',
+                        badgeColor: const Color(0xFFF59E0B),
+                        subtitle: 'Approved leaves & clock-in compliance',
+                        icon: LucideIcons.flame,
+                        accentColor: const Color(0xFFF59E0B),
+                        onTap: () => context.go('/employee/attendance'),
+                      );
+
+                      return LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (constraints.maxWidth > 950) {
+                            return Row(
+                              children: [
+                                Expanded(child: card1),
+                                const SizedBox(width: 16),
+                                Expanded(child: card2),
+                                const SizedBox(width: 16),
+                                Expanded(child: card3),
+                                const SizedBox(width: 16),
+                                Expanded(child: card4),
+                              ],
+                            );
+                          } else if (constraints.maxWidth > 600) {
+                            return Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(child: card1),
+                                    const SizedBox(width: 16),
+                                    Expanded(child: card2),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    Expanded(child: card3),
+                                    const SizedBox(width: 16),
+                                    Expanded(child: card4),
+                                  ],
+                                ),
+                              ],
+                            );
+                          } else {
+                            return Column(
+                              children: [
+                                card1,
+                                const SizedBox(height: 12),
+                                card2,
+                                const SizedBox(height: 12),
+                                card3,
+                                const SizedBox(height: 12),
+                                card4,
+                              ],
+                            );
+                          }
+                        },
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
+
+                  // ── 3. Dashboard Content Grid ──────────────────────────────
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final isDesktop = constraints.maxWidth > 900;

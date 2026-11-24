@@ -659,34 +659,55 @@ class _EmployeeAttendanceSummaryWidgetState
 
   Widget _buildBreakButton(WidgetRef ref, bool isOnBreak) {
     return SizedBox(
-      height: 42,
-      child: ElevatedButton.icon(
-        onPressed: () {
-          if (isOnBreak) {
-            ref.read(attendanceProvider.notifier).endBreak();
-          } else {
-            ref.read(attendanceProvider.notifier).startBreak();
-          }
-        },
-        icon: Icon(
-          isOnBreak ? LucideIcons.play : LucideIcons.coffee,
-          size: 15,
-          color: Colors.white,
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isOnBreak
+                ? [const Color(0xFF10B981), const Color(0xFF059669)]
+                : [const Color(0xFFF59E0B), const Color(0xFFD97706)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: (isOnBreak ? const Color(0xFF10B981) : const Color(0xFFF59E0B))
+                  .withValues(alpha: 0.30),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        label: Text(
-          isOnBreak ? 'Resume Work' : 'Take Break',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
+        child: ElevatedButton.icon(
+          onPressed: () {
+            if (isOnBreak) {
+              ref.read(attendanceProvider.notifier).endBreak();
+            } else {
+              ref.read(attendanceProvider.notifier).startBreak();
+            }
+          },
+          icon: Icon(
+            isOnBreak ? LucideIcons.play : LucideIcons.coffee,
+            size: 15,
             color: Colors.white,
           ),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor:
-              isOnBreak ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          label: Text(
+            isOnBreak ? 'Resume Work' : 'Take Break',
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+              letterSpacing: 0.2,
+            ),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
           ),
         ),
       ),
@@ -868,22 +889,26 @@ class _EmployeeAttendanceSummaryWidgetState
     String shiftTimeStr,
   ) {
     return SizedBox(
-      height: 42,
+      height: 44,
       child: OutlinedButton.icon(
         onPressed: () => _confirmAndClockOut(ref, workedDuration, targetSeconds, shiftTimeStr),
         icon: const Icon(LucideIcons.logOut, size: 15, color: Color(0xFFEF4444)),
         label: const Text(
           'Clock Out',
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: FontWeight.bold,
             color: Color(0xFFEF4444),
           ),
         ),
         style: OutlinedButton.styleFrom(
-          side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+          side: BorderSide(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.65),
+            width: 1.3,
+          ),
+          backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.05),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       ),
@@ -1103,40 +1128,61 @@ class _EmployeeAttendanceSummaryWidgetState
     bool isDark, {
     bool isTabular = false,
   }) {
-    return Row(
-      children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: isDark ? Colors.white54 : Colors.black54,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                val,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  fontFeatures:
-                      isTabular ? const [FontFeature.tabularFigures()] : null,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.08 : 0.05),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.20 : 0.12),
+          width: 1,
         ),
-      ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: isDark ? 0.18 : 0.12),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Icon(icon, size: 13, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  val,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures:
+                        isTabular ? const [FontFeature.tabularFigures()] : null,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

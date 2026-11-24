@@ -443,6 +443,45 @@ class AttendanceService {
     return timeStr;
   }
 
+  Future<String?> directAdminEditAttendance({
+    required String employeeId,
+    required String attendanceDate,
+    String? punchIn,
+    String? punchOut,
+    String? status,
+  }) async {
+    final token = await _getToken();
+    if (token == null) return "No active session found.";
+    try {
+      final response = await http.put(
+        Uri.parse('${ApiConfig.baseUrl}/attendance/direct-edit'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'employee_id': employeeId,
+          'attendance_date': attendanceDate,
+          if (punchIn != null && punchIn.isNotEmpty) 'punch_in': punchIn,
+          if (punchOut != null && punchOut.isNotEmpty) 'punch_out': punchOut,
+          if (status != null && status.isNotEmpty) 'status': status,
+        }),
+      );
+      if (response.statusCode == 200) {
+        return null;
+      } else {
+        String msg = "Direct attendance update failed.";
+        try {
+          final data = jsonDecode(response.body);
+          if (data['detail'] != null) msg = data['detail'].toString();
+        } catch (_) {}
+        return msg;
+      }
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   // Regularization APIs
   Future<String?> submitRegularization({
     required String attendanceDate,

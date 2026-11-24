@@ -505,7 +505,20 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
       child: GestureDetector(
         onTap: () {
           ref.read(notificationProvider.notifier).markAsRead(n.id);
-          widget.onToggleExpand();
+          final cat = n.category.toLowerCase();
+          final isNavigable = n.destination != null && n.destination!.isNotEmpty ||
+              cat.contains('message') ||
+              cat.contains('chat') ||
+              cat.contains('task') ||
+              cat.contains('leave') ||
+              cat.contains('attendance') ||
+              cat.contains('lead');
+
+          if (isNavigable) {
+            NotificationHandler.handleNotificationAction(context, n);
+          } else {
+            widget.onToggleExpand();
+          }
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),

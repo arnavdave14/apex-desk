@@ -442,10 +442,15 @@ class _DashboardShellState extends ConsumerState<DashboardShell>
 
     final initials = _getInitials(currentUser?.name ?? displayName);
 
-    // Owner Dashboard always displays ApexDesk branding
-    const companyName = "ApexDesk";
-    const companyTagline = "Smart Office Solution";
-    const logoUrl = "";
+    // Dynamic Company Branding from Provider
+    final companySettings = ref.watch(companySettingsProvider);
+    final companyName = companySettings.companyName.trim().isNotEmpty
+        ? companySettings.companyName.trim()
+        : "ApexDesk";
+    final companyTagline = companySettings.companyTagline.trim().isNotEmpty
+        ? companySettings.companyTagline.trim()
+        : "Smart Office Solution";
+    final logoUrl = companySettings.companyLogoUrl;
 
     return NotificationListener<OpenSearchNotification>(
       onNotification: (_) {

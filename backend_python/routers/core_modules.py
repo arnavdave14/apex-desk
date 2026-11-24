@@ -2601,7 +2601,7 @@ def get_unread_messages_summary(
             models.ProjectMember.employee_id == current_user.employee_id
         ).all()] if current_user.employee_id else []
 
-        projects = db.query(models.Project).filter(
+        candidate_projects = db.query(models.Project).filter(
             models.Project.archived_at == None,
             or_(
                 models.Project.manager_name == current_user.name,
@@ -2611,6 +2611,8 @@ def get_unread_messages_summary(
                 models.Project.name.ilike(f"%{current_user.name}%")
             )
         ).all()
+        # Strictly verify authorization so users never get unread counts for channels they are not part of
+        projects = [p for p in candidate_projects if is_user_authorized_for_project_chat(db, p.id, current_user)]
 
     by_project = {}
     by_sender = {}
@@ -2639,13 +2641,18 @@ def get_unread_messages_summary(
         if count > 0:
             by_project[p.id] = count
             total_unread += count
-            for m in unread_msgs:
-                s_name = (m.sender_name or "").strip().lower()
-                if s_name:
-                    by_sender[s_name] = by_sender.get(s_name, 0) + 1
-                s_emp_id = (m.sender_employee_id or "").strip().lower()
-                if s_emp_id:
-                    by_sender[s_emp_id] = by_sender.get(s_emp_id, 0) + 1
+            
+            # Attribute unread messages to specific direct senders ONLY for 1-on-1 DM projects.
+            # Group channel messages must NEVER contaminate individual sender DM unread counts.
+            is_dm = (p.project_type or "").upper() == "DM" or (p.name or "").lower().startswith("dm:")
+            if is_dm:
+                for m in unread_msgs:
+                    s_name = (m.sender_name or "").strip().lower()
+                    s_emp_id = (m.sender_employee_id or "").strip().lower()
+                    if s_name:
+                        by_sender[s_name] = by_sender.get(s_name, 0) + 1
+                    if s_emp_id and s_emp_id != s_name:
+                        by_sender[s_emp_id] = by_sender.get(s_emp_id, 0) + 1
 
             if latest_unread_info is None and unread_msgs:
                 latest_unread_info = {

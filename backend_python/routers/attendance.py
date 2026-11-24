@@ -757,10 +757,13 @@ def review_correction(
     req_in = correction.requested_punch_in
     req_out = correction.requested_punch_out
 
+    effective_in = req_in or (att_log.punch_in if att_log else None)
+    effective_out = req_out or (att_log.punch_out if att_log else None)
+
     worked_mins = 0
-    if req_in and req_out:
-        in_dt = req_in.replace(tzinfo=None) if req_in.tzinfo else req_in
-        out_dt = req_out.replace(tzinfo=None) if req_out.tzinfo else req_out
+    if effective_in and effective_out:
+        in_dt = effective_in.replace(tzinfo=None) if effective_in.tzinfo else effective_in
+        out_dt = effective_out.replace(tzinfo=None) if effective_out.tzinfo else effective_out
         worked_mins = max(0, int((out_dt - in_dt).total_seconds() // 60))
 
     emp_user = db.query(models.User).filter(models.User.employee_id == correction.employee_id).first()
@@ -775,8 +778,8 @@ def review_correction(
         att_log = models.AttendanceLog(
             employee_id=correction.employee_id,
             attendance_date=corr_date,
-            punch_in=req_in.replace(tzinfo=None) if req_in and req_in.tzinfo else req_in,
-            punch_out=req_out.replace(tzinfo=None) if req_out and req_out.tzinfo else req_out,
+            punch_in=effective_in.replace(tzinfo=None) if effective_in and effective_in.tzinfo else effective_in,
+            punch_out=effective_out.replace(tzinfo=None) if effective_out and effective_out.tzinfo else effective_out,
             working_minutes=worked_mins,
             working_hours=_format_duration(timedelta(minutes=worked_mins)),
             status=new_status,
@@ -1968,3 +1971,95 @@ def get_employee_salary_summary(
         current_month=current_item,
         history=items,
     )
+
+
+@router.put("/direct-edit")
+def direct_admin_attendance_edit(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(require_admin)
+):
+    """
+    Direct Admin Edit on an employee's attendance record (e.g. manually entering missing clock-out time).
+    Recalculates working hours, overtime, and sets status to Present/Half-day with source='MANUAL_ADMIN'.
+    """
+    emp_id = payload.get("employee_id")
+    date_str = payload.get("attendance_date")
+    if not emp_id or not date_str:
+        raise HTTPException(status_code=400, detail="employee_id and attendance_date are required.")
+
+    target_dt = _parse_flex_datetime(date_str)
+    if not target_dt:
+        raise HTTPException(status_code=400, detail="Invalid date format.")
+    target_date = target_dt.date()
+
+    punch_in_raw = payload.get("punch_in")
+    punch_out_raw = payload.get("punch_out")
+    status_raw = payload.get("status")
+
+    p_in = _parse_flex_datetime(punch_in_raw, base_date=target_date) if punch_in_raw else None
+    p_out = _parse_flex_datetime(punch_out_raw, base_date=target_date) if punch_out_raw else None
+
+    att_log = db.query(models.AttendanceLog).filter(
+        models.AttendanceLog.employee_id == emp_id,
+        func.date(models.AttendanceLog.attendance_date) == target_date
+    ).first()
+
+    settings = get_active_office_settings(db)
+    emp_user = db.query(models.User).filter(models.User.employee_id == emp_id).first()
+    target_hours = float(emp_user.target_hours if emp_user and emp_user.target_hours else 8.0)
+    target_mins = int(target_hours * 60)
+
+    effective_in = p_in or (att_log.punch_in if att_log else None)
+    effective_out = p_out or (att_log.punch_out if att_log else None)
+
+    worked_mins = 0
+    if effective_in and effective_out:
+        in_dt = effective_in.replace(tzinfo=None) if effective_in.tzinfo else effective_in
+        out_dt = effective_out.replace(tzinfo=None) if effective_out.tzinfo else effective_out
+        worked_mins = max(0, int((out_dt - in_dt).total_seconds() // 60))
+
+    ot_mins = max(0, worked_mins - target_mins)
+    half_day_mins = int(settings.half_day_minimum_hours * 60)
+
+    if status_raw:
+        new_status = status_raw.upper().strip()
+    else:
+        new_status = "PRESENT" if worked_mins >= target_mins else ("HALF_DAY" if worked_mins >= half_day_mins else "UNDER_HOURS")
+
+    if not att_log:
+        att_log = models.AttendanceLog(
+            employee_id=emp_id,
+            attendance_date=target_dt,
+            punch_in=effective_in.replace(tzinfo=None) if effective_in and effective_in.tzinfo else effective_in,
+            punch_out=effective_out.replace(tzinfo=None) if effective_out and effective_out.tzinfo else effective_out,
+            working_minutes=worked_mins,
+            working_hours=_format_duration(timedelta(minutes=worked_mins)),
+            status=new_status,
+            overtime_minutes=ot_mins,
+            target_hours=target_hours,
+            source="MANUAL_ADMIN"
+        )
+        db.add(att_log)
+    else:
+        if p_in:
+            att_log.punch_in = p_in.replace(tzinfo=None) if p_in.tzinfo else p_in
+        if p_out:
+            att_log.punch_out = p_out.replace(tzinfo=None) if p_out.tzinfo else p_out
+        att_log.working_minutes = worked_mins
+        att_log.working_hours = _format_duration(timedelta(minutes=worked_mins))
+        att_log.status = new_status
+        att_log.overtime_minutes = ot_mins
+        att_log.target_hours = target_hours
+        att_log.source = "MANUAL_ADMIN"
+
+    db.commit()
+    db.refresh(att_log)
+    return {
+        "success": True,
+        "message": "Attendance updated successfully by Admin.",
+        "log_id": att_log.id,
+        "status": att_log.status,
+        "working_hours": att_log.working_hours,
+        "overtime_minutes": att_log.overtime_minutes,
+    }

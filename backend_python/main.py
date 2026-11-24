@@ -486,6 +486,32 @@ async def lifespan(app: FastAPI):
             db_seed.add(models.OfficeSetting())
             db_seed.commit()
             logging.info("Default OfficeSetting row initialized in PostgreSQL.")
+        else:
+            # Auto-migrate any local file paths to static /uploads/branding/
+            active_office = db_seed.query(models.OfficeSetting).first()
+            if active_office:
+                if active_office.company_logo_url and os.path.isfile(active_office.company_logo_url):
+                    try:
+                        ext = os.path.splitext(active_office.company_logo_url)[1].lower() or ".png"
+                        fn = f"company_logo{ext}"
+                        with open(active_office.company_logo_url, "rb") as rf:
+                            _save_branding_file(fn, rf.read())
+                        active_office.company_logo_url = f"/uploads/branding/{fn}"
+                        db_seed.commit()
+                        logging.info(f"Auto-migrated local company_logo_url to /uploads/branding/{fn}")
+                    except Exception as ex:
+                        logging.warning(f"Could not auto-migrate local company_logo_url: {ex}")
+                if active_office.login_image_url and os.path.isfile(active_office.login_image_url):
+                    try:
+                        ext = os.path.splitext(active_office.login_image_url)[1].lower() or ".png"
+                        fn = f"login_hero{ext}"
+                        with open(active_office.login_image_url, "rb") as rf:
+                            _save_branding_file(fn, rf.read())
+                        active_office.login_image_url = f"/uploads/branding/{fn}"
+                        db_seed.commit()
+                        logging.info(f"Auto-migrated local login_image_url to /uploads/branding/{fn}")
+                    except Exception as ex:
+                        logging.warning(f"Could not auto-migrate local login_image_url: {ex}")
 
         # Backfill permanent UsedEmployeeId registry for any existing users
         existing_users_with_id = db_seed.query(models.User).filter(
@@ -530,7 +556,7 @@ async def lifespan(app: FastAPI):
 
 # pyrefly: ignore [missing-import]
 from fastapi.staticfiles import StaticFiles
-from fastapi import UploadFile, File
+from fastapi import UploadFile, File, Form
 import shutil
 
 from fastapi.responses import JSONResponse, Response
@@ -668,6 +694,24 @@ def _save_avatar_file(filename: str, file_bytes: bytes):
     for base in target_dirs:
         try:
             target_folder = os.path.join(base, "avatars")
+            os.makedirs(target_folder, exist_ok=True)
+            with open(os.path.join(target_folder, filename), "wb") as f:
+                f.write(file_bytes)
+        except Exception:
+            pass
+
+def _save_branding_file(filename: str, file_bytes: bytes):
+    target_dirs = [
+        _UPLOADS_DIR,
+        os.path.join(os.path.expanduser("~"), "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "ApexDesk Documents", "uploads"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads"),
+        os.path.abspath("uploads"),
+    ]
+    for base in target_dirs:
+        try:
+            target_folder = os.path.join(base, "branding")
             os.makedirs(target_folder, exist_ok=True)
             with open(os.path.join(target_folder, filename), "wb") as f:
                 f.write(file_bytes)
@@ -3350,9 +3394,31 @@ def update_admin_office_timings(
     if payload.login_tagline is not None:
         setting.login_tagline = payload.login_tagline.strip()
     if payload.company_logo_url is not None:
-        setting.company_logo_url = payload.company_logo_url
+        logo_val = payload.company_logo_url.strip()
+        if logo_val and os.path.isfile(logo_val):
+            try:
+                ext = os.path.splitext(logo_val)[1].lower() or ".png"
+                fn = f"logo_{int(datetime.now().timestamp())}{ext}"
+                with open(logo_val, "rb") as rf:
+                    _save_branding_file(fn, rf.read())
+                setting.company_logo_url = f"/uploads/branding/{fn}"
+            except Exception:
+                setting.company_logo_url = logo_val
+        else:
+            setting.company_logo_url = logo_val
     if payload.login_image_url is not None:
-        setting.login_image_url = payload.login_image_url
+        login_val = payload.login_image_url.strip()
+        if login_val and os.path.isfile(login_val):
+            try:
+                ext = os.path.splitext(login_val)[1].lower() or ".png"
+                fn = f"login_bg_{int(datetime.now().timestamp())}{ext}"
+                with open(login_val, "rb") as rf:
+                    _save_branding_file(fn, rf.read())
+                setting.login_image_url = f"/uploads/branding/{fn}"
+            except Exception:
+                setting.login_image_url = login_val
+        else:
+            setting.login_image_url = login_val
     if payload.contact_email is not None:
         setting.contact_email = payload.contact_email.strip()
     if payload.support_phone is not None:
@@ -3420,6 +3486,42 @@ def get_public_office_timings(db: Session = Depends(get_db)):
     Read-only endpoint for employees / frontend to fetch active office timings.
     """
     return _get_active_office_settings(db)
+
+
+@app.post("/admin/settings/upload-branding")
+async def upload_admin_branding_asset(
+    file: UploadFile = File(...),
+    branding_type: str = Form("logo"),
+    current_admin: models.User = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Upload company logo or login hero background. Saved to /uploads/branding/
+    and dynamically accessible to all clients on LAN / remote network.
+    """
+    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ".png"
+    if not ext:
+        ext = ".png"
+    prefix = "logo" if branding_type == "logo" else "login_bg"
+    filename = f"{prefix}_{int(datetime.now().timestamp())}{ext}"
+    content = await file.read()
+    _save_branding_file(filename, content)
+    url = f"/uploads/branding/{filename}"
+
+    setting = _get_active_office_settings(db)
+    if branding_type == "logo":
+        setting.company_logo_url = url
+    else:
+        setting.login_image_url = url
+    db.commit()
+    db.refresh(setting)
+    return {
+        "success": True,
+        "url": url,
+        "branding_type": branding_type,
+        "company_logo_url": setting.company_logo_url,
+        "login_image_url": setting.login_image_url,
+    }
 
 
 @app.get("/admin/employees/{employee_id}/attendance/analytics", response_model=schemas.EmployeeAttendanceAnalyticsResponse)

@@ -19,6 +19,7 @@ import '../../providers/employees_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/project_chat_provider.dart';
 import '../../providers/projects_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/workspace_chat_unread_provider.dart';
 import '../../providers/today_tasks_provider.dart';
 import '../../services/project_service.dart';
@@ -26,6 +27,7 @@ import '../../services/task_service.dart';
 import '../../widgets/dashboard/dialogs/add_today_task_dialog.dart';
 import '../../widgets/project/task_daily_update_dialog.dart';
 import '../../widgets/premium/toast_service.dart';
+import '../../widgets/universal_image.dart';
 
 class EnterpriseSlackWorkspaceScreen extends ConsumerStatefulWidget {
   final bool isAdmin;
@@ -89,8 +91,10 @@ class _EnterpriseSlackWorkspaceScreenState
   final List<StagedAttachment> _stagedFiles = [];
   bool _isUploadingFiles = false;
 
-  // Slash commands (/update, /jira)
+  // Slash commands (/update, /jira) - Hidden for now (Will be re-enabled with AI Agent integration)
+  // ignore: unused_field
   bool _showSlashSuggestions = false;
+  // ignore: unused_field, prefer_final_fields
   String _slashQuery = '';
 
   @override
@@ -139,6 +143,8 @@ class _EnterpriseSlackWorkspaceScreenState
         ? sel.baseOffset
         : text.length;
 
+    /*
+    // ─── Hidden for now (Will be re-enabled in future with AI Agent integration) ───
     // 1. Slash commands (/update, /jira)
     if (text.startsWith('/')) {
       final query = text.substring(1).split(' ').first.toLowerCase();
@@ -151,6 +157,7 @@ class _EnterpriseSlackWorkspaceScreenState
     } else if (_showSlashSuggestions) {
       setState(() => _showSlashSuggestions = false);
     }
+    */
 
     // 2. Mentions (@...)
     if (offset > 0) {
@@ -762,6 +769,7 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  // ignore: unused_element
   Future<bool> _handleSlashCommand(String input, ProjectChatNotifier chatNotifier) async {
     final allTasks = ref.read(allWorkspaceTasksProvider);
     final raw = input.trim();
@@ -1028,6 +1036,8 @@ class _EnterpriseSlackWorkspaceScreenState
       _showSlashSuggestions = false;
     });
 
+    /*
+    // ─── Hidden for now (Will be re-enabled in future with AI Agent integration) ───
     // Check if message is a slash command
     if (text.startsWith('/')) {
       final handled = await _handleSlashCommand(text, chatNotifier);
@@ -1036,6 +1046,7 @@ class _EnterpriseSlackWorkspaceScreenState
         return;
       }
     }
+    */
 
     if (_replyingTo != null) {
       chatNotifier.setReplyingTo(_replyingTo);
@@ -1394,7 +1405,7 @@ class _EnterpriseSlackWorkspaceScreenState
                               id: '0',
                               projectName: rawName,
                               clientName: selectedProject != null && selectedProject!.clientName.isNotEmpty ? selectedProject!.clientName : 'Internal Team',
-                              companyName: selectedProject != null && selectedProject!.companyName.isNotEmpty ? selectedProject!.companyName : 'ApexDesk Workspace',
+                              companyName: selectedProject != null && selectedProject!.companyName.isNotEmpty ? selectedProject!.companyName : (ref.read(companySettingsProvider).companyName.isNotEmpty ? ref.read(companySettingsProvider).companyName : 'ApexDesk Workspace'),
                               manager: selectedProject != null && selectedProject!.manager.isNotEmpty ? selectedProject!.manager : 'Admin',
                               budget: 0.0,
                               startDate: DateTime.now(),
@@ -1553,7 +1564,36 @@ class _EnterpriseSlackWorkspaceScreenState
         }
       }
     } else if (_activeProjectId == null && (channelProjects.isNotEmpty || dmProjects.isNotEmpty)) {
-      if (channelProjects.isNotEmpty) {
+      final unreadState = ref.watch(workspaceChatUnreadProvider);
+      final unreadProjId = unreadState.latest?['project_id'] as int? ??
+          (unreadState.byProject.isNotEmpty ? unreadState.byProject.keys.first : null);
+
+      ProjectModel? unreadProj;
+      if (unreadProjId != null) {
+        unreadProj = allProjects.where((p) => p.numericId == unreadProjId).firstOrNull;
+      }
+
+      if (unreadProj != null) {
+        _activeProjectId = unreadProj.numericId;
+        _isDm = unreadProj.isDirectMessage || unreadProj.projectType == 'DM' || unreadProj.projectName.startsWith('DM:');
+        if (_isDm) {
+          final parts = unreadProj.projectName.replaceFirst(RegExp(r'^DM:\s*', caseSensitive: false), '').split('&');
+          String targetName = '';
+          if (parts.length >= 2) {
+            final p0 = parts[0].trim();
+            final p1 = parts[1].trim();
+            targetName = p0.toLowerCase() == currentUserName.toLowerCase() ? p1 : p0;
+          } else {
+            targetName = parts[0].trim();
+          }
+          _dmTargetEmployeeName = targetName;
+          _activeTitle = '@ $targetName';
+          _activeSubtitle = 'Direct Message';
+        } else {
+          _activeTitle = unreadProj.projectName;
+          _activeSubtitle = unreadProj.description.isNotEmpty ? unreadProj.description : 'Team Channel';
+        }
+      } else if (channelProjects.isNotEmpty) {
         final general = channelProjects.firstWhere(
           (p) => p.projectName.contains('general'),
           orElse: () => channelProjects.first,
@@ -1640,53 +1680,83 @@ class _EnterpriseSlackWorkspaceScreenState
                       ),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(LucideIcons.messagesSquare, size: 18, color: Color(0xFF6366F1)),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'ApexDesk Workspace',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                  child: Builder(
+                    builder: (context) {
+                      final companySettings = ref.watch(companySettingsProvider);
+                      final companyName = companySettings.companyName.trim().isNotEmpty
+                          ? companySettings.companyName.trim()
+                          : (companySettings.companyShortName.trim().isNotEmpty
+                              ? companySettings.companyShortName.trim()
+                              : 'ApexDesk');
+                      final hasLogo = companySettings.companyLogoUrl.trim().isNotEmpty;
+                      return Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF6366F1).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            Row(
+                            clipBehavior: Clip.antiAlias,
+                            alignment: Alignment.center,
+                            child: hasLogo
+                                ? UniversalImage(
+                                    companySettings.companyLogoUrl,
+                                    width: 34,
+                                    height: 34,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      LucideIcons.messagesSquare,
+                                      size: 18,
+                                      color: Color(0xFF6366F1),
+                                    ),
+                                  )
+                                : const Icon(
+                                    LucideIcons.messagesSquare,
+                                    size: 18,
+                                    color: Color(0xFF6366F1),
+                                  ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF10B981),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
                                 Text(
-                                  widget.isAdmin ? 'Admin Workspace' : 'Team Workspace',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                  '$companyName Workspace',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
                                   ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF10B981),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      widget.isAdmin ? 'Admin Workspace' : 'Team Workspace',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
 
@@ -1862,7 +1932,9 @@ class _EnterpriseSlackWorkspaceScreenState
                         final dmProj = dmProjects.where(matchesDm).firstOrNull ??
                             allProjects.where(matchesDm).firstOrNull;
 
-                        final isSelected = _isDm && _dmTargetEmployeeName == emp.name;
+                        final isSelected = _isDm &&
+                            _dmTargetEmployeeName != null &&
+                            _dmTargetEmployeeName!.trim().toLowerCase() == emp.name.trim().toLowerCase();
 
                         return _buildDmItem(
                           projectId: dmProj?.numericId ?? 0,
@@ -1879,7 +1951,7 @@ class _EnterpriseSlackWorkspaceScreenState
                                 id: '0',
                                 projectName: 'DM: $currentUserName & ${emp.name}',
                                 clientName: 'Internal Team',
-                                companyName: 'ApexDesk Workspace',
+                                companyName: ref.read(companySettingsProvider).companyName.isNotEmpty ? ref.read(companySettingsProvider).companyName : 'ApexDesk Workspace',
                                 manager: currentUserName,
                                 budget: 0.0,
                                 startDate: DateTime.now(),
@@ -2006,6 +2078,8 @@ class _EnterpriseSlackWorkspaceScreenState
                           ),
                         ),
 
+                      /*
+                      // ─── Hidden for now (Will be re-enabled in future with AI Agent integration) ───
                       // Slash command autocomplete popup
                       if (_showSlashSuggestions)
                         Positioned(
@@ -2018,6 +2092,7 @@ class _EnterpriseSlackWorkspaceScreenState
                             query: _slashQuery,
                           ),
                         ),
+                      */
                     ],
                   ),
                 ),
@@ -2252,7 +2327,8 @@ class _EnterpriseSlackWorkspaceScreenState
         final summaryUnread = ref.watch(workspaceChatUnreadProvider).unreadFor(projectId);
         final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
         final fallbackUnread = unreadAsync.value ?? 0;
-        final unread = isSelected ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
+        final isChannelActive = isSelected || (!_isDm && _activeProjectId == projectId);
+        final unread = isChannelActive ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 2),
@@ -2404,7 +2480,7 @@ class _EnterpriseSlackWorkspaceScreenState
               id: '0',
               projectName: 'Personal Notes - $currentUserName',
               clientName: 'Personal',
-              companyName: 'ApexDesk Workspace',
+              companyName: ref.read(companySettingsProvider).companyName.isNotEmpty ? ref.read(companySettingsProvider).companyName : 'ApexDesk Workspace',
               manager: currentUserName,
               budget: 0.0,
               startDate: DateTime.now(),
@@ -2459,7 +2535,12 @@ class _EnterpriseSlackWorkspaceScreenState
         );
         final unreadAsync = ref.watch(projectUnreadCountProvider(projectId));
         final fallbackUnread = unreadAsync.value ?? 0;
-        final unread = isSelected ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
+        final isSelfActive = isSelected ||
+            (_isDm &&
+                _dmTargetEmployeeName != null &&
+                _dmTargetEmployeeName!.trim().toLowerCase() == name.trim().toLowerCase()) ||
+            (_isDm && _activeProjectId != null && projectId > 0 && _activeProjectId == projectId);
+        final unread = isSelfActive ? 0 : (summaryUnread > 0 ? summaryUnread : fallbackUnread);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 2),
@@ -3067,6 +3148,368 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  // ─── Edit Message Dialog ──────────────────────────────────────────────────
+  void _showEditMessageDialog(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+    required ProjectChatNotifier chatNotifier,
+  }) {
+    final controller = TextEditingController(text: msg.message);
+    bool isSaving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                const Icon(LucideIcons.pencil, size: 18, color: Color(0xFF2563EB)),
+                const SizedBox(width: 8),
+                Text(
+                  'Edit Message',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Edited messages will display an "(edited)" tag.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white54 : Colors.grey.shade600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    maxLines: 5,
+                    minLines: 1,
+                    enabled: !isSaving,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Edit your message...',
+                      hintStyle: TextStyle(
+                        color: isDark ? Colors.white38 : Colors.grey.shade400,
+                      ),
+                      filled: true,
+                      fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(
+                          color: isDark ? Colors.white24 : Colors.grey.shade300,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: isDark ? Colors.white60 : Colors.grey.shade600,
+                  ),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF2563EB),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final newText = controller.text.trim();
+                        if (newText.isEmpty) return;
+                        if (newText == msg.message.trim()) {
+                          Navigator.pop(dialogCtx);
+                          return;
+                        }
+                        setDialogState(() => isSaving = true);
+                        try {
+                          await chatNotifier.editMessage(msg.id, newText);
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                          if (context.mounted) {
+                            ToastService.success(context, 'Message updated successfully');
+                          }
+                        } catch (e) {
+                          setDialogState(() => isSaving = false);
+                          if (context.mounted) {
+                            ToastService.error(context, 'Failed to update message: $e');
+                          }
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Save Changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ─── Delete Message Dialog ────────────────────────────────────────────────
+  void _showDeleteMessageDialog(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+    required ProjectChatNotifier chatNotifier,
+  }) {
+    bool isDeleting = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: const [
+                Icon(LucideIcons.trash2, size: 18, color: Color(0xFFEF4444)),
+                SizedBox(width: 8),
+                Text(
+                  'Delete Message?',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 380,
+              child: Text(
+                'This message will be deleted for everyone in this conversation. Others will see "This message was deleted" like WhatsApp.',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: isDark ? Colors.white70 : const Color(0xFF334155),
+                  height: 1.4,
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isDeleting ? null : () => Navigator.pop(dialogCtx),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    color: isDark ? Colors.white60 : Colors.grey.shade600,
+                  ),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                onPressed: isDeleting
+                    ? null
+                    : () async {
+                        setDialogState(() => isDeleting = true);
+                        try {
+                          await chatNotifier.deleteMessage(msg.id);
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                          if (context.mounted) {
+                            ToastService.info(context, 'Message deleted');
+                          }
+                        } catch (e) {
+                          setDialogState(() => isDeleting = false);
+                          if (context.mounted) {
+                            ToastService.error(context, 'Failed to delete message: $e');
+                          }
+                        }
+                      },
+                child: isDeleting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Delete for Everyone'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ─── Right-Click Context Menu ─────────────────────────────────────────────
+  void _showMessageContextMenu(
+    BuildContext context,
+    Offset position, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+    required ProjectChatNotifier chatNotifier,
+    required bool canEdit,
+    required bool canDelete,
+  }) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+
+    showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        position & const Size(40, 40),
+        Offset.zero & overlay.size,
+      ),
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      items: [
+        if (canEdit)
+          PopupMenuItem<String>(
+            value: 'edit',
+            height: 36,
+            child: Row(
+              children: const [
+                Icon(LucideIcons.pencil, size: 14, color: Color(0xFF2563EB)),
+                SizedBox(width: 8),
+                Text('Edit message', style: TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+        if (canDelete)
+          PopupMenuItem<String>(
+            value: 'delete',
+            height: 36,
+            child: Row(
+              children: const [
+                Icon(LucideIcons.trash2, size: 14, color: Color(0xFFEF4444)),
+                SizedBox(width: 8),
+                Text('Delete for everyone', style: TextStyle(fontSize: 12.5, color: Color(0xFFEF4444))),
+              ],
+            ),
+          ),
+        PopupMenuItem<String>(
+          value: 'copy',
+          height: 36,
+          child: Row(
+            children: const [
+              Icon(LucideIcons.copy, size: 14),
+              SizedBox(width: 8),
+              Text('Copy text', style: TextStyle(fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ],
+    ).then((val) {
+      if (!context.mounted) return;
+      if (val == 'edit') {
+        _showEditMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+      } else if (val == 'delete') {
+        _showDeleteMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+      } else if (val == 'copy') {
+        Clipboard.setData(ClipboardData(text: msg.message));
+        ToastService.info(context, 'Copied to clipboard');
+      }
+    });
+  }
+
+  // ─── Message Options Popup Menu ──────────────────────────────────────────
+  Widget _buildMessageOptionsMenu(
+    BuildContext context, {
+    required ProjectMessageModel msg,
+    required bool isDark,
+    required ProjectChatNotifier chatNotifier,
+    required bool canEdit,
+    required bool canDelete,
+  }) {
+    return PopupMenuButton<String>(
+      tooltip: 'Message options',
+      padding: EdgeInsets.zero,
+      iconSize: 13,
+      icon: Icon(
+        LucideIcons.moreHorizontal,
+        size: 13,
+        color: isDark ? Colors.white38 : Colors.grey.shade400,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      onSelected: (val) {
+        if (val == 'edit') {
+          _showEditMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+        } else if (val == 'delete') {
+          _showDeleteMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+        } else if (val == 'copy') {
+          Clipboard.setData(ClipboardData(text: msg.message));
+          ToastService.info(context, 'Copied to clipboard');
+        }
+      },
+      itemBuilder: (ctx) => [
+        if (canEdit)
+          PopupMenuItem<String>(
+            value: 'edit',
+            height: 36,
+            child: Row(
+              children: const [
+                Icon(LucideIcons.pencil, size: 14, color: Color(0xFF2563EB)),
+                SizedBox(width: 8),
+                Text('Edit message', style: TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+        if (canDelete)
+          PopupMenuItem<String>(
+            value: 'delete',
+            height: 36,
+            child: Row(
+              children: const [
+                Icon(LucideIcons.trash2, size: 14, color: Color(0xFFEF4444)),
+                SizedBox(width: 8),
+                Text('Delete for everyone', style: TextStyle(fontSize: 12.5, color: Color(0xFFEF4444))),
+              ],
+            ),
+          ),
+        PopupMenuItem<String>(
+          value: 'copy',
+          height: 36,
+          child: Row(
+            children: const [
+              Icon(LucideIcons.copy, size: 14),
+              SizedBox(width: 8),
+              Text('Copy text', style: TextStyle(fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSlackMessageRow(
     BuildContext context, {
     required ProjectMessageModel msg,
@@ -3082,6 +3525,85 @@ class _EnterpriseSlackWorkspaceScreenState
         msg.message.startsWith('[WORK_UPDATE]') ||
         msg.messageType == 'SYSTEM_UPDATE';
     final timeStr = DateFormat('h:mm a').format(msg.createdAt);
+    final canEdit = (isMe || widget.isAdmin) && !msg.isDeleted && !isJiraTaskMessage;
+    final canDelete = (isMe || widget.isAdmin) && !msg.isDeleted;
+
+    // ─── Deleted Message Placeholder (WhatsApp Style) ───
+    if (msg.isDeleted) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (!isMe) ...[
+              CircleAvatar(
+                radius: 14,
+                backgroundColor: isDark ? Colors.white12 : Colors.grey.shade200,
+                child: Icon(
+                  LucideIcons.ban,
+                  size: 13,
+                  color: isDark ? Colors.white38 : Colors.grey.shade500,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF1E293B).withValues(alpha: 0.6)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isDark ? Colors.white12 : Colors.grey.shade300,
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.ban,
+                    size: 13,
+                    color: isDark ? Colors.white38 : Colors.grey.shade500,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'This message was deleted',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontStyle: FontStyle.italic,
+                      color: isDark ? Colors.white38 : Colors.grey.shade500,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    timeStr,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: isDark ? Colors.white24 : Colors.grey.shade400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isMe) ...[
+              const SizedBox(width: 8),
+              CircleAvatar(
+                radius: 14,
+                backgroundColor: isDark ? Colors.white12 : Colors.grey.shade200,
+                child: Icon(
+                  LucideIcons.ban,
+                  size: 13,
+                  color: isDark ? Colors.white38 : Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     // If it's a Jira task announcement card:
     // When isMe: align to the RIGHT with YOU badge!
@@ -3103,6 +3625,17 @@ class _EnterpriseSlackWorkspaceScreenState
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (canDelete) ...[
+                            _buildMessageOptionsMenu(
+                              context,
+                              msg: msg,
+                              isDark: isDark,
+                              chatNotifier: chatNotifier,
+                              canEdit: false,
+                              canDelete: true,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
                           Text(
                             timeStr,
                             style: TextStyle(
@@ -3205,6 +3738,17 @@ class _EnterpriseSlackWorkspaceScreenState
                           color: isDark ? Colors.white38 : Colors.grey.shade500,
                         ),
                       ),
+                      if (canDelete) ...[
+                        const SizedBox(width: 4),
+                        _buildMessageOptionsMenu(
+                          context,
+                          msg: msg,
+                          isDark: isDark,
+                          chatNotifier: chatNotifier,
+                          canEdit: false,
+                          canDelete: true,
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -3258,17 +3802,29 @@ class _EnterpriseSlackWorkspaceScreenState
             child: Column(
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                // Header (Name + Badge + Time)
+                // Header (Name + Badge + Time + Options Menu)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4, left: 2, right: 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (isMe) ...[
+                        if (canEdit || canDelete) ...[
+                          _buildMessageOptionsMenu(
+                            context,
+                            msg: msg,
+                            isDark: isDark,
+                            chatNotifier: chatNotifier,
+                            canEdit: canEdit,
+                            canDelete: canDelete,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         Text(
-                          timeStr,
+                          '$timeStr${msg.isEdited ? " • edited" : ""}',
                           style: TextStyle(
                             fontSize: 11,
+                            fontStyle: msg.isEdited ? FontStyle.italic : FontStyle.normal,
                             color: isDark ? Colors.white38 : Colors.grey.shade500,
                           ),
                         ),
@@ -3326,68 +3882,124 @@ class _EnterpriseSlackWorkspaceScreenState
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          timeStr,
+                          '$timeStr${msg.isEdited ? " • edited" : ""}',
                           style: TextStyle(
                             fontSize: 11,
+                            fontStyle: msg.isEdited ? FontStyle.italic : FontStyle.normal,
                             color: isDark ? Colors.white38 : Colors.grey.shade500,
                           ),
                         ),
+                        if (canEdit || canDelete) ...[
+                          const SizedBox(width: 4),
+                          _buildMessageOptionsMenu(
+                            context,
+                            msg: msg,
+                            isDark: isDark,
+                            chatNotifier: chatNotifier,
+                            canEdit: canEdit,
+                            canDelete: canDelete,
+                          ),
+                        ],
                       ],
                     ],
                   ),
                 ),
 
-                // Chat Bubble Container (Light Blue for sender!)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isMe
-                        ? (isDark
-                            ? const Color(0xFF1E3A8A).withValues(alpha: 0.45)
-                            : const Color(0xFFE0F2FE)) // Light Blue for sender
-                        : (isDark
-                            ? const Color(0xFF1E293B)
-                            : const Color(0xFFF1F5F9)),
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(14),
-                      topRight: const Radius.circular(14),
-                      bottomLeft: Radius.circular(isMe ? 14 : 3),
-                      bottomRight: Radius.circular(isMe ? 3 : 14),
-                    ),
-                    border: Border.all(
+                // Chat Bubble Container with Right-Click Context Menu and Long Press
+                GestureDetector(
+                  onSecondaryTapDown: (details) {
+                    _showMessageContextMenu(
+                      context,
+                      details.globalPosition,
+                      msg: msg,
+                      isDark: isDark,
+                      chatNotifier: chatNotifier,
+                      canEdit: canEdit,
+                      canDelete: canDelete,
+                    );
+                  },
+                  onLongPress: () {
+                    if (canEdit) {
+                      _showEditMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+                    } else if (canDelete) {
+                      _showDeleteMessageDialog(context, msg: msg, isDark: isDark, chatNotifier: chatNotifier);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
                       color: isMe
                           ? (isDark
-                              ? const Color(0xFF3B82F6).withValues(alpha: 0.4)
-                              : const Color(0xFFBAE6FD)) // Light blue border
+                              ? const Color(0xFF1E3A8A).withValues(alpha: 0.45)
+                              : const Color(0xFFE0F2FE)) // Light Blue for sender
                           : (isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFE2E8F0)),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFF1F5F9)),
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(14),
+                        topRight: const Radius.circular(14),
+                        bottomLeft: Radius.circular(isMe ? 14 : 3),
+                        bottomRight: Radius.circular(isMe ? 3 : 14),
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                    children: [
-                      _buildMessageText(msg.message, isMe, isDark),
-
-                      // Rich Attachment preview (Images + Files with Download & Lightbox)
-                      if (msg.attachmentUrl != null) ...[
-                        const SizedBox(height: 8),
-                        _buildMessageAttachmentWidget(
-                          context,
-                          msg: msg,
-                          isMe: isMe,
-                          isDark: isDark,
+                      border: Border.all(
+                        color: isMe
+                            ? (isDark
+                                ? const Color(0xFF3B82F6).withValues(alpha: 0.4)
+                                : const Color(0xFFBAE6FD)) // Light blue border
+                            : (isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFE2E8F0)),
+                        width: 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
                         ),
                       ],
-                    ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                      children: [
+                        _buildMessageText(msg.message, isMe, isDark),
+
+                        // WhatsApp-style edited indicator under message text
+                        if (msg.isEdited) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.pencil,
+                                size: 9.5,
+                                color: isDark ? Colors.white38 : Colors.grey.shade500,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                'edited',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontStyle: FontStyle.italic,
+                                  color: isDark ? Colors.white38 : Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+
+                        // Rich Attachment preview (Images + Files with Download & Lightbox)
+                        if (msg.attachmentUrl != null) ...[
+                          const SizedBox(height: 8),
+                          _buildMessageAttachmentWidget(
+                            context,
+                            msg: msg,
+                            isMe: isMe,
+                            isDark: isDark,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -3650,6 +4262,7 @@ class _EnterpriseSlackWorkspaceScreenState
     );
   }
 
+  // ignore: unused_element
   Widget _buildSlashCommandAutocompleteCard({
     required bool isDark,
     required List<TodayTask> tasks,
@@ -3955,6 +4568,9 @@ class _EnterpriseSlackWorkspaceScreenState
                 tooltip: 'Mention someone (@)',
                 onPressed: _triggerMentionFromButton,
               ),
+              /*
+              // ─── Hidden for now (Will be uncommented in future with AI Agent integration) ───
+              // Employees can manage and update rocks directly on the right sidebar panel instead!
               IconButton(
                 icon: const Icon(LucideIcons.slash, size: 18, color: Color(0xFF2563EB)),
                 tooltip: 'Slash commands (/rock, /update)',
@@ -4056,6 +4672,7 @@ class _EnterpriseSlackWorkspaceScreenState
                   ),
                 ),
               ),
+              */
               const Spacer(),
             ],
           ),
@@ -4075,8 +4692,8 @@ class _EnterpriseSlackWorkspaceScreenState
                     hintText: _dmTargetEmployeeName == 'Personal Notes'
                         ? 'Write a personal note, to-do, or draft to yourself...'
                         : (_isDm
-                            ? 'Message $_dmTargetEmployeeName... (or type /rock 2h 80% work done)'
-                            : 'Message $_activeTitle... (or type /rock 2h 80% work done)'),
+                            ? 'Message $_dmTargetEmployeeName...'
+                            : 'Message $_activeTitle...'),
                     hintStyle: TextStyle(
                       fontSize: 13,
                       color: isDark ? Colors.white38 : Colors.grey.shade400,

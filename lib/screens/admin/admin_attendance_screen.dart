@@ -672,6 +672,209 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
     );
   }
 
+  void _showDirectAdminEditDialog(
+    BuildContext context, {
+    required String employeeId,
+    required String employeeName,
+    required String attendanceDate,
+    required String displayDate,
+    String? initialClockIn,
+    String? initialClockOut,
+    required String currentStatus,
+    required VoidCallback onSaved,
+  }) {
+    TimeOfDay parseTime(String? timeStr, TimeOfDay fallback) {
+      if (timeStr == null || timeStr.isEmpty || timeStr == '--:--') return fallback;
+      try {
+        final parts = timeStr.trim().split(':');
+        if (parts.length >= 2) {
+          int h = int.parse(parts[0]);
+          final mParts = parts[1].split(' ');
+          int m = int.parse(mParts[0]);
+          if (mParts.length > 1) {
+            final period = mParts[1].toUpperCase();
+            if (period == 'PM' && h < 12) h += 12;
+            if (period == 'AM' && h == 12) h = 0;
+          }
+          return TimeOfDay(hour: h, minute: m);
+        }
+      } catch (_) {}
+      return fallback;
+    }
+
+    TimeOfDay selectedIn = parseTime(initialClockIn, const TimeOfDay(hour: 9, minute: 30));
+    TimeOfDay selectedOut = parseTime(initialClockOut, const TimeOfDay(hour: 18, minute: 30));
+    String selectedStatus = currentStatus.toUpperCase().contains('HALF')
+        ? 'HALF_DAY'
+        : (currentStatus.toUpperCase().contains('ABSENT') ? 'ABSENT' : 'PRESENT');
+    bool isSaving = false;
+
+    showDialog(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (context, setDState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              const Icon(LucideIcons.pencil, color: Color(0xFF6366F1), size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Edit Attendance - $employeeName',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Date: $displayDate ($attendanceDate)',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.grey),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Clock In Time', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 6),
+                          InkWell(
+                            onTap: () async {
+                              final picked = await showTimePicker(context: context, initialTime: selectedIn);
+                              if (picked != null) setDState(() => selectedIn = picked);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey.shade400),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(LucideIcons.clock, size: 14, color: Color(0xFF6366F1)),
+                                  const SizedBox(width: 8),
+                                  Text(selectedIn.format(context), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Clock Out Time', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 6),
+                          InkWell(
+                            onTap: () async {
+                              final picked = await showTimePicker(context: context, initialTime: selectedOut);
+                              if (picked != null) setDState(() => selectedOut = picked);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey.shade400),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(LucideIcons.clock, size: 14, color: Color(0xFF10B981)),
+                                  const SizedBox(width: 8),
+                                  Text(selectedOut.format(context), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text('Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedStatus,
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'PRESENT', child: Text('Present (Full Day)')),
+                    DropdownMenuItem(value: 'HALF_DAY', child: Text('Half Day')),
+                    DropdownMenuItem(value: 'ABSENT', child: Text('Absent')),
+                    DropdownMenuItem(value: 'LEAVE', child: Text('On Leave')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setDState(() => selectedStatus = val);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(dCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF6366F1),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setDState(() => isSaving = true);
+                      final inStr = '${selectedIn.hour.toString().padLeft(2, '0')}:${selectedIn.minute.toString().padLeft(2, '0')}:00';
+                      final outStr = '${selectedOut.hour.toString().padLeft(2, '0')}:${selectedOut.minute.toString().padLeft(2, '0')}:00';
+                      final err = await AttendanceService().directAdminEditAttendance(
+                        employeeId: employeeId,
+                        attendanceDate: attendanceDate,
+                        punchIn: inStr,
+                        punchOut: outStr,
+                        status: selectedStatus,
+                      );
+                      if (context.mounted) {
+                        Navigator.pop(dCtx);
+                        if (err == null) {
+                          ToastService.success(
+                            context,
+                            "Attendance updated successfully for $employeeName.",
+                            title: 'Updated',
+                            source: 'Attendance',
+                          );
+                          onSaved();
+                        } else {
+                          ToastService.error(
+                            context,
+                            err,
+                            title: 'Update Failed',
+                            source: 'Attendance',
+                          );
+                        }
+                      }
+                    },
+              child: Text(isSaving ? 'Saving...' : 'Save Attendance'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openEmployeeMonthlyDetails(
     BuildContext context,
     String empId,
@@ -899,7 +1102,7 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                           ),
                           itemBuilder: (_, i) {
                             final (
-                              _,
+                              dayNum,
                               dateStr,
                               status,
                               clockIn,
@@ -1084,6 +1287,35 @@ class _AdminAttendanceScreenState extends ConsumerState<AdminAttendanceScreen> {
                                                 fontSize: 12,
                                                 color: kTextPrim,
                                               ),
+                                            ),
+                                            const SizedBox(width: 14),
+                                            ElevatedButton.icon(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: kAccent,
+                                                foregroundColor: Colors.white,
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                              icon: const Icon(LucideIcons.pencil, size: 12),
+                                              label: const Text('Edit Punch', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                              onPressed: () {
+                                                _showDirectAdminEditDialog(
+                                                  context,
+                                                  employeeId: empId,
+                                                  employeeName: empName,
+                                                  attendanceDate: '${_selectedMonth.year}-${_selectedMonth.month.toString().padLeft(2, '0')}-${dayNum.toString().padLeft(2, '0')}',
+                                                  displayDate: dateStr,
+                                                  initialClockIn: clockIn != '--:--' ? clockIn : null,
+                                                  initialClockOut: clockOut != '--:--' ? clockOut : null,
+                                                  currentStatus: status != '--' && status != 'H' ? status : 'PRESENT',
+                                                  onSaved: () {
+                                                    Navigator.pop(ctx);
+                                                    _fetchMonthlySheet();
+                                                  },
+                                                );
+                                              },
                                             ),
                                           ],
                                         ),

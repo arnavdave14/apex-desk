@@ -43,9 +43,8 @@ class SettingsService {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('jwt_token');
       final hasToken = token != null && token.isNotEmpty;
-      final url = hasToken
-          ? Uri.parse('${ApiConfig.baseUrl}/admin/settings/office-timings')
-          : Uri.parse('${ApiConfig.baseUrl}/settings/office-timings');
+      // Always fetch office timings & branding from public endpoint (works for both employee & admin)
+      final url = Uri.parse('${ApiConfig.baseUrl}/settings/office-timings');
       
       final headers = <String, String>{
         'Content-Type': 'application/json',
@@ -169,6 +168,49 @@ class SettingsService {
     return null;
   }
 
+  Future<String?> uploadBrandingImage(dynamic pickedFile, String brandingType) async {
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) return null;
+
+      final uri = Uri.parse('${ApiConfig.baseUrl}/admin/settings/upload-branding');
+      final request = http.MultipartRequest('POST', uri);
+      request.headers['Authorization'] = 'Bearer $token';
+      request.fields['branding_type'] = brandingType;
+
+      if (pickedFile.bytes != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            pickedFile.bytes as List<int>,
+            filename: pickedFile.name ?? 'branding.png',
+          ),
+        );
+      } else if (pickedFile.path != null) {
+        final file = File(pickedFile.path as String);
+        if (await file.exists()) {
+          request.files.add(
+            await http.MultipartFile.fromPath('file', file.path),
+          );
+        } else {
+          return null;
+        }
+      } else {
+        return null;
+      }
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['url']?.toString();
+      }
+    } catch (e) {
+      debugPrint("Failed to upload branding image ($brandingType): $e");
+    }
+    return null;
+  }
+
   // Save company settings to PostgreSQL + local storage
   Future<Map<String, dynamic>?> saveCompanySettings(
     Map<String, dynamic> settingsData, {
@@ -180,17 +222,27 @@ class SettingsService {
       String? loginImageUrl = settingsData['loginImageUrl']?.toString();
 
       if (logoFile != null) {
-        final encodedLogo = await _encodeImageFile(logoFile, 'companyLogo');
-        if (encodedLogo != null) {
-          logoUrl = encodedLogo;
+        final uploadedLogo = await uploadBrandingImage(logoFile, 'logo');
+        if (uploadedLogo != null && uploadedLogo.isNotEmpty) {
+          logoUrl = uploadedLogo;
+        } else {
+          final encodedLogo = await _encodeImageFile(logoFile, 'companyLogo');
+          if (encodedLogo != null) {
+            logoUrl = encodedLogo;
+          }
         }
       }
 
       if (loginImageFile != null) {
-        final encodedLoginImg =
-            await _encodeImageFile(loginImageFile, 'loginHero');
-        if (encodedLoginImg != null) {
-          loginImageUrl = encodedLoginImg;
+        final uploadedHero = await uploadBrandingImage(loginImageFile, 'login_image');
+        if (uploadedHero != null && uploadedHero.isNotEmpty) {
+          loginImageUrl = uploadedHero;
+        } else {
+          final encodedLoginImg =
+              await _encodeImageFile(loginImageFile, 'loginHero');
+          if (encodedLoginImg != null) {
+            loginImageUrl = encodedLoginImg;
+          }
         }
       }
 

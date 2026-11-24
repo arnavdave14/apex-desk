@@ -369,42 +369,82 @@ class _EmployeeTodayTasksWidgetState
     // ── C. Empty State ─────────────────────────────────────────────────────
     if (tasks.isEmpty) {
       final emptyMessage = selectedTab == TodayTaskTab.personal
-          ? 'No personal rocks scheduled for this date.'
-          : 'No assigned rocks scheduled for this date.';
+          ? 'No personal rocks scheduled for this date. Add one to focus your day.'
+          : 'No assigned rocks scheduled for this date from project leads.';
 
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 54,
+                height: 54,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF10B981).withValues(alpha: isDark ? 0.25 : 0.15),
+                      const Color(0xFF059669).withValues(alpha: isDark ? 0.12 : 0.06),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.40 : 0.25),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
                 ),
                 child: const Icon(
                   LucideIcons.checkCircle2,
-                  size: 22,
+                  size: 26,
                   color: Color(0xFF10B981),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 14),
               Text(
                 'All caught up for today!',
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.white : const Color(0xFF1E293B),
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               Text(
                 emptyMessage,
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 11,
-                  color: isDark ? Colors.white38 : Colors.black45,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white38 : Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () => showAddTodayTaskDialog(context, isEmployeeMode: true),
+                icon: const Icon(LucideIcons.plus, size: 14),
+                label: const Text(
+                  "Create Today's Rock",
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ],

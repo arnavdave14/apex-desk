@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/api_config.dart';
 
 class UniversalImage extends StatelessWidget {
   final String url;
@@ -38,22 +39,66 @@ class UniversalImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url.startsWith('http')) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) {
+      return errorBuilder != null
+          ? errorBuilder!(context, Exception('Empty image URL'), null)
+          : SizedBox(width: width, height: height);
+    }
+
+    if (trimmed.startsWith('/')) {
+      final fullUrl = '${ApiConfig.baseUrl}$trimmed';
       return Image.network(
-        url,
-        key: ValueKey(url),
+        fullUrl,
+        key: ValueKey(fullUrl),
         width: width,
         height: height,
         fit: fit,
         gaplessPlayback: true,
         errorBuilder: errorBuilder,
       );
-    } else if (url.startsWith('data:image')) {
-      final bytes = _getOrDecodeBase64(url);
+    } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Image.network(
+        trimmed,
+        key: ValueKey(trimmed),
+        width: width,
+        height: height,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: errorBuilder,
+      );
+    } else if (trimmed.startsWith('data:image')) {
+      final bytes = _getOrDecodeBase64(trimmed);
       if (bytes != null) {
         return Image.memory(
           bytes,
-          key: ValueKey(url.length > 100 ? url.substring(0, 100) : url),
+          key: ValueKey(trimmed.length > 100 ? trimmed.substring(0, 100) : trimmed),
+          width: width,
+          height: height,
+          fit: fit,
+          gaplessPlayback: true,
+          errorBuilder: errorBuilder,
+        );
+      }
+    } else if (trimmed.startsWith('assets/')) {
+      return Image.asset(
+        trimmed,
+        key: ValueKey(trimmed),
+        width: width,
+        height: height,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: errorBuilder,
+      );
+    }
+
+    // Otherwise assume local file path (check existence first)
+    if (!kIsWeb) {
+      final file = File(trimmed);
+      if (file.existsSync()) {
+        return Image.file(
+          file,
+          key: ValueKey(trimmed),
           width: width,
           height: height,
           fit: fit,
@@ -63,15 +108,8 @@ class UniversalImage extends StatelessWidget {
       }
     }
 
-    // Otherwise assume local file path
-    return Image.file(
-      File(url),
-      key: ValueKey(url),
-      width: width,
-      height: height,
-      fit: fit,
-      gaplessPlayback: true,
-      errorBuilder: errorBuilder,
-    );
+    return errorBuilder != null
+        ? errorBuilder!(context, Exception('Image file not found: $trimmed'), null)
+        : SizedBox(width: width, height: height);
   }
 }
