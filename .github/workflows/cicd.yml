@@ -143,8 +143,8 @@ jobs:
       - name: Verify Installer Artifact
         shell: powershell
         run: |
-          Get-Item "..\installer_output\finalapexdesk.exe" -ErrorAction SilentlyContinue
-          if (-not (Test-Path "..\installer_output\finalapexdesk.exe")) {
+          Get-Item "installer_output\finalapexdesk.exe" -ErrorAction SilentlyContinue
+          if (-not (Test-Path "installer_output\finalapexdesk.exe")) {
             Get-ChildItem -Recurse -Filter "finalapexdesk.exe"
           }
 
@@ -152,18 +152,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: finalapexdesk-windows-installer
-          path: |
-            ..\installer_output\finalapexdesk.exe
-            installer_output\finalapexdesk.exe
+          path: installer_output/finalapexdesk.exe
           retention-days: 30
 
       - name: Publish GitHub Release Asset
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            ..\installer_output\finalapexdesk.exe
-            installer_output\finalapexdesk.exe
+          files: installer_output/finalapexdesk.exe
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
