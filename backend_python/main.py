@@ -1,10 +1,7 @@
 from fastapi import param_functions
-from fastapi import param_functions
-from fastapi import param_functions
-from fastapi import param_functions
-from fastapi import param_functions
 import email_service
 import os
+import uuid
 # Prevent OpenBLAS, OpenCV, and OpenMP thread pools from allocating excessive memory
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -416,7 +413,6 @@ def _create_admin_session_and_revoke_others(
     db.commit()
 
     try:
-        global global_main_loop
         if global_main_loop and global_main_loop.is_running() and revoked_session_ids:
             asyncio.run_coroutine_threadsafe(
                 session_manager.broadcast_revocation(user_id, except_session_id=new_session_id),
@@ -3076,7 +3072,15 @@ async def create_admin_leave_adjustment(
     db.commit()
     db.refresh(adj)
 
-    await realtime_manager.broadcast("leave_balance_updated", {"employee_id": payload.employee_id})
+    try:
+        await sync_ws_manager.broadcast({
+            "type": "sync",
+            "domain": "leaves",
+            "event": "leave_balance_updated",
+            "employee_id": payload.employee_id,
+        })
+    except Exception:
+        pass
     return {
         "id": adj.id,
         "employee_id": adj.employee_id,
@@ -3101,7 +3105,15 @@ async def delete_admin_leave_adjustment(
     emp_id = adj.employee_id
     db.delete(adj)
     db.commit()
-    await realtime_manager.broadcast("leave_balance_updated", {"employee_id": emp_id})
+    try:
+        await sync_ws_manager.broadcast({
+            "type": "sync",
+            "domain": "leaves",
+            "event": "leave_balance_updated",
+            "employee_id": emp_id,
+        })
+    except Exception:
+        pass
     return {"message": "Leave adjustment removed."}
 
 

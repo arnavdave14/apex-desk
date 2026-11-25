@@ -15,17 +15,18 @@ def _get_env_config():
         load_dotenv(override=True)
 
     smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = os.getenv("SMTP_PORT", "465")
-    smtp_username = os.getenv("SMTP_USERNAME")
-    smtp_password = os.getenv("SMTP_PASSWORD")
+    smtp_port = os.getenv("SMTP_PORT", "587")
+    smtp_username = os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER")
+    smtp_password = os.getenv("SMTP_PASSWORD") or os.getenv("SMTP_PASS")
     if smtp_password:
         smtp_password = smtp_password.replace(" ", "").strip()
-    smtp_from = os.getenv("SMTP_FROM_EMAIL", smtp_username)
+    smtp_from = os.getenv("EMAILS_FROM_EMAIL") or os.getenv("SMTP_FROM_EMAIL") or smtp_username
+    from_name = os.getenv("EMAILS_FROM_NAME") or os.getenv("SMTP_FROM_NAME") or "Weighment"
     smtp_use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
-    return smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, smtp_use_tls
+    return smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, from_name, smtp_use_tls
 
 def _send_email_smtp(to_email: str, subject: str, body_text: str, body_html: str = None):
-    smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, smtp_use_tls = _get_env_config()
+    smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, from_name, smtp_use_tls = _get_env_config()
 
     if not smtp_host or not smtp_port or not smtp_username or not smtp_password or "your_email" in str(smtp_username):
         print("\n========================================================")
@@ -37,7 +38,7 @@ def _send_email_smtp(to_email: str, subject: str, body_text: str, body_html: str
         return
 
     msg = MIMEMultipart("alternative")
-    msg["From"] = f"ApexDesk Security <{smtp_from}>"
+    msg["From"] = f"{from_name} <{smtp_from}>"
     msg["To"] = to_email
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
