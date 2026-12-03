@@ -650,7 +650,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   decoration: InputDecoration(
                     labelText: 'Server URL',
                     labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                    hintText: 'http://192.168.1.13:8000',
+                    hintText: 'http://192.168.1.13:7000',
                     hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
                     prefixIcon: const Icon(LucideIcons.server, color: Color(0xFF38BDF8), size: 18),
                     filled: true,
@@ -678,10 +678,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       backgroundColor: const Color(0xFF1E293B),
                       side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
                       avatar: const Icon(LucideIcons.wifi, size: 14, color: Color(0xFF38BDF8)),
-                      label: const Text('Wi-Fi Host (192.168.1.13:8000)', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      label: const Text('Wi-Fi Host (192.168.1.13:7000)', style: TextStyle(color: Colors.white, fontSize: 11)),
                       onPressed: () {
                         setModalState(() {
-                          serverController.text = 'http://192.168.1.13:8000';
+                          serverController.text = 'http://192.168.1.13:7000';
                           testResult = null;
                         });
                       },
@@ -690,10 +690,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       backgroundColor: const Color(0xFF1E293B),
                       side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
                       avatar: const Icon(LucideIcons.laptop, size: 14, color: Color(0xFF94A3B8)),
-                      label: const Text('Localhost (127.0.0.1:8000)', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      label: const Text('Localhost (127.0.0.1:7000)', style: TextStyle(color: Colors.white, fontSize: 11)),
                       onPressed: () {
                         setModalState(() {
-                          serverController.text = 'http://127.0.0.1:8000';
+                          serverController.text = 'http://127.0.0.1:7000';
                           testResult = null;
                         });
                       },
@@ -768,7 +768,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         isSuccess = ok;
                         testResult = ok
                             ? 'Server reachable! Backend is online.'
-                            : 'Connection timed out. Ensure backend is running and Windows Firewall allows port 8000.';
+                            : 'Connection timed out. Ensure backend is running and Windows Firewall allows port 7000.';
                       });
                     },
               child: const Text('Test Ping', style: TextStyle(color: Color(0xFF38BDF8))),

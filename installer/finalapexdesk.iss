@@ -73,6 +73,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
+; [Registry]
+; Auto-start ApexDesk when Windows user logs in (disabled until backend is hosted on server)
+; Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ApexDesk"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue
+
 [Code]
 // Close running processes before installation starts to prevent file locking
 function PrepareToInstall(var NeedsRestart: Boolean): String;

@@ -76,6 +76,7 @@ class CompanySettings {
   final String? officeIpRange;
   final bool allowWfh;
   final bool requireWfhApproval;
+  final bool enforceAttendanceLock;
   final String dateFormat;
   final String primaryAccentColor;
   final String appThemeMode; // "light", "dark", "system"
@@ -114,6 +115,7 @@ class CompanySettings {
     this.officeIpRange,
     this.allowWfh = true,
     this.requireWfhApproval = false,
+    this.enforceAttendanceLock = false,
     required this.dateFormat,
     required this.primaryAccentColor,
     required this.appThemeMode,
@@ -153,6 +155,7 @@ class CompanySettings {
     String? officeIpRange,
     bool? allowWfh,
     bool? requireWfhApproval,
+    bool? enforceAttendanceLock,
     String? dateFormat,
     String? primaryAccentColor,
     String? appThemeMode,
@@ -196,6 +199,8 @@ class CompanySettings {
       officeIpRange: officeIpRange ?? this.officeIpRange,
       allowWfh: allowWfh ?? this.allowWfh,
       requireWfhApproval: requireWfhApproval ?? this.requireWfhApproval,
+      enforceAttendanceLock:
+          enforceAttendanceLock ?? this.enforceAttendanceLock,
       dateFormat: dateFormat ?? this.dateFormat,
       primaryAccentColor: primaryAccentColor ?? this.primaryAccentColor,
       appThemeMode: appThemeMode ?? this.appThemeMode,
@@ -272,6 +277,8 @@ class CompanySettings {
       'allow_wfh': allowWfh,
       'requireWfhApproval': requireWfhApproval,
       'require_wfh_approval': requireWfhApproval,
+      'enforceAttendanceLock': enforceAttendanceLock,
+      'enforce_attendance_lock': enforceAttendanceLock,
       'dateFormat': dateFormat,
       'primaryAccentColor': primaryAccentColor,
       'appThemeMode': appThemeMode,
@@ -368,6 +375,7 @@ class CompanySettings {
       officeIpRange: map['officeIpRange']?.toString() ?? map['office_ip_range']?.toString(),
       allowWfh: parseBool(map['allowWfh'] ?? map['allow_wfh'], true),
       requireWfhApproval: parseBool(map['requireWfhApproval'] ?? map['require_wfh_approval'], false),
+      enforceAttendanceLock: parseBool(map['enforceAttendanceLock'] ?? map['enforce_attendance_lock'], false),
       dateFormat: map['dateFormat']?.toString() ?? "DD-MM-YYYY",
       primaryAccentColor: map['primaryAccentColor']?.toString() ?? "0xFF4F46E5",
       appThemeMode: map['appThemeMode']?.toString() ?? "light",

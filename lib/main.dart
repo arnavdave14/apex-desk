@@ -12,9 +12,13 @@ import 'services/auth_service.dart';
 import 'services/backend_engine_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/app_router.dart';
+import 'providers/attendance_provider.dart';
+import 'providers/auth_provider.dart';
 import 'providers/settings_provider.dart';
 import 'services/document_storage_service.dart';
 import 'services/realtime_sync_service.dart';
+import 'services/window_guard_service.dart';
+import 'widgets/attendance_lock_gate.dart';
 
 const bool kDocumentsOnlyMode = bool.fromEnvironment('DOCUMENTS_ONLY', defaultValue: false);
 const bool kDevAutoAuth = bool.fromEnvironment('DEV_AUTO_AUTH', defaultValue: false);
@@ -120,11 +124,22 @@ class _MyAppState extends ConsumerState<MyApp> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       RealtimeSyncService.instance.start(ref);
+      WindowGuardService.instance.initialize(
+        onConfirmClockOut: () async {
+          await ref
+              .read(attendanceProvider.notifier)
+              .clockOut('Closed ApexDesk app');
+        },
+        onSystemShutdown: () {
+          ref.read(attendanceProvider.notifier).clockOut('PC shutdown');
+        },
+      );
     });
   }
 
   @override
   void dispose() {
+    WindowGuardService.instance.dispose();
     RealtimeSyncService.instance.stop();
     super.dispose();
   }
@@ -134,6 +149,34 @@ class _MyAppState extends ConsumerState<MyApp> {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final companySettings = ref.watch(companySettingsProvider);
+    final userAsync = ref.watch(currentUserProvider);
+    final user = userAsync.value;
+    final isAdmin = user != null &&
+        (user.role.toUpperCase() == 'ADMIN' ||
+            user.role.toUpperCase() == 'SUPER_ADMIN');
+    final attendance = ref.watch(attendanceProvider);
+    final isClockedIn =
+        attendance.dashboardData?.todayState.isClockedIn ?? false;
+
+    final isWinGuardActive = !kDocumentsOnlyMode &&
+        WindowGuardService.instance.isWindowsDesktop &&
+        companySettings.enforceAttendanceLock;
+    final shouldLockWindows = isWinGuardActive &&
+        !userAsync.isLoading &&
+        !isAdmin &&
+        (user == null || !isClockedIn);
+    final showTimeInGate =
+        isWinGuardActive && user != null && !isAdmin && !isClockedIn;
+    final trackClockedIn =
+        isWinGuardActive && user != null && !isAdmin && isClockedIn;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WindowGuardService.instance.syncAutoStart(isWinGuardActive);
+      WindowGuardService.instance.updateGuardState(
+        lockScreen: shouldLockWindows,
+        isClockedIn: trackClockedIn,
+      );
+    });
 
     final primaryColor = Color(
       int.tryParse(companySettings.primaryAccentColor) ?? 0xFF4F46E5,
@@ -155,6 +198,17 @@ class _MyAppState extends ConsumerState<MyApp> {
         darkTheme: AppTheme.darkTheme(primaryColor),
         themeMode: themeMode,
         routerConfig: router,
+        builder: (context, child) {
+          if (showTimeInGate) {
+            return Stack(
+              children: [
+                if (child != null) child,
+                const Positioned.fill(child: AttendanceLockGate()),
+              ],
+            );
+          }
+          return child ?? const SizedBox.shrink();
+        },
       ),
     );
   }

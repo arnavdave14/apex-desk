@@ -37,7 +37,7 @@ services:
       ADMIN_EMAIL: admin@apexdesk.com
       ADMIN_PASSWORD: Admin@123
     ports:
-      - "8000:8000"
+      - "7000:7000"
     volumes:
       - ./backend_python/uploads:/app/uploads
       - ./backend_python/sample_documents:/app/sample_documents

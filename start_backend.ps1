@@ -8,10 +8,10 @@ Write-Host "   ApexDesk Backend Startup Script" -ForegroundColor Cyan
 Write-Host "========================================`n" -ForegroundColor Cyan
 
 # --- Step 1: Check if uvicorn already running ---
-Write-Host "[1/2] Checking if backend (port 8000) is responsive..." -ForegroundColor Yellow
+Write-Host "[1/2] Checking if backend (port 7000) is responsive..." -ForegroundColor Yellow
 $isBackendAlive = $false
 try {
-    $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8000/docs" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+    $resp = Invoke-WebRequest -Uri "http://127.0.0.1:7000/docs" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
     if ($resp.StatusCode -eq 200) {
         $isBackendAlive = $true
     }
@@ -20,13 +20,13 @@ try {
 }
 
 if ($isBackendAlive) {
-    Write-Host "    ✅ Backend is running and responsive on port 8000." -ForegroundColor Green
-    Write-Host "    Swagger UI: http://127.0.0.1:8000/docs" -ForegroundColor Cyan
+    Write-Host "    ✅ Backend is running and responsive on port 7000." -ForegroundColor Green
+    Write-Host "    Swagger UI: http://127.0.0.1:7000/docs" -ForegroundColor Cyan
 } else {
-    # If port 8000 is occupied by a stale or hung process, kill it
-    $portCheck = netstat -ano | findstr "LISTENING" | findstr ":8000"
+    # If port 7000 is occupied by a stale or hung process, kill it
+    $portCheck = netstat -ano | findstr "LISTENING" | findstr ":7000"
     if ($portCheck) {
-        Write-Host "    ⚠️ Port 8000 is occupied by a non-responsive process. Cleaning up..." -ForegroundColor Yellow
+        Write-Host "    ⚠️ Port 7000 is occupied by a non-responsive process. Cleaning up..." -ForegroundColor Yellow
         $lines = $portCheck -split "`n"
         foreach ($line in $lines) {
             $parts = ($line.Trim() -split "\s+")
@@ -41,7 +41,7 @@ if ($isBackendAlive) {
     # --- Step 2: Start Uvicorn Backend ---
     Write-Host "    Starting uvicorn...`n" -ForegroundColor Yellow
     Write-Host "[2/2] Starting FastAPI backend (SQLite mode)..." -ForegroundColor Yellow
-    Write-Host "    Swagger UI will be available at: http://127.0.0.1:8000/docs`n" -ForegroundColor Cyan
+    Write-Host "    Swagger UI will be available at: http://127.0.0.1:7000/docs`n" -ForegroundColor Cyan
     Write-Host "========================================" -ForegroundColor Cyan
     Write-Host "    Press Ctrl+C to stop the backend" -ForegroundColor White
     Write-Host "========================================`n" -ForegroundColor Cyan
@@ -52,6 +52,6 @@ if ($isBackendAlive) {
     $env:OMP_NUM_THREADS = "1"
     $env:MKL_NUM_THREADS = "1"
     $env:NUMEXPR_NUM_THREADS = "1"
-    uvicorn main:app --reload --host 0.0.0.0 --port 8000
+    uvicorn main:app --reload --host 0.0.0.0 --port 7000
 }
 

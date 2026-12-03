@@ -376,6 +376,7 @@ class OfficeSettingResponse(BaseModel):
     office_ip_range: Optional[str] = None
     allow_wfh: bool = True
     require_wfh_approval: bool = False
+    enforce_attendance_lock: bool = False
 
     updated_by: Optional[str] = None
     updated_at: Optional[datetime] = None
@@ -423,6 +424,7 @@ class OfficeSettingUpdateRequest(BaseModel):
     office_ip_range: Optional[str] = None
     allow_wfh: Optional[bool] = None
     require_wfh_approval: Optional[bool] = None
+    enforce_attendance_lock: Optional[bool] = None
 
 
 class LeaveAdjustmentCreate(BaseModel):

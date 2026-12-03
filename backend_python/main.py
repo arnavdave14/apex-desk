@@ -123,6 +123,10 @@ try:
                 conn.execute(text("ALTER TABLE office_settings ADD COLUMN login_image_url TEXT;"))
                 conn.commit()
                 logging.info("[Migration] Added 'login_image_url' column to office_settings (SQLite).")
+            if "enforce_attendance_lock" not in cols_os:
+                conn.execute(text("ALTER TABLE office_settings ADD COLUMN enforce_attendance_lock BOOLEAN NOT NULL DEFAULT 0;"))
+                conn.commit()
+                logging.info("[Migration] Added 'enforce_attendance_lock' column to office_settings (SQLite).")
 
             # Project Chat message pinning additions in SQLite
             res_pm = conn.execute(text("PRAGMA table_info(project_messages)"))
@@ -172,6 +176,7 @@ try:
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS office_ip_range VARCHAR;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS allow_wfh BOOLEAN DEFAULT TRUE;"))
             conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS require_wfh_approval BOOLEAN DEFAULT FALSE;"))
+            conn.execute(text("ALTER TABLE office_settings ADD COLUMN IF NOT EXISTS enforce_attendance_lock BOOLEAN DEFAULT FALSE;"))
             conn.execute(text("ALTER TABLE impersonation_sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE;"))
             
             # Lead management additions
@@ -3471,6 +3476,8 @@ def update_admin_office_timings(
         setting.allow_wfh = payload.allow_wfh
     if payload.require_wfh_approval is not None:
         setting.require_wfh_approval = payload.require_wfh_approval
+    if payload.enforce_attendance_lock is not None:
+        setting.enforce_attendance_lock = payload.enforce_attendance_lock
 
     setting.updated_by = current_admin.email
     db.commit()
@@ -3963,7 +3970,7 @@ async def upload_admin_profile_image(
     filename = f"avatar_{current_user.id}_{int(datetime.now().timestamp())}{ext}"
     _save_avatar_file(filename, content)
 
-    image_url = f"http://127.0.0.1:8000/uploads/avatars/{filename}"
+    image_url = f"http://127.0.0.1:7000/uploads/avatars/{filename}"
     current_user.profile_image_url = image_url
     current_user.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -4307,9 +4314,9 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()
     import uvicorn
     if getattr(sys, 'frozen', False):
-        uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info", access_log=False)
+        uvicorn.run(app, host="127.0.0.1", port=7000, log_level="info", access_log=False)
     else:
-        uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True, log_level="info")
+        uvicorn.run("main:app", host="127.0.0.1", port=7000, reload=True, log_level="info")
 
 
 

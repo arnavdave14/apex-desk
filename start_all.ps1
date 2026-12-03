@@ -19,7 +19,7 @@ if (-not (Test-Path $PythonExe)) {
 
 function Test-BackendHealthy {
     try {
-        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8000/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:7000/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
         return ($resp.StatusCode -eq 200)
     } catch {
         return $false
@@ -30,16 +30,16 @@ $backendProcess = $null
 $startedByScript = $false
 
 try {
-    Write-Host "[1/3] Checking backend on http://127.0.0.1:8000 ..." -ForegroundColor Yellow
+    Write-Host "[1/3] Checking backend on http://127.0.0.1:7000 ..." -ForegroundColor Yellow
     if (Test-BackendHealthy) {
-        Write-Host "    Backend is already running on port 8000 (reusing existing instance)." -ForegroundColor Green
+        Write-Host "    Backend is already running on port 7000 (reusing existing instance)." -ForegroundColor Green
         Write-Host "    Note: OTP logs for reused instance appear in backend_python\latest_otp.txt." -ForegroundColor DarkGray
     } else {
-        # Clean up any hung/stale process occupying port 8000
-        $listeners = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+        # Clean up any hung/stale process occupying port 7000
+        $listeners = Get-NetTCPConnection -LocalPort 7000 -State Listen -ErrorAction SilentlyContinue
         foreach ($conn in $listeners) {
             if ($conn.OwningProcess -gt 0) {
-                Write-Host "    Stopping stale listener PID $($conn.OwningProcess) on port 8000..." -ForegroundColor Yellow
+                Write-Host "    Stopping stale listener PID $($conn.OwningProcess) on port 7000..." -ForegroundColor Yellow
                 & taskkill /PID $conn.OwningProcess /T /F *> $null
             }
         }
@@ -53,7 +53,7 @@ try {
 
         $backendProcess = Start-Process `
             -FilePath $PythonExe `
-            -ArgumentList "-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "8000" `
+            -ArgumentList "-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0", "--port", "7000" `
             -WorkingDirectory $BackendDir `
             -NoNewWindow `
             -PassThru
@@ -74,11 +74,11 @@ try {
         }
 
         if (-not $ready) {
-            Write-Host "[ERROR] Backend did not become healthy on port 8000 within 20s." -ForegroundColor Red
+            Write-Host "[ERROR] Backend did not become healthy on port 7000 within 20s." -ForegroundColor Red
             exit 1
         }
 
-        Write-Host "    Backend ready: http://127.0.0.1:8000 (streaming logs to terminal)" -ForegroundColor Green
+        Write-Host "    Backend ready: http://127.0.0.1:7000 (streaming logs to terminal)" -ForegroundColor Green
     }
 
     Write-Host "`n[3/3] Launching Flutter frontend (-d $Target)..." -ForegroundColor Yellow

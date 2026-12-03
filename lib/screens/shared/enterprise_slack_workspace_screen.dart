@@ -281,7 +281,11 @@ class _EnterpriseSlackWorkspaceScreenState
     if (rawUrl == null || rawUrl.isEmpty) return '';
     final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/+$'), '');
     String path = rawUrl.trim();
-    if (path.startsWith('http://127.0.0.1:8000')) {
+    if (path.startsWith('http://127.0.0.1:7000')) {
+      path = path.substring('http://127.0.0.1:7000'.length);
+    } else if (path.startsWith('http://localhost:7000')) {
+      path = path.substring('http://localhost:7000'.length);
+    } else if (path.startsWith('http://127.0.0.1:8000')) {
       path = path.substring('http://127.0.0.1:8000'.length);
     } else if (path.startsWith('http://localhost:8000')) {
       path = path.substring('http://localhost:8000'.length);

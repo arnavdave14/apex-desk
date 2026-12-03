@@ -10,9 +10,9 @@ Future<void> startBackendEngine() async {
 
   // Agar pehle se chal raha hai toh dobara mat chalao
   try {
-    final pingResp = await http.get(Uri.parse('http://127.0.0.1:8000/health')).timeout(const Duration(seconds: 1));
+    final pingResp = await http.get(Uri.parse('http://127.0.0.1:7000/health')).timeout(const Duration(seconds: 1));
     if (pingResp.statusCode == 200) {
-      debugPrint('[Engine] Already running on port 8000.');
+      debugPrint('[Engine] Already running on port 7000.');
       return;
     }
   } catch (_) {}
@@ -56,7 +56,7 @@ Future<void> startBackendEngine() async {
   for (int i = 0; i < 30; i++) {
     await Future.delayed(const Duration(milliseconds: 500));
     try {
-      final resp = await http.get(Uri.parse('http://127.0.0.1:8000/health')).timeout(const Duration(seconds: 1));
+      final resp = await http.get(Uri.parse('http://127.0.0.1:7000/health')).timeout(const Duration(seconds: 1));
       if (resp.statusCode == 200) {
         debugPrint('[Engine] Ready after ${(i + 1) * 0.5}s');
         return;

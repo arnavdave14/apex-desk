@@ -78,6 +78,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
   final _officeIpRangeController = TextEditingController();
   bool _allowWfh = true;
   bool _requireWfhApproval = false;
+  bool _enforceAttendanceLock = false;
   bool _isCapturingNetwork = false;
   bool _isNetworkEditingLocked = true;
 
@@ -187,6 +188,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
     _officeIpRangeController.text = settings.officeIpRange ?? "";
     _allowWfh = settings.allowWfh;
     _requireWfhApproval = settings.requireWfhApproval;
+    _enforceAttendanceLock = settings.enforceAttendanceLock;
     _isNetworkEditingLocked = _officeWifiSsidController.text.isNotEmpty ||
         _officeIpRangeController.text.isNotEmpty;
 
@@ -439,6 +441,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
             : _officeIpRangeController.text.trim(),
         allowWfh: _allowWfh,
         requireWfhApproval: _requireWfhApproval,
+        enforceAttendanceLock: _enforceAttendanceLock,
         dateFormat: _dateFormat,
         primaryAccentColor: _primaryAccentColor,
         appThemeMode: _themeMode,
@@ -2830,6 +2833,50 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen>
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.grey.shade200,
+                      ),
+                    ),
+                    child: SwitchListTile(
+                      secondary: Icon(
+                        Icons.lock_clock_rounded,
+                        color: _enforceAttendanceLock
+                            ? Colors.indigo
+                            : Colors.grey,
+                      ),
+                      title: Text(
+                        "PC Startup Auto-Open & Time-In Lock",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      subtitle: Text(
+                        "Open ApexDesk first on Windows startup, lock PC until Time In, confirm Time Out on close, and auto Time Out on shutdown.",
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark
+                              ? Colors.white60
+                              : Colors.grey.shade600,
+                        ),
+                      ),
+                      value: _enforceAttendanceLock,
+                      onChanged: (val) {
+                        setState(() {
+                          _enforceAttendanceLock = val;
+                          _hasChanges = true;
+                        });
+                      },
+                    ),
                   ),
                 ],
               ),

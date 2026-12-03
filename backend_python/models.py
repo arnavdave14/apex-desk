@@ -149,6 +149,7 @@ class OfficeSetting(Base):
     office_ip_range = Column(String, nullable=True)
     allow_wfh = Column(Boolean, nullable=False, default=True)
     require_wfh_approval = Column(Boolean, nullable=False, default=False)
+    enforce_attendance_lock = Column(Boolean, nullable=False, default=False)
 
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
