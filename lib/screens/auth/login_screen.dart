@@ -650,7 +650,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   decoration: InputDecoration(
                     labelText: 'Server URL',
                     labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                    hintText: 'http://192.168.1.13:7000',
+                    hintText: 'http://apexdesk.duckdns.org:7000',
                     hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
                     prefixIcon: const Icon(LucideIcons.server, color: Color(0xFF38BDF8), size: 18),
                     filled: true,
@@ -677,11 +677,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     ActionChip(
                       backgroundColor: const Color(0xFF1E293B),
                       side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                      avatar: const Icon(LucideIcons.wifi, size: 14, color: Color(0xFF38BDF8)),
-                      label: const Text('Wi-Fi Host (192.168.1.13:7000)', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      avatar: const Icon(LucideIcons.globe, size: 14, color: Color(0xFF38BDF8)),
+                      label: const Text('AWS Server (apexdesk.duckdns.org:7000)', style: TextStyle(color: Colors.white, fontSize: 11)),
                       onPressed: () {
                         setModalState(() {
-                          serverController.text = 'http://192.168.1.13:7000';
+                          serverController.text = 'http://apexdesk.duckdns.org:7000';
                           testResult = null;
                         });
                       },

@@ -9,11 +9,11 @@ class ApiConfig {
   static const String _storageKey = 'custom_server_base_url';
   static String? _cachedBaseUrl;
 
-  /// Default IP for LAN Wi-Fi network: 192.168.1.13:7000
+  /// Default AWS DuckDNS server URL: http://apexdesk.duckdns.org:7000
   /// Can be overridden at build time via --dart-define=API_BASE_URL=http://...
   static const String _defaultUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://192.168.1.13:7000',
+    defaultValue: 'http://apexdesk.duckdns.org:7000',
   );
 
   static Future<void> initialize() async {

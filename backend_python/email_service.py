@@ -1,5 +1,6 @@
 import os
 import smtplib
+import time
 from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -54,28 +55,40 @@ def _send_email_smtp(to_email: str, subject: str, body_text: str, body_html: str
     if body_html:
         msg.attach(MIMEText(body_html, "html", "utf-8"))
 
-    try:
-        if str(smtp_port) == "465":
-            server = smtplib.SMTP_SSL(smtp_host, 465, timeout=10)
-            server.login(smtp_username, smtp_password)
-            server.send_message(msg)
-            server.quit()
-        else:
-            server = smtplib.SMTP(smtp_host, int(smtp_port), timeout=10)
-            if smtp_use_tls:
-                server.starttls()
-            server.login(smtp_username, smtp_password)
-            server.send_message(msg)
-            server.quit()
-        print(f"[SMTP SUCCESS] Dispatched email to {to_email} with subject: {subject}")
-    except Exception as e:
-        print("\n========================================================")
-        print(f"[SMTP FAIL - DEV FALLBACK SIMULATOR] To: {to_email}")
-        print(f"Subject: {subject}")
-        print(f"SMTP Error: {e}")
-        print("--------------------------------------------------------")
-        print(body_text.strip())
-        print("========================================================\n")
+    last_err = None
+    attempts = [
+        (str(smtp_port), smtp_use_tls),
+        (str(smtp_port), smtp_use_tls),
+        ("465" if str(smtp_port) != "465" else "587", True),
+    ]
+    for idx, (port_str, use_tls) in enumerate(attempts):
+        try:
+            if port_str == "465":
+                server = smtplib.SMTP_SSL(smtp_host, 465, timeout=12)
+                server.login(smtp_username, smtp_password)
+                server.send_message(msg)
+                server.quit()
+            else:
+                server = smtplib.SMTP(smtp_host, int(port_str), timeout=12)
+                if use_tls:
+                    server.starttls()
+                server.login(smtp_username, smtp_password)
+                server.send_message(msg)
+                server.quit()
+            print(f"[SMTP SUCCESS] Dispatched email to {to_email} with subject: {subject}")
+            return
+        except Exception as e:
+            last_err = e
+            if idx < len(attempts) - 1:
+                time.sleep(0.5)
+
+    print("\n========================================================")
+    print(f"[SMTP FAIL - DEV FALLBACK SIMULATOR] To: {to_email}")
+    print(f"Subject: {subject}")
+    print(f"SMTP Error: {last_err}")
+    print("--------------------------------------------------------")
+    print(body_text.strip())
+    print("========================================================\n")
 
 def send_otp_email(to_email: str, otp: str, otp_type: str = "LOGIN"):
     type_display = "Login Verification" if "LOGIN" in otp_type.upper() else "Password Reset"

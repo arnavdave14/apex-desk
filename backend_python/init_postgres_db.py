@@ -29,31 +29,36 @@ def initialize_clean_postgres(reset_clean: bool = False) -> None:
 
     db = SessionLocal()
     try:
-        # 1. Seed default Admin
-        admin_email = os.getenv("ADMIN_EMAIL", "admin@apexdesk.com").lower().strip()
-        admin_password = os.getenv("ADMIN_PASSWORD", "Admin@ApexDesk2026")
-        existing_admin = db.query(models.User).filter(
-            (models.User.email == admin_email) | (models.User.employee_id == "ADM-001")
-        ).first()
-        if not existing_admin:
-            db.add(
-                models.User(
-                    employee_id="ADM-001",
-                    name="Admin",
-                    email=admin_email,
-                    password_hash=hash_password(admin_password),
-                    role="ADMIN",
-                    department="Administration",
-                    designation="System Administrator",
-                    phone="+1-800-APEX",
-                    salary=0.0,
-                    status="Active",
-                    password_status="SET",
-                    is_active=True,
+        # 1. Seed predefined Admins
+        predefined_admins = [
+            {"employee_id": "ADM-001", "name": "Arnav Dave", "email": "davearnav4@gmail.com", "password": "Hatim@12345"},
+            {"employee_id": "ADM-002", "name": "Hatim", "email": "hatimpress786@gmail.com", "password": "Arnav@12345"},
+            {"employee_id": "ADM-003", "name": "Sahil", "email": "aaravyaenterprises1@gmail.com", "password": "Sahil@1234"},
+        ]
+        for adm in predefined_admins:
+            adm_email = adm["email"].lower().strip()
+            existing_admin = db.query(models.User).filter(
+                (models.User.email == adm_email) | (models.User.employee_id == adm["employee_id"])
+            ).first()
+            if not existing_admin:
+                db.add(
+                    models.User(
+                        employee_id=adm["employee_id"],
+                        name=adm["name"],
+                        email=adm_email,
+                        password_hash=hash_password(adm["password"]),
+                        role="ADMIN",
+                        department="Administration",
+                        designation="System Administrator",
+                        phone="+1-800-APEX",
+                        salary=0.0,
+                        status="Active",
+                        password_status="SET",
+                        is_active=True,
+                    )
                 )
-            )
-            db.commit()
-            print(f"[Init] Seeded Admin account: {admin_email}")
+                db.commit()
+                print(f"[Init] Seeded Admin account: {adm_email}")
 
         # 2. Seed default OfficeSetting row
         if db.query(models.OfficeSetting).count() == 0:
