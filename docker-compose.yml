@@ -27,22 +27,19 @@ services:
       dockerfile: Dockerfile
     container_name: apexdesk_backend
     restart: unless-stopped
+    network_mode: host
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://apexdesk_user:YourStrongPassword123!@postgres:5432/apexdesk
+      DATABASE_URL: postgresql+psycopg://apexdesk_user:YourStrongPassword123!@127.0.0.1:5433/apexdesk
       JWT_SECRET_KEY: kmuN6ZOBqdR5Jw27d9hiVnDyNF4Yju-Zi5g9UDZZyjLHgVAaMF5SsHMtTQv2YiOW
       JWT_ALGORITHM: HS256
       ADMIN_EMAIL: davearnav4@gmail.com
       ADMIN_PASSWORD: Hatim@12345
-    ports:
-      - "7000:7000"
     volumes:
       - ./backend_python/uploads:/app/uploads
       - ./backend_python/sample_documents:/app/sample_documents
-    networks:
-      - apexdesk_network
 
 volumes:
   postgres_data:
