@@ -43,6 +43,7 @@ const List<String> _standardDesignations = [
   'Operations Specialist',
   'Staff / Associate',
 ];
+const String _customDesignationOption = '+ Custom Role...';
 
 /// Opens the canonical Add / Edit Employee dialog.
 /// Preserves the real PostgreSQL backend provisioning flow via [employeeServiceProvider]
@@ -91,6 +92,7 @@ class _AddEditEmployeeDialogContentState
   String? _empIdDupError;
   bool _obscurePassword = true;
   bool _showPasswordUpdate = false;
+  bool _isCustomDesignation = false;
 
   @override
   void initState() {
@@ -105,9 +107,8 @@ class _AddEditEmployeeDialogContentState
     final initialDesig = (e != null && e.designation.isNotEmpty)
         ? e.designation
         : ((e != null && e.role.isNotEmpty) ? e.role : 'Software Engineer');
-    _designationC = TextEditingController(
-      text: _standardDesignations.contains(initialDesig) ? initialDesig : _standardDesignations.first,
-    );
+    _isCustomDesignation = !_standardDesignations.contains(initialDesig);
+    _designationC = TextEditingController(text: initialDesig);
     _passwordC = TextEditingController();
     _salaryC = TextEditingController(
       text: e != null && e.salary > 0 ? e.salary.toStringAsFixed(0) : '',
@@ -586,19 +587,46 @@ class _AddEditEmployeeDialogContentState
                           CustomOverlayDropdown<String>(
                             label: '',
                             hint: 'Select Designation',
-                            value: _standardDesignations.contains(_designationC.text)
-                                ? _designationC.text
-                                : _standardDesignations.first,
-                            items: _standardDesignations,
+                            value: _isCustomDesignation
+                                ? _customDesignationOption
+                                : (_standardDesignations.contains(_designationC.text)
+                                    ? _designationC.text
+                                    : _standardDesignations.first),
+                            items: const [
+                              ..._standardDesignations,
+                              _customDesignationOption,
+                            ],
                             itemLabel: (d) => d,
                             prefixIcon: LucideIcons.briefcase,
                             isDark: isDark,
                             height: 44,
                             borderRadius: BorderRadius.circular(10),
                             onChanged: (v) {
-                              setState(() => _designationC.text = v);
+                              setState(() {
+                                if (v == _customDesignationOption) {
+                                  _isCustomDesignation = true;
+                                  if (_standardDesignations
+                                      .contains(_designationC.text)) {
+                                    _designationC.clear();
+                                  }
+                                } else {
+                                  _isCustomDesignation = false;
+                                  _designationC.text = v;
+                                }
+                              });
                             },
                           ),
+                          if (_isCustomDesignation) ...[
+                            const SizedBox(height: 8),
+                            _buildFormField(
+                              label: 'Custom Role Name *',
+                              controller: _designationC,
+                              icon: LucideIcons.briefcase,
+                              isDark: isDark,
+                              hintText: 'e.g. DevOps Engineer',
+                              validator: FormValidators.validateDesignation,
+                            ),
+                          ],
                         ],
                       ),
                     ),
