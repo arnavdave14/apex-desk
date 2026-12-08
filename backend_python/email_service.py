@@ -1,5 +1,7 @@
 import os
 import smtplib
+import socket
+import ssl
 import time
 from datetime import datetime
 from email.mime.text import MIMEText
@@ -17,10 +19,10 @@ def _get_env_config():
 
     smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
     smtp_port = os.getenv("SMTP_PORT", "587")
-    smtp_username = os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER")
+    smtp_username = (os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER") or "").strip().strip('"').strip("'")
     smtp_password = os.getenv("SMTP_PASSWORD") or os.getenv("SMTP_PASS")
     if smtp_password:
-        smtp_password = smtp_password.replace(" ", "").strip()
+        smtp_password = smtp_password.strip().strip('"').strip("'").replace(" ", "")
     smtp_from = os.getenv("EMAILS_FROM_EMAIL") or os.getenv("SMTP_FROM_EMAIL") or smtp_username
     from_name = os.getenv("EMAILS_FROM_NAME") or os.getenv("SMTP_FROM_NAME") or "Weighment"
     smtp_use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
@@ -56,29 +58,45 @@ def _send_email_smtp(to_email: str, subject: str, body_text: str, body_html: str
         msg.attach(MIMEText(body_html, "html", "utf-8"))
 
     last_err = None
+    ssl_ctx = ssl.create_default_context()
+
+    class _IPv4SMTP(smtplib.SMTP):
+        def _get_socket(self, host, port, timeout):
+            ipv4 = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+            return socket.create_connection((ipv4, port), timeout, self.source_address)
+
+    class _IPv4SMTP_SSL(smtplib.SMTP_SSL):
+        def _get_socket(self, host, port, timeout):
+            ipv4 = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+            new_socket = socket.create_connection((ipv4, port), timeout, self.source_address)
+            return self.context.wrap_socket(new_socket, server_hostname=self._host)
+
     attempts = [
-        (str(smtp_port), smtp_use_tls),
         (str(smtp_port), smtp_use_tls),
         ("465" if str(smtp_port) != "465" else "587", True),
     ]
     for idx, (port_str, use_tls) in enumerate(attempts):
         try:
             if port_str == "465":
-                server = smtplib.SMTP_SSL(smtp_host, 465, timeout=12)
+                server = _IPv4SMTP_SSL(smtp_host, 465, timeout=12, context=ssl_ctx)
+                server.ehlo()
                 server.login(smtp_username, smtp_password)
                 server.send_message(msg)
                 server.quit()
             else:
-                server = smtplib.SMTP(smtp_host, int(port_str), timeout=12)
+                server = _IPv4SMTP(smtp_host, int(port_str), timeout=12)
+                server.ehlo()
                 if use_tls:
-                    server.starttls()
+                    server.starttls(context=ssl_ctx)
+                    server.ehlo()
                 server.login(smtp_username, smtp_password)
                 server.send_message(msg)
                 server.quit()
-            print(f"[SMTP SUCCESS] Dispatched email to {to_email} with subject: {subject}")
+            print(f"[SMTP SUCCESS] Dispatched email to {to_email} with subject: {subject}", flush=True)
             return
         except Exception as e:
             last_err = e
+            print(f"[SMTP ATTEMPT {idx + 1} FAILED] port={port_str}: {repr(e)}", flush=True)
             if idx < len(attempts) - 1:
                 time.sleep(0.5)
 
