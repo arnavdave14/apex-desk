@@ -444,50 +444,68 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         from sqlalchemy import or_
-        # Remove legacy placeholder admin if present
-        legacy_admin = db.query(models.User).filter(models.User.email == "admin@apexdesk.com").first()
-        if legacy_admin:
-            db.delete(legacy_admin)
-            db.commit()
+        # Remove or deactivate legacy placeholder admin if present (never abort admin seeding on FK constraints)
+        try:
+            legacy_admin = db.query(models.User).filter(models.User.email == "admin@apexdesk.com").first()
+            if legacy_admin:
+                try:
+                    db.delete(legacy_admin)
+                    db.commit()
+                    print("[Startup] Removed legacy admin@apexdesk.com.", flush=True)
+                except Exception:
+                    db.rollback()
+                    legacy_admin = db.query(models.User).filter(models.User.email == "admin@apexdesk.com").first()
+                    if legacy_admin:
+                        legacy_admin.is_active = False
+                        legacy_admin.status = "Inactive"
+                        db.commit()
+                        print("[Startup] Deactivated legacy admin@apexdesk.com.", flush=True)
+        except Exception as legacy_err:
+            db.rollback()
+            print(f"[Startup] Legacy admin cleanup skipped: {legacy_err}", flush=True)
 
         for adm in predefined_admins:
             adm_email = adm["email"].lower().strip()
             adm_pass = adm["password"]
             adm_emp_id = adm["employee_id"]
-            existing_admin = db.query(models.User).filter(
-                or_(models.User.email == adm_email, models.User.employee_id == adm_emp_id)
-            ).first()
-            if not existing_admin:
-                logging.info(f"Initializing predefined Admin: {adm_email}")
-                db.add(models.User(
-                    employee_id=adm_emp_id,
-                    name=adm["name"],
-                    email=adm_email,
-                    password_hash=hash_password(adm_pass),
-                    role="ADMIN",
-                    department="Administration",
-                    designation="System Administrator",
-                    phone="+1-800-APEX",
-                    salary=0.0,
-                    status="Active",
-                    password_status="SET",
-                    password_updated_at=datetime.now(timezone.utc),
-                    is_active=True
-                ))
-                db.commit()
-                logging.info(f"Predefined Admin {adm_email} created successfully.")
-            else:
-                existing_admin.email = adm_email
-                existing_admin.name = adm["name"]
-                if existing_admin.role.upper() != "ADMIN":
-                    existing_admin.role = "ADMIN"
-                if adm_pass and not verify_password(adm_pass, existing_admin.password_hash):
-                    existing_admin.password_hash = hash_password(adm_pass)
-                db.commit()
-                logging.info(f"Predefined Admin ({existing_admin.employee_id}) synchronized with {adm_email}.")
-    except Exception as e:
-        db.rollback()
-        logging.error(f"Failed to initialize predefined admins: {e}")
+            try:
+                existing_admin = db.query(models.User).filter(
+                    or_(models.User.email == adm_email, models.User.employee_id == adm_emp_id)
+                ).first()
+                if not existing_admin:
+                    print(f"[Startup] Creating predefined Admin: {adm_email}", flush=True)
+                    db.add(models.User(
+                        employee_id=adm_emp_id,
+                        name=adm["name"],
+                        email=adm_email,
+                        password_hash=hash_password(adm_pass),
+                        role="ADMIN",
+                        department="Administration",
+                        designation="System Administrator",
+                        phone="+1-800-APEX",
+                        salary=0.0,
+                        status="Active",
+                        password_status="SET",
+                        password_updated_at=datetime.now(timezone.utc),
+                        is_active=True
+                    ))
+                    db.commit()
+                    print(f"[Startup] Predefined Admin {adm_email} created successfully.", flush=True)
+                else:
+                    existing_admin.email = adm_email
+                    existing_admin.name = adm["name"]
+                    existing_admin.is_active = True
+                    existing_admin.status = "Active"
+                    existing_admin.password_status = "SET"
+                    if (existing_admin.role or "").upper() != "ADMIN":
+                        existing_admin.role = "ADMIN"
+                    if adm_pass and not verify_password(adm_pass, existing_admin.password_hash):
+                        existing_admin.password_hash = hash_password(adm_pass)
+                    db.commit()
+                    print(f"[Startup] Predefined Admin ({existing_admin.employee_id}) synchronized with {adm_email}.", flush=True)
+            except Exception as adm_err:
+                db.rollback()
+                print(f"[Startup] Failed to sync predefined admin {adm_email}: {adm_err}", flush=True)
     finally:
         db.close()
 
