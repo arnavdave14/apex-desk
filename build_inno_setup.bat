@@ -24,6 +24,20 @@ if "%ISCC%"=="" (
 )
 
 echo Using Inno Setup Compiler: "%ISCC%"
+
+:: Ensure x64 VC++ runtime DLLs are bundled alongside the executable
+set "RELEASE_DIR=%~dp0build\windows\x64\runner\Release"
+if exist "%RELEASE_DIR%" (
+    for %%D in (msvcp140.dll vcruntime140.dll vcruntime140_1.dll) do (
+        if not exist "%RELEASE_DIR%\%%D" (
+            if exist "%SystemRoot%\System32\%%D" (
+                echo Bundling missing VC++ runtime DLL: %%D
+                copy /y "%SystemRoot%\System32\%%D" "%RELEASE_DIR%\%%D" >nul
+            )
+        )
+    )
+)
+
 echo Compiling installer script: installer\apexdesk_setup.iss
 echo.
 

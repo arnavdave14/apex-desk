@@ -130,6 +130,46 @@ jobs:
           }
           Get-ChildItem $releaseDir -Filter "*.exe"
 
+      - name: Bundle & Verify VC++ Runtime DLLs
+        shell: powershell
+        run: |
+          $releaseDir = "build\windows\x64\runner\Release"
+          $requiredDlls = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+          $optionalDlls = @("msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll", "concrt140.dll")
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $redistDirs = @()
+          if (Test-Path $vswhere) {
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vsPath) {
+              $redistDirs += Get-ChildItem "$vsPath\VC\Redist\MSVC" -Recurse -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\x64\\" } |
+                Select-Object -ExpandProperty FullName
+            }
+          }
+          $redistDirs += "$env:WINDIR\System32"
+
+          foreach ($dll in ($requiredDlls + $optionalDlls)) {
+            $dest = Join-Path $releaseDir $dll
+            if (-not (Test-Path $dest)) {
+              foreach ($dir in $redistDirs) {
+                $src = Join-Path $dir $dll
+                if (Test-Path $src) {
+                  Copy-Item $src $dest -Force
+                  Write-Host "Copied $dll from $dir"
+                  break
+                }
+              }
+            }
+          }
+
+          foreach ($dll in $requiredDlls) {
+            if (-not (Test-Path (Join-Path $releaseDir $dll))) {
+              throw "Missing required VC++ runtime DLL in ${releaseDir}: $dll"
+            }
+          }
+          Get-ChildItem $releaseDir -Filter "*.dll" | Select-Object Name, Length
+
       - name: Compile Inno Setup Installer (finalapexdesk.exe)
         shell: powershell
         run: |
