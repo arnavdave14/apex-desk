@@ -125,7 +125,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       RealtimeSyncService.instance.start(ref);
-      AppUpdateService.instance.checkForUpdate(ref);
+      AppUpdateService.instance.checkForUpdate();
       WindowGuardService.instance.initialize(
         onConfirmClockOut: () async {
           await ref

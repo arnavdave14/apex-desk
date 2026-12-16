@@ -2278,7 +2278,7 @@ class _EnterpriseSlackWorkspaceScreenState
                               child: const Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(LucideIcons.upload, size: 36, color: Color(0xFF6366F1)),
+                                  Icon(LucideIcons.uploadCloud, size: 36, color: Color(0xFF6366F1)),
                                   SizedBox(height: 8),
                                   Text(
                                     'Drop images, videos, or files here to attach',

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -58,7 +57,7 @@ class AppUpdateService {
     return false;
   }
 
-  Future<void> checkForUpdate(WidgetRef ref) async {
+  Future<void> checkForUpdate() async {
     if (_checkedThisSession) return;
     if (kIsWeb || !Platform.isWindows) return;
     _checkedThisSession = true;
@@ -93,7 +92,7 @@ class AppUpdateService {
         downloadUrl: fullDownloadUrl,
       );
 
-      final navContext = ref.read(appRouterProvider).routerDelegate.navigatorKey.currentContext;
+      final navContext = rootNavigatorKey.currentContext;
       if (navContext == null || !navContext.mounted) return;
 
       await showDialog<void>(
