@@ -347,7 +347,6 @@ class _EnterpriseSlackWorkspaceScreenState
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowMultiple: true,
         allowedExtensions: _supportedAttachmentExtensions,
       );
       if (result.isEmpty) return;
