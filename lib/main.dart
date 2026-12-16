@@ -8,6 +8,7 @@ import 'package:toastification/toastification.dart';
 import 'package:window_manager/window_manager.dart';
 import 'services/api_client.dart';
 import 'services/api_config.dart';
+import 'services/app_update_service.dart';
 import 'services/auth_service.dart';
 import 'services/backend_engine_service.dart';
 import 'theme/app_theme.dart';
@@ -124,6 +125,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       RealtimeSyncService.instance.start(ref);
+      AppUpdateService.instance.checkForUpdate(ref);
       WindowGuardService.instance.initialize(
         onConfirmClockOut: () async {
           await ref

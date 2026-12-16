@@ -9,7 +9,7 @@ os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 # pyrefly: ignore [missing-import]
-from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Request, UploadFile, File, Form
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.exceptions import RequestValidationError
 # pyrefly: ignore [missing-import]
@@ -822,6 +822,103 @@ def test_db_connection(db: Session = Depends(get_db)):
     except Exception as e:
         logging.error(f"Database connection failed: {e}")
         raise HTTPException(status_code=500, detail="Database connection failed")
+
+
+# ---------------------------------------------------------
+# DESKTOP APP AUTO-UPDATE ENDPOINTS
+# ---------------------------------------------------------
+APP_UPDATES_DIR = os.path.join("uploads", "app_updates")
+APP_VERSION_FILE = os.path.join(APP_UPDATES_DIR, "version.json")
+
+
+@app.get("/api/app/latest-version")
+def get_latest_app_version():
+    if not os.path.exists(APP_VERSION_FILE):
+        return {"available": False}
+    try:
+        with open(APP_VERSION_FILE, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        filename = os.path.basename(meta.get("filename") or "finalapexdesk.exe")
+        exe_path = os.path.join(APP_UPDATES_DIR, filename)
+        if not os.path.exists(exe_path):
+            return {"available": False}
+        return {
+            "available": True,
+            "version": str(meta.get("version") or "1.0.0"),
+            "build_number": int(meta.get("build_number") or 0),
+            "release_notes": str(meta.get("release_notes") or ""),
+            "mandatory": bool(meta.get("mandatory", False)),
+            "filename": filename,
+            "file_size": os.path.getsize(exe_path),
+            "download_url": "/api/app/download-update",
+        }
+    except Exception as e:
+        logging.error(f"Failed to read app update metadata: {e}")
+        return {"available": False}
+
+
+@app.get("/api/app/download-update")
+def download_latest_app_update():
+    if not os.path.exists(APP_VERSION_FILE):
+        raise HTTPException(status_code=404, detail="No update published")
+    try:
+        with open(APP_VERSION_FILE, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        filename = os.path.basename(meta.get("filename") or "finalapexdesk.exe")
+    except Exception:
+        filename = "finalapexdesk.exe"
+
+    exe_path = os.path.join(APP_UPDATES_DIR, filename)
+    if not os.path.exists(exe_path):
+        raise HTTPException(status_code=404, detail="Installer file not found on server")
+
+    return FileResponse(
+        path=exe_path,
+        media_type="application/octet-stream",
+        filename=filename,
+    )
+
+
+@app.post("/api/app/upload-update")
+async def upload_app_update(
+    version: str = Form(...),
+    build_number: int = Form(...),
+    release_notes: str = Form(""),
+    mandatory: bool = Form(False),
+    file: UploadFile = File(...),
+    current_admin: models.User = Depends(require_admin),
+):
+    os.makedirs(APP_UPDATES_DIR, exist_ok=True)
+    raw_name = os.path.basename(file.filename or "finalapexdesk.exe")
+    if not raw_name.lower().endswith(".exe"):
+        raise HTTPException(status_code=400, detail="Only .exe installer files are supported")
+
+    dest_path = os.path.join(APP_UPDATES_DIR, raw_name)
+    with open(dest_path, "wb") as out_f:
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            out_f.write(chunk)
+
+    meta = {
+        "version": version.strip(),
+        "build_number": build_number,
+        "release_notes": release_notes.strip(),
+        "mandatory": mandatory,
+        "filename": raw_name,
+        "uploaded_by": current_admin.email,
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(APP_VERSION_FILE, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+
+    return {
+        "success": True,
+        "message": f"Published ApexDesk v{meta['version']} (build {build_number})",
+        "file_size": os.path.getsize(dest_path),
+        **meta,
+    }
 
 
 # ---------------------------------------------------------
