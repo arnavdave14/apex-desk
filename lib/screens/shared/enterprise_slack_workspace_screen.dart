@@ -2092,19 +2092,18 @@ class _EnterpriseSlackWorkspaceScreenState
           // ═══════════════════════════════════════════════════════════════════
           Expanded(
             child: DropTarget(
-              acceptedKinds: const {DropItemKind.file},
               onDragEntered: (_) => setState(() => _isDraggingFile = true),
               onDragExited: (_) => setState(() => _isDraggingFile = false),
-              onDrop: (details) async {
+              onDragDone: (details) async {
                 setState(() => _isDraggingFile = false);
                 final localPaths = <String>[];
-                for (final item in details.items.whereType<DropFileItem>()) {
-                  final itemPath = item.file.path;
+                for (final item in details.files) {
+                  final itemPath = item.path;
                   if (itemPath.isNotEmpty && File(itemPath).existsSync()) {
                     localPaths.add(itemPath);
                   } else {
                     try {
-                      final bytes = await item.file.readAsBytes();
+                      final bytes = await item.readAsBytes();
                       if (bytes.isNotEmpty) {
                         final ext = p.extension(item.name).replaceFirst('.', '').toLowerCase();
                         await _stageBytesAsFile(
