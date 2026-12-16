@@ -33,7 +33,7 @@ def initialize_clean_postgres(reset_clean: bool = False) -> None:
         predefined_admins = [
             {"employee_id": "ADM-001", "name": "Arnav Dave", "email": "davearnav4@gmail.com", "password": "Hatim@12345"},
             {"employee_id": "ADM-002", "name": "Hatim", "email": "hatimpress786@gmail.com", "password": "Arnav@12345"},
-            {"employee_id": "ADM-003", "name": "Sahil", "email": "aaravyaenterprises1@gmail.com", "password": "Sahil@1234"},
+            {"employee_id": "ADM-003", "name": "Sahil", "email": "Sahiljain3174@gmail.com", "password": "Sahil@1234"},
         ]
         for adm in predefined_admins:
             adm_email = adm["email"].lower().strip()

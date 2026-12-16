@@ -298,12 +298,27 @@ def is_user_authorized_for_project_chat(db: Session, project_id: int, user: mode
 
     # 3. Check by user name if employee_id was stored differently
     if user.name and user.name.strip():
+        clean_user_name = user.name.strip()
         name_match = db.query(models.ProjectMember).filter(
             models.ProjectMember.project_id == project_id,
-            models.ProjectMember.employee_name.ilike(user.name.strip())
+            models.ProjectMember.employee_name.ilike(clean_user_name)
         ).first()
         if name_match:
             return True
+
+        # 4. Fallback for legacy DM projects where only creator was added to ProjectMember
+        proj = db.query(models.Project).filter(models.Project.id == project_id).first()
+        if proj:
+            proj_name = (proj.name or "").strip()
+            is_dm = (proj.project_type or "").upper() == "DM" or proj_name.lower().startswith("dm:")
+            if is_dm and " & " in proj_name:
+                participants = [
+                    p.strip().lower()
+                    for p in proj_name.split(":", 1)[-1].split("&")
+                    if p.strip()
+                ]
+                if clean_user_name.lower() in participants:
+                    return True
 
     return False
 

@@ -365,6 +365,7 @@ class ProjectModel {
       'progress': progress,
       'project_type': projectType,
       'linked_project_id': linkedProjectId,
+      if (teamMembers.isNotEmpty) 'team_members': teamMembers,
     };
   }
 
@@ -384,6 +385,7 @@ class ProjectModel {
       'description': description,
       'project_type': projectType,
       'linked_project_id': linkedProjectId,
+      if (teamMembers.isNotEmpty) 'team_members': teamMembers,
     };
   }
 

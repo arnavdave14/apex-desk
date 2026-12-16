@@ -439,7 +439,7 @@ async def lifespan(app: FastAPI):
     predefined_admins = [
         {"employee_id": "ADM-001", "name": "Arnav Dave", "email": "davearnav4@gmail.com", "password": os.getenv("ADMIN_PASSWORD", "Hatim@12345") if os.getenv("ADMIN_EMAIL", "").lower().strip() == "davearnav4@gmail.com" else "Hatim@12345"},
         {"employee_id": "ADM-002", "name": "Hatim", "email": "hatimpress786@gmail.com", "password": "Arnav@12345"},
-        {"employee_id": "ADM-003", "name": "Sahil", "email": "aaravyaenterprises1@gmail.com", "password": "Sahil@1234"},
+        {"employee_id": "ADM-003", "name": "Sahil", "email": "Sahiljain3174@gmail.com", "password": "Sahil@1234"},
     ]
     db = SessionLocal()
     try:

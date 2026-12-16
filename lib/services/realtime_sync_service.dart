@@ -167,6 +167,7 @@ class RealtimeSyncService {
           break;
         case 'tasks':
           ref.read(todayTasksProvider.notifier).refresh();
+          ref.read(allWorkspaceTasksProvider.notifier).refresh();
           ref.read(projectsProvider.notifier).refresh();
           break;
         case 'projects':

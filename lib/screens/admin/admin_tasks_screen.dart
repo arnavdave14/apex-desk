@@ -72,6 +72,9 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
   void initState() {
     super.initState();
     _loadDailyUpdates();
+    Future.microtask(() {
+      ref.read(allWorkspaceTasksProvider.notifier).refresh();
+    });
   }
 
   @override
@@ -170,8 +173,15 @@ class _AdminTasksScreenState extends ConsumerState<AdminTasksScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(todayTasksProvider);
-    final stats = ref.watch(taskStatsProvider);
+    final all = ref.watch(allWorkspaceTasksProvider);
+    final stats = TaskStats(
+      totalCount: all.length,
+      personalPending: all.where((t) => t.isPersonal && !t.isCompleted).length,
+      assignedPending: all.where((t) => t.isEmployee && !t.isCompleted).length,
+      completedCount: all.where((t) => t.isCompleted).length,
+      inProgressCount: all.where((t) => t.isInProgress).length,
+      overdueCount: all.where((t) => t.isOverdue).length,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final filtered = _applyFilter(all);
 

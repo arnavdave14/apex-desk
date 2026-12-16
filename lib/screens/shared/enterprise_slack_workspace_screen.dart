@@ -1992,7 +1992,7 @@ class _EnterpriseSlackWorkspaceScreenState
                                     : 'Direct Message';
                                 _isDm = true;
                                 _dmTargetEmployeeName = emp.name;
-                                _dmTargetEmployeeId = emp.id;
+                                _dmTargetEmployeeId = emp.employeeId.isNotEmpty ? emp.employeeId : emp.id;
                               });
                             }
                           },

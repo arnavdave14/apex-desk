@@ -165,10 +165,19 @@ def get_projects(
         manager_identifiers = valid_emp_ids | {user_name_clean}
         manager_identifiers.discard("")
 
+        dm_filter = (
+            (models.Project.project_type == "DM") |
+            (models.Project.name.ilike("DM:%"))
+        ) & (
+            (models.Project.name.ilike(f"DM: {user_name_clean} & %")) |
+            (models.Project.name.ilike(f"% & {user_name_clean}"))
+        ) if user_name_clean else False
+
         query = query.filter(
             (models.Project.manager_id.in_(manager_identifiers)) |
             (models.Project.manager_name.ilike(user_name_clean)) |
-            (models.Project.id.in_(member_proj_ids))
+            (models.Project.id.in_(member_proj_ids)) |
+            dm_filter
         )
 
     projects = query.order_by(models.Project.created_at.desc()).all()
@@ -293,7 +302,56 @@ def create_project(
         )
 
     proj_data = project.model_dump()
+    raw_team_members = proj_data.pop("team_members", None)
     emp_id = (current_user.employee_id or str(current_user.id)).strip()
+
+    # Collect DM participant names from team_members or "DM: A & B" name
+    dm_participant_names = []
+    if is_dm:
+        if raw_team_members:
+            if isinstance(raw_team_members, str):
+                try:
+                    raw_team_members = json.loads(raw_team_members)
+                except Exception:
+                    raw_team_members = [m.strip() for m in raw_team_members.split(",") if m.strip()]
+            if isinstance(raw_team_members, list):
+                dm_participant_names = [str(m).strip() for m in raw_team_members if str(m).strip()]
+        if not dm_participant_names and " & " in (proj_data.get("name") or ""):
+            dm_participant_names = [
+                p.strip()
+                for p in proj_data["name"].split(":", 1)[-1].split("&")
+                if p.strip()
+            ]
+
+        # Return existing DM room between the same two participants if it already exists
+        if len(dm_participant_names) >= 2:
+            p1, p2 = dm_participant_names[0], dm_participant_names[1]
+            existing_dm = db.query(models.Project).filter(
+                models.Project.archived_at == None,
+                (models.Project.project_type == "DM") | (models.Project.name.ilike("DM:%")),
+                (models.Project.name.ilike(f"DM: {p1} & {p2}")) |
+                (models.Project.name.ilike(f"DM: {p2} & {p1}"))
+            ).first()
+            if existing_dm:
+                existing_members = db.query(models.ProjectMember).filter(
+                    models.ProjectMember.project_id == existing_dm.id
+                ).all()
+                existing_names = {(m.employee_name or "").strip().lower() for m in existing_members}
+                for m_name in dm_participant_names:
+                    if m_name.lower() not in existing_names:
+                        target_u = db.query(models.User).filter(
+                            or_(models.User.name.ilike(m_name), models.User.employee_id.ilike(m_name))
+                        ).first()
+                        t_emp_id = (target_u.employee_id if target_u else None) or (str(target_u.id) if target_u else m_name)
+                        db.add(models.ProjectMember(
+                            project_id=existing_dm.id,
+                            employee_id=t_emp_id,
+                            employee_name=target_u.name if target_u else m_name,
+                            role="Member"
+                        ))
+                db.commit()
+                db.refresh(existing_dm)
+                return existing_dm
 
     # If created by non-admin and manager not set, set current user as manager
     if not is_admin:
@@ -316,26 +374,20 @@ def create_project(
     )
     db.add(creator_member)
 
-    # If it's a DM, also add the other member from team_members if provided
-    if is_dm and proj_data.get("team_members"):
-        members_list = proj_data["team_members"]
-        if isinstance(members_list, str):
-            try:
-                members_list = json.loads(members_list)
-            except Exception:
-                members_list = [m.strip() for m in members_list.split(",") if m.strip()]
-        if isinstance(members_list, list):
-            for m_name in members_list:
-                clean_name = str(m_name).strip()
-                if clean_name and clean_name.lower() != current_user.name.strip().lower():
-                    target_u = db.query(models.User).filter(models.User.name.ilike(clean_name)).first()
-                    t_emp_id = (target_u.employee_id if target_u else None) or (str(target_u.id) if target_u else clean_name)
-                    db.add(models.ProjectMember(
-                        project_id=new_project.id,
-                        employee_id=t_emp_id,
-                        employee_name=clean_name,
-                        role="Member"
-                    ))
+    # If it's a DM, also add the other participant(s) to ProjectMember
+    if is_dm and dm_participant_names:
+        for clean_name in dm_participant_names:
+            if clean_name and clean_name.lower() != current_user.name.strip().lower():
+                target_u = db.query(models.User).filter(
+                    or_(models.User.name.ilike(clean_name), models.User.employee_id.ilike(clean_name))
+                ).first()
+                t_emp_id = (target_u.employee_id if target_u else None) or (str(target_u.id) if target_u else clean_name)
+                db.add(models.ProjectMember(
+                    project_id=new_project.id,
+                    employee_id=t_emp_id,
+                    employee_name=target_u.name if target_u else clean_name,
+                    role="Member"
+                ))
 
     db.commit()
 
@@ -628,36 +680,9 @@ def get_tasks(
                 )
             )
     else:
-        # Admin:
+        # Admin sees every task in the workspace (optionally filtered by employee_id)
         if employee_id:
-            # When admin inspects a specific employee, show tasks delegated to that employee.
-            # Private personal tasks created by the employee for themselves remain private.
-            query = query.filter(
-                and_(
-                    models.Task.assigned_to == employee_id,
-                    or_(
-                        models.Task.assigned_at != None,
-                        models.Task.created_by != employee_id,
-                        models.Task.created_by == emp_id
-                    )
-                )
-            )
-        else:
-            # Admin workspace / today view:
-            # Show admin's own tasks AND tasks assigned/delegated to employees.
-            # Exclude private personal tasks created by other employees for themselves.
-            query = query.filter(
-                or_(
-                    models.Task.created_by == emp_id,
-                    models.Task.assigned_to == emp_id,
-                    models.Task.created_by == None,
-                    models.Task.assigned_at != None,
-                    and_(
-                        models.Task.assigned_to != None,
-                        models.Task.assigned_to != models.Task.created_by
-                    )
-                )
-            )
+            query = query.filter(models.Task.assigned_to == employee_id)
 
     # 2. Date Semantics (Application timezone: Asia/Kolkata)
     # Selected date strictly matches canonical task work date (task_date).

@@ -830,7 +830,7 @@ class ProjectBase(BaseModel):
     archived_at: Optional[datetime] = None
 
 class ProjectCreate(ProjectBase):
-    pass
+    team_members: Optional[List[str]] = None
 
 class ProjectUpdateRequest(BaseModel):
     name: Optional[str] = None
