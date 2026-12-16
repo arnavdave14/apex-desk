@@ -6,6 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:pasteboard/pasteboard.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,6 +94,7 @@ class _EnterpriseSlackWorkspaceScreenState
   // Staged attachments (Antigravity-style file staging & live preview)
   final List<StagedAttachment> _stagedFiles = [];
   bool _isUploadingFiles = false;
+  bool _isDraggingFile = false;
 
   // Slash commands (/update, /jira) - Hidden for now (Will be re-enabled with AI Agent integration)
   // ignore: unused_field
@@ -248,29 +253,106 @@ class _EnterpriseSlackWorkspaceScreenState
     }
   }
 
+  static const List<String> _supportedAttachmentExtensions = [
+    'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp',
+    'mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v',
+    'zip', 'docx', 'xlsx', 'txt', 'csv', 'doc', 'xls', 'ppt', 'pptx',
+  ];
+
+  static const Set<String> _imageExtensions = {'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'};
+
+  Future<void> _stageFilePaths(List<String> paths) async {
+    final newStaged = <StagedAttachment>[];
+    for (final rawPath in paths) {
+      if (rawPath.isEmpty) continue;
+      final f = File(rawPath);
+      if (!f.existsSync()) continue;
+      final name = p.basename(rawPath);
+      final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
+      if (ext.isNotEmpty && !_supportedAttachmentExtensions.contains(ext)) {
+        continue;
+      }
+      newStaged.add(StagedAttachment(
+        path: rawPath,
+        name: name,
+        size: f.lengthSync(),
+        isImage: _imageExtensions.contains(ext),
+      ));
+    }
+    if (newStaged.isEmpty || !mounted) return;
+    setState(() {
+      _stagedFiles.addAll(newStaged);
+    });
+    _inputFocusNode.requestFocus();
+  }
+
+  Future<void> _stageBytesAsFile(
+    Uint8List bytes,
+    String fileName, {
+    bool isImage = true,
+  }) async {
+    final tempDir = await getTemporaryDirectory();
+    final safeName = p.basename(fileName).isNotEmpty
+        ? p.basename(fileName)
+        : 'attachment_${DateTime.now().millisecondsSinceEpoch}.png';
+    final tempFile = File(p.join(tempDir.path, '${DateTime.now().millisecondsSinceEpoch}_$safeName'));
+    await tempFile.writeAsBytes(bytes, flush: true);
+    if (!mounted) return;
+    setState(() {
+      _stagedFiles.add(StagedAttachment(
+        path: tempFile.path,
+        name: safeName,
+        size: bytes.length,
+        isImage: isImage,
+      ));
+    });
+    _inputFocusNode.requestFocus();
+  }
+
+  Future<void> _handlePasteAction() async {
+    try {
+      final files = await Pasteboard.files();
+      if (files.isNotEmpty) {
+        await _stageFilePaths(files);
+        return;
+      }
+
+      final imageBytes = await Pasteboard.image;
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        final name = 'screenshot_${DateTime.now().millisecondsSinceEpoch}.png';
+        await _stageBytesAsFile(imageBytes, name, isImage: true);
+        return;
+      }
+    } catch (e) {
+      debugPrint('Clipboard image/file paste error: $e');
+    }
+
+    // Fallback to normal text paste
+    final clipData = await Clipboard.getData(Clipboard.kTextPlain);
+    final pastedText = clipData?.text;
+    if (pastedText == null || pastedText.isEmpty) return;
+
+    final value = _messageInputCtrl.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    final newText = value.text.replaceRange(start, end, pastedText);
+    _messageInputCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: start + pastedText.length),
+    );
+  }
+
   Future<void> _pickFilesForStaging() async {
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'zip', 'docx', 'xlsx', 'txt', 'csv'],
+        allowMultiple: true,
+        allowedExtensions: _supportedAttachmentExtensions,
       );
       if (result.isEmpty) return;
-      final newStaged = <StagedAttachment>[];
-      for (final f in result) {
-        if (f.path == null) continue;
-        final ext = f.extension?.toLowerCase() ?? '';
-        final isImg = ['png', 'jpg', 'jpeg', 'webp', 'gif'].contains(ext);
-        newStaged.add(StagedAttachment(
-          path: f.path!,
-          name: f.name,
-          size: File(f.path!).lengthSync(),
-          isImage: isImg,
-        ));
-      }
-      setState(() {
-        _stagedFiles.addAll(newStaged);
-      });
-      _inputFocusNode.requestFocus();
+      final paths = result.map((f) => f.path).whereType<String>().toList();
+      await _stageFilePaths(paths);
     } catch (e) {
       debugPrint("File staging error: $e");
     }
@@ -2009,8 +2091,41 @@ class _EnterpriseSlackWorkspaceScreenState
           // 2. CENTER PANEL (Slack Message Stream & Composer)
           // ═══════════════════════════════════════════════════════════════════
           Expanded(
-            child: Column(
-              children: [
+            child: DropTarget(
+              acceptedKinds: const {DropItemKind.file},
+              onDragEntered: (_) => setState(() => _isDraggingFile = true),
+              onDragExited: (_) => setState(() => _isDraggingFile = false),
+              onDrop: (details) async {
+                setState(() => _isDraggingFile = false);
+                final localPaths = <String>[];
+                for (final item in details.items.whereType<DropFileItem>()) {
+                  final itemPath = item.file.path;
+                  if (itemPath.isNotEmpty && File(itemPath).existsSync()) {
+                    localPaths.add(itemPath);
+                  } else {
+                    try {
+                      final bytes = await item.file.readAsBytes();
+                      if (bytes.isNotEmpty) {
+                        final ext = p.extension(item.name).replaceFirst('.', '').toLowerCase();
+                        await _stageBytesAsFile(
+                          bytes,
+                          item.name,
+                          isImage: _imageExtensions.contains(ext),
+                        );
+                      }
+                    } catch (e) {
+                      debugPrint('Dropped file read error: $e');
+                    }
+                  }
+                }
+                if (localPaths.isNotEmpty) {
+                  await _stageFilePaths(localPaths);
+                }
+              },
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
                 // Chat Header Bar
                 _buildChatHeader(
                   context,
@@ -2134,6 +2249,55 @@ class _EnterpriseSlackWorkspaceScreenState
                     chatNotifier: chatNotifier,
                   ),
               ],
+            ),
+                  if (_isDraggingFile)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Container(
+                          margin: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFF6366F1),
+                              width: 2,
+                            ),
+                          ),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.12),
+                                    blurRadius: 16,
+                                  ),
+                                ],
+                              ),
+                              child: const Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.upload, size: 36, color: Color(0xFF6366F1)),
+                                  SizedBox(height: 8),
+                                  Text(
+                                    'Drop images, videos, or files here to attach',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF6366F1),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
 
@@ -4685,14 +4849,23 @@ class _EnterpriseSlackWorkspaceScreenState
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _messageInputCtrl,
-                  focusNode: _inputFocusNode,
-                  maxLines: 4,
-                  minLines: 1,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendMessage(chatNotifier),
-                  decoration: InputDecoration(
+                child: Actions(
+                  actions: <Type, Action<Intent>>{
+                    PasteTextIntent: CallbackAction<PasteTextIntent>(
+                      onInvoke: (intent) {
+                        _handlePasteAction();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: TextField(
+                    controller: _messageInputCtrl,
+                    focusNode: _inputFocusNode,
+                    maxLines: 4,
+                    minLines: 1,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _sendMessage(chatNotifier),
+                    decoration: InputDecoration(
                     hintText: _dmTargetEmployeeName == 'Personal Notes'
                         ? 'Write a personal note, to-do, or draft to yourself...'
                         : (_isDm
@@ -4706,6 +4879,7 @@ class _EnterpriseSlackWorkspaceScreenState
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 8),
                   ),
+                ),
                 ),
               ),
               IconButton(
