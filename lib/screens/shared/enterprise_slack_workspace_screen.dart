@@ -2096,27 +2096,10 @@ class _EnterpriseSlackWorkspaceScreenState
               onDragExited: (_) => setState(() => _isDraggingFile = false),
               onDragDone: (details) async {
                 setState(() => _isDraggingFile = false);
-                final localPaths = <String>[];
-                for (final item in details.files) {
-                  final itemPath = item.path;
-                  if (itemPath.isNotEmpty && File(itemPath).existsSync()) {
-                    localPaths.add(itemPath);
-                  } else {
-                    try {
-                      final bytes = await item.readAsBytes();
-                      if (bytes.isNotEmpty) {
-                        final ext = p.extension(item.name).replaceFirst('.', '').toLowerCase();
-                        await _stageBytesAsFile(
-                          bytes,
-                          item.name,
-                          isImage: _imageExtensions.contains(ext),
-                        );
-                      }
-                    } catch (e) {
-                      debugPrint('Dropped file read error: $e');
-                    }
-                  }
-                }
+                final localPaths = details.files
+                    .map((item) => item.path)
+                    .where((path) => path.isNotEmpty)
+                    .toList();
                 if (localPaths.isNotEmpty) {
                   await _stageFilePaths(localPaths);
                 }
