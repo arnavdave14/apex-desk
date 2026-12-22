@@ -26,12 +26,12 @@ final projectsProvider =
 
 // ─── Dynamic Projects Provider ────────────────────────────────
 final dynamicProjectsProvider = Provider<List<ProjectModel>>((ref) {
-  return ref.watch(projectsProvider);
+  return ref.watch(projectsProvider).where((p) => p.isRealProject).toList();
 });
 
 // ─── Employee Filtered Projects Provider ───────────────────────
 final employeeProjectsProvider = Provider<List<ProjectModel>>((ref) {
-  final projects = ref.watch(projectsProvider);
+  final projects = ref.watch(projectsProvider).where((p) => p.isRealProject).toList();
   final currentUser = ref.watch(currentUserProvider).asData?.value;
   final userProfile = ref.watch(profileProvider);
   final impersonation = ref.watch(impersonationProvider);

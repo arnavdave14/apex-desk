@@ -56,7 +56,7 @@ class _AdminReportsScreenState extends ConsumerState<AdminReportsScreen>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final employees = ref.watch(employeesProvider);
-    final projects = ref.watch(projectsProvider);
+    final projects = ref.watch(projectsProvider).where((p) => p.isRealProject).toList();
     final allTasks = ref.watch(projectTasksProvider);
 
     // Compute key cross-department metrics
