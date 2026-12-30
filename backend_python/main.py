@@ -598,13 +598,14 @@ async def favicon():
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 # ── Register modular routers immediately after app creation ──
-from routers import attendance, core_modules, documents as doc_router, ledger, notes
+from routers import attendance, core_modules, documents as doc_router, ledger, notes, super_vault
 from ws_manager import sync_ws_manager
 app.include_router(attendance.router)
 app.include_router(core_modules.router)
 app.include_router(doc_router.router, prefix="/api")
 app.include_router(ledger.router)
 app.include_router(notes.router)
+app.include_router(super_vault.router)
 
 
 def _resolve_sync_domain(path: str) -> str:

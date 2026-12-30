@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../providers/auth_provider.dart';
+import '../../services/super_vault_service.dart';
 import 'sidebar_toggle_button.dart';
 import '../universal_image.dart';
 
-class SidebarHeader extends StatefulWidget {
+class SidebarHeader extends ConsumerStatefulWidget {
   final bool isCollapsed;
   final String companyName;
   final String companyTagline;
@@ -24,12 +29,38 @@ class SidebarHeader extends StatefulWidget {
   });
 
   @override
-  State<SidebarHeader> createState() => _SidebarHeaderState();
+  ConsumerState<SidebarHeader> createState() => _SidebarHeaderState();
 }
 
-class _SidebarHeaderState extends State<SidebarHeader> {
+class _SidebarHeaderState extends ConsumerState<SidebarHeader> {
   static const _kAccent = Color(0xFF6366F1);
   bool _isCollapsedLogoHovered = false;
+  int _secretTapCount = 0;
+  Timer? _secretTapResetTimer;
+
+  @override
+  void dispose() {
+    _secretTapResetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleSecretLogoTap() {
+    final user = ref.read(currentUserProvider).asData?.value;
+    if (!isSuperVaultAllowed(user?.email)) return;
+
+    _secretTapResetTimer?.cancel();
+    _secretTapCount += 1;
+    if (_secretTapCount >= 10) {
+      _secretTapCount = 0;
+      if (mounted) {
+        context.go('/super-vault');
+      }
+      return;
+    }
+    _secretTapResetTimer = Timer(const Duration(seconds: 4), () {
+      _secretTapCount = 0;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,8 +130,12 @@ class _SidebarHeaderState extends State<SidebarHeader> {
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Squircle Modern Brand Logo Pod
-                    _buildLogoImage(size: 40),
+                    // Squircle Modern Brand Logo Pod (10-tap secret entry for authorized admins)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _handleSecretLogoTap,
+                      child: _buildLogoImage(size: 40),
+                    ),
                     const SizedBox(width: 12),
 
                     // Company Name & Subtitle

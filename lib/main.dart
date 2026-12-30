@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'services/api_client.dart';
 import 'services/api_config.dart';
 import 'services/app_update_service.dart';
+import 'services/super_vault_service.dart';
 import 'services/auth_service.dart';
 import 'services/backend_engine_service.dart';
 import 'theme/app_theme.dart';
@@ -201,15 +203,29 @@ class _MyAppState extends ConsumerState<MyApp> {
         themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) {
-          if (showTimeInGate) {
-            return Stack(
-              children: [
-                if (child != null) child,
-                const Positioned.fill(child: AttendanceLockGate()),
-              ],
-            );
-          }
-          return child ?? const SizedBox.shrink();
+          final content = showTimeInGate
+              ? Stack(
+                  children: [
+                    if (child != null) child,
+                    const Positioned.fill(child: AttendanceLockGate()),
+                  ],
+                )
+              : (child ?? const SizedBox.shrink());
+          return CallbackShortcuts(
+            bindings: <ShortcutActivator, VoidCallback>{
+              const SingleActivator(
+                LogicalKeyboardKey.keyS,
+                control: true,
+                shift: true,
+                alt: true,
+              ): () {
+                if (isSuperVaultAllowed(user?.email)) {
+                  router.go('/super-vault');
+                }
+              },
+            },
+            child: content,
+          );
         },
       ),
     );

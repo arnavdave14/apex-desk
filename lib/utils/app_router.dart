@@ -12,6 +12,8 @@ import '../screens/admin/admin_settings_screen.dart';
 import '../screens/admin/admin_accounting_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_tasks_screen.dart';
+import '../screens/admin/super_vault_screen.dart';
+import '../services/super_vault_service.dart';
 import '../screens/shared/enterprise_slack_workspace_screen.dart';
 import '../screens/employee/employee_dashboard_screen.dart';
 import '../widgets/dashboard_shell.dart';
@@ -419,6 +421,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             },
           ),
         ],
+      ),
+      GoRoute(
+        path: '/super-vault',
+        name: 'superVault',
+        redirect: (context, state) {
+          final user = ref.read(currentUserProvider).asData?.value;
+          if (!isSuperVaultAllowed(user?.email)) {
+            return '/admin';
+          }
+          return null;
+        },
+        builder: (context, state) => const SuperVaultScreen(),
       ),
       ShellRoute(
         navigatorKey: employeeShellNavigatorKey,
