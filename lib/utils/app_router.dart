@@ -13,6 +13,7 @@ import '../screens/admin/admin_accounting_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_tasks_screen.dart';
 import '../screens/admin/super_vault_screen.dart';
+import '../providers/auth_provider.dart';
 import '../services/super_vault_service.dart';
 import '../screens/shared/enterprise_slack_workspace_screen.dart';
 import '../screens/employee/employee_dashboard_screen.dart';
